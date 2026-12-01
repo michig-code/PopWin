@@ -8764,6 +8764,65 @@ class PlayerSwitchOnce(unittest.TestCase):
         self.assertEqual(data["monitor_shared"]["media_style"], "compact")
 
 
+class MediaExtrasNeverHideThePlayer(unittest.TestCase):
+    """Kann ein Player Zufall, Wiederholen oder seine Fähigkeiten nicht liefern (so Spotify), bleibt er sichtbar."""
+
+    @staticmethod
+    def _session(broken: bool):
+        class Info:
+            playback_status = 4
+
+            @property
+            def controls(self):
+                if broken:
+                    raise OSError("controls")
+                return type("Controls", (), {"is_next_enabled": True})()
+
+            @property
+            def is_shuffle_active(self):
+                if broken:
+                    raise OSError("shuffle")
+                return True
+
+            auto_repeat_mode = None
+
+        class Session:
+            source_app_user_model_id = "Spotify.exe"
+
+            async def try_get_media_properties_async(self):
+                return type("Props", (), {"title": "Song", "artist": "Band", "thumbnail": None})()
+
+            def get_playback_info(self):
+                return Info()
+
+            def get_timeline_properties(self):
+                raise OSError("keine Zeitleiste")
+
+        return Session()
+
+    def test_broken_extras_keep_title(self):
+        controller = MediaController()
+        with self.assertLogs("core.media_controller", level="WARNING") as logged:
+            state = asyncio.run(controller._describe(self._session(broken=True)))
+            asyncio.run(controller._describe(self._session(broken=True)))  # zweimal: nur einmal ins Log
+        self.assertEqual((state["title"], state["artist"], state["playing"]), ("Song", "Band", True))
+        self.assertEqual((state["shuffle"], state["caps"]), (False, {}))
+        self.assertEqual(len([line for line in logged.output if "Zufall" in line]), 1)
+
+    def test_working_extras_are_read(self):
+        state = asyncio.run(MediaController()._describe(self._session(broken=False)))
+        self.assertTrue(state["shuffle"])
+        self.assertTrue(state["caps"]["next"])
+
+
+class ThemeColorButtonStylesheet(unittest.TestCase):
+    def test_stylesheet_has_no_double_braces(self):
+        from ui.theme_page import ColorButton
+        button = ColorButton("#336699", "Farbe")
+        self.assertNotIn("}}", button.styleSheet())
+        self.assertTrue(button.styleSheet().rstrip().endswith("}"))
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

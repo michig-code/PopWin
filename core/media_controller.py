@@ -75,6 +75,7 @@ class MediaController(QThread):
         self._last_sessions: list = []
         self._sessions_sent = 0.0
         self.want_sessions = False  # alle Player nur lesen, solange der Taskbar-Player sie braucht
+        self._noted: set[tuple[str, str, str]] = set()  # schon geloggte Lesefehler, damit das Log nicht volläuft
 
     def run(self) -> None:
         self._loop = asyncio.new_event_loop()
@@ -146,7 +147,7 @@ class MediaController(QThread):
             await self._connect()
             state = None
         except Exception as exc:  # Player verschwinden jederzeit mitten in der Abfrage
-            log.debug("Medienabfrage: %s", exc)
+            self._note("aktueller Player", "Medienabfrage", exc)
             state = None
         self._idle = self._idle + 1 if state is None else 0
         if self._idle >= RECONNECT_AFTER:  # eine alte Verbindung bekommt neue Player nicht immer mit
@@ -161,20 +162,27 @@ class MediaController(QThread):
         return await self._describe(session)
 
     async def _describe(self, session) -> dict:
+        """Titel, Künstler, Wiedergabe, Zeitleiste und Cover wie bisher; alles Weitere (Fähigkeiten, Zufall,
+        Wiederholen) einzeln abgesichert. Kann ein Player etwas davon nicht liefern, bleibt er trotzdem sichtbar,
+        nur die passenden Knöpfe sind dann ausgegraut. Vorher verschwand dann der ganze Player (Spotify)."""
+        app = session.source_app_user_model_id or ""
         props = await session.try_get_media_properties_async()
         info = session.get_playback_info()
         playing = info.playback_status == _PLAYING
         position, duration = self._timeline(session, playing)
-        app = session.source_app_user_model_id or ""
         key = (props.title, props.artist)
         cached = self._thumbnails.get(app)
         if cached is None or cached[0] != key:
-            cached = self._thumbnails[app] = (key, await self._read_thumbnail(props.thumbnail))
-        try:
-            shuffle = bool(info.is_shuffle_active)
-            repeat = int(info.auto_repeat_mode) if info.auto_repeat_mode is not None else REPEAT_NONE
-        except Exception:  # Player ohne diese Angaben
-            shuffle, repeat = False, REPEAT_NONE
+            try:
+                thumbnail = await asyncio.wait_for(self._read_thumbnail(props.thumbnail), READ_TIMEOUT / 2)
+            except Exception as exc:  # ein hängendes Cover darf den Titel nicht kosten
+                self._note(app, "Cover", exc)
+                thumbnail = b""
+            cached = self._thumbnails[app] = (key, thumbnail)
+        shuffle = self._extra(app, "Zufall", lambda: bool(info.is_shuffle_active), False)
+        repeat = self._extra(app, "Wiederholen", lambda: int(info.auto_repeat_mode)
+                             if info.auto_repeat_mode is not None else REPEAT_NONE, REPEAT_NONE)
+        caps = self._extra(app, "Fähigkeiten", lambda: capabilities(info.controls), {})
         return {
             "title": props.title or "",
             "artist": props.artist or "",
@@ -185,8 +193,22 @@ class MediaController(QThread):
             "duration": duration,
             "shuffle": shuffle,
             "repeat": repeat,
-            "caps": capabilities(info.controls),
+            "caps": caps,
         }
+
+    def _extra(self, app: str, what: str, read, fallback):
+        try:
+            return read()
+        except Exception as exc:
+            self._note(app, what, exc)
+            return fallback
+
+    def _note(self, app: str, what: str, exc: Exception) -> None:
+        """Einmal je App, Angabe und Fehlerart ins Log: So steht auf der Diagnose-Seite, was ein Player nicht liefert."""
+        key = (app, what, type(exc).__name__)
+        if key not in self._noted:
+            self._noted.add(key)
+            log.warning("Medien: %s von %s nicht lesbar: %r", what, app or "unbekannter App", exc)
 
     @staticmethod
     def _timeline(session, playing: bool) -> tuple[float, float]:

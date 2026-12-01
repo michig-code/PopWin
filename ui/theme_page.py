@@ -195,8 +195,9 @@ class ColorButton(QPushButton):
         self.color = color
         self.setText(color)
         text = "#14171D" if theme_maker.is_light(color) else "#FFFFFF"
+        # Nur der erste Teil ist ein f-String: Im zweiten stand „}}“ wörtlich, und Qt konnte das Stylesheet nicht lesen.
         self.setStyleSheet(f"QPushButton {{ background: {color}; color: {text}; border: 1px solid rgba(255,255,255,0.3); "
-                           "border-radius: 10px; padding: 6px 14px; font-weight: 600; }}")
+                           "border-radius: 10px; padding: 6px 14px; font-weight: 600; }")
 
     def _choose(self) -> None:
         chosen = QColorDialog.getColor(QColor(self.color), self, self.title)

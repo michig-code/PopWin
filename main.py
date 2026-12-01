@@ -8,9 +8,11 @@ import ctypes
 import logging
 import logging.handlers
 import os
+import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -31,7 +33,7 @@ if __name__ == "__main__":
 # Beim ersten Import in einem Hintergrund-Thread entzieht das Qt die COM-Initialisierung -> Absturz.
 import comtypes  # noqa: E402,F401
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QObject, QTimer  # noqa: E402
+from PySide6.QtCore import QObject, QTimer, QtMsgType, qInstallMessageHandler  # noqa: E402
 from PySide6.QtGui import QCursor, QFont, QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -763,6 +765,23 @@ def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler],
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     sys.excepthook = lambda *exc: log.critical("Unbehandelter Fehler", exc_info=exc)
+    qInstallMessageHandler(_qt_message)
+
+
+_qt_seen: set[str] = set()
+_qt_log = logging.getLogger("qt")
+
+
+def _qt_message(kind, _context, message: str) -> None:
+    """Qt-Warnungen ins Log statt in die Konsole, jede nur einmal; beim ersten Mal mit der Python-Stelle, die sie
+    ausgelöst hat. So lässt sich etwa „QFont::setPointSize: Point size <= 0“ später einer Zeile im Code zuordnen."""
+    text = re.sub(r"0x[0-9a-fA-F]+", "0x…", message)  # gleiche Meldung für verschiedene Objekte nur einmal
+    if text in _qt_seen or len(_qt_seen) > 200:
+        return
+    _qt_seen.add(text)
+    where = "".join(traceback.format_stack(limit=6)[:-1]).strip()
+    level = logging.WARNING if kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg) else logging.INFO
+    _qt_log.log(level, "%s\n%s", message, where or "(aus Qt selbst, ohne Python-Stelle)")
 
 
 def create_application(argv: list[str]) -> QApplication:
