@@ -25,12 +25,21 @@
 45. **Sparsame Hintergründe:** ein Decoder für alle Monitore, Pause hinter verdecktem Desktop und im Akkubetrieb, Wechsel nach Zeit.
 46. **Hell und Dunkel nach Uhrzeit.**
 47. **Automatische Einstellungs-Backups** (16): die letzten fünf Stände, Rückfall bei kaputter Datei.
+48. **Fenster-Regeln** (33): feste Plätze je App, „wo zuletzt“, neue Fenster nie halb unter Topbar oder Taskbar.
+49. **Tastenkürzel frei belegen** (26): 36 Aktionen, eigene App-Kürzel und Textbausteine, Konflikt-Anzeige.
+50. **Profile** (25): Bereiche wählbar, Auslöser App, Uhrzeit und Bildschirm-Aufbau, Rangfolge per Ziehen.
+51. **Kalender in der Uhr** (32): Kalenderwoche, Feiertage je Bundesland, Termine aus dem Windows-Kalender.
+52. **Helligkeit pro Monitor** (37): Laptop-Bildschirm und DDC/CI in den Schnelleinstellungen.
+53. **Diagnose-Seite** (18, 19, 24): Fehler dieser und der letzten Sitzung, Last je PopWin-Prozess, bereinigter Export.
+54. **Rückgängig für Einstellungen** (17).
+55. **Explorer:** doppelte Dateien finden, mehrere Dateien auf einmal umbenennen.
+56. **Taskbar-Player im One-UI-Stil:** Pille, aufklappende Karte mit Wellen in Cover-Farben, gestapelte Apps.
 
 ## Ideen für später
 
-Explorer: Größen-Karte, Duplikate, Massen-Umbenennen, Farben und Tags, Ordner-Regeln, Stapel-Ablage, KI-Suche, Terminal, Nova, Rückgängig.
-Zuverlässigkeit: 14 Selbstheilung, 15 Sicherer Start, 17 Rückgängig für Einstellungen, 18 Fehler-Hinweise statt Stille, 19 Diagnose-Seite, 20 Updates mit Rücksprung.
-Tempo: 21 Schnellerer Start, 22 Spielmodus, 23 Sparmodus für Abfragen, 24 Lastanzeige von PopWin.
-Bedienung: 25 Profile, 26 Tastenkürzel frei belegen, 28 Einrichtungs-Assistent, 29 Barrierefreiheit, 30 Export und Import.
-Windows: 31 Benachrichtigungs-Center, 32 Kalender, 33 Fenster-Regeln, 36 Audio-Umschalter und App-Lautstärke, 37 Helligkeit pro Monitor.
+Explorer: Größen-Karte, Farben und Tags, Ordner-Regeln, Stapel-Ablage, KI-Suche, Terminal, Nova, Rückgängig.
+Zuverlässigkeit: 14 Selbstheilung, 15 Sicherer Start, 20 Updates mit Rücksprung.
+Tempo: 21 Schnellerer Start, 22 Spielmodus, 23 Sparmodus für Abfragen.
+Bedienung: 28 Einrichtungs-Assistent, 29 Barrierefreiheit, 30 Export und Import.
+Windows: 31 Benachrichtigungs-Center, 36 Audio-Umschalter und App-Lautstärke.
 Außerdem: eigenes Logo statt Platzhalter, UI-Varianten (Beschreibung fehlt noch), Stärken-Auswahl für den Abstand der Leisten.

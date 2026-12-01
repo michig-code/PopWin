@@ -8,7 +8,6 @@ from __future__ import annotations
 import getpass
 import json
 import logging
-import os
 import platform
 import re
 import sys
@@ -182,5 +181,4 @@ def popwin_processes(processes) -> list[tuple[str, float, float]]:
 
 
 __all__ = ["SESSION_MARK", "DiagnosticHub", "sanitize", "parse_lines", "sessions", "problems", "read_log",
-           "last_session_problems", "system_info", "export_zip", "format_entry", "default_export_name", "popwin_processes",
-           "os"]
+           "last_session_problems", "system_info", "export_zip", "format_entry", "default_export_name", "popwin_processes"]

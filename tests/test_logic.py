@@ -8542,6 +8542,204 @@ class SettingsBackups(unittest.TestCase):
         self.assertEqual(config.data["shell"]["saved_taskbar_state"], 2)
 
 
+class SettingsUndo(unittest.TestCase):
+    """Rückgängig in den Einstellungen: nur, was jemand im offenen Fenster ändert, schnelle Schritte gebündelt."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.config = ConfigManager(self.folder / "settings.json")
+
+    def test_records_only_while_recording_and_skips_internal_paths(self):
+        from config import config_manager
+        self.config.set("animations.duration", 300)
+        self.assertFalse(self.config.undo_stack.steps)
+        self.config.record_changes = True
+        self.config.set("animations.duration", 400)
+        self.config.set("taskbar.order", {"x": [1]})
+        self.config.set("animations.enabled", False)
+        self.config.set("animations.duration", 999, record=False)
+        self.assertEqual([step[0] for step in self.config.undo_stack.steps], ["animations.duration", "animations.enabled"])
+        self.assertEqual(self.config.undo(), "animations.enabled")
+        self.assertTrue(self.config.get("animations.enabled"))
+        self.assertTrue(config_manager.undo_skipped("shell.saved_taskbar_state"))
+
+    def test_quick_steps_on_one_field_are_one_step(self):
+        from config.config_manager import UndoStack
+        stack = UndoStack(limit=3, merge_seconds=0.6)
+        stack.record("a", 1, 0.0)
+        stack.record("a", 2, 0.3)
+        stack.record("b", 5, 2.0)
+        self.assertEqual([step[:2] for step in stack.steps], [("a", 1), ("b", 5)])
+
+    def test_monitor_fields_undo_to_their_default(self):
+        self.config.record_changes = True
+        before = self.config.monitor()["auto_hide"]
+        self.config.set_monitor(None, "auto_hide", not before)
+        self.config.undo()
+        self.assertEqual(self.config.monitor()["auto_hide"], before)
+
+
+class HolidaysAndCalendar(unittest.TestCase):
+    def test_easter_and_federal_holidays(self):
+        from core.holidays import easter, holidays
+        self.assertEqual(easter(2026), date(2026, 4, 5))
+        self.assertEqual(easter(2027), date(2027, 3, 28))
+        days = holidays(2026)
+        self.assertEqual(len(days), 9)
+        self.assertEqual(days[date(2026, 5, 25)], "Pfingstmontag")
+
+    def test_state_holidays(self):
+        from core.holidays import holidays
+        self.assertIn(date(2026, 6, 4), holidays(2026, "BY"))  # Fronleichnam
+        self.assertNotIn(date(2026, 6, 4), holidays(2026, "BE"))
+        self.assertEqual(holidays(2026, "SN")[date(2026, 11, 18)], "Buß- und Bettag")
+        self.assertNotIn(date(2022, 3, 8), holidays(2022, "MV"))
+
+    def test_appointments_per_day(self):
+        from core.calendar_events import Appointment, by_day
+        items = [Appointment(datetime(2026, 6, 4, 9, 30), datetime(2026, 6, 4, 10), "Meeting"),
+                 Appointment(datetime(2026, 6, 3), datetime(2026, 6, 6), "Urlaub", all_day=True)]
+        days = by_day(items, date(2026, 6, 1), date(2026, 6, 30))
+        self.assertEqual([item.subject for item in days[date(2026, 6, 4)]], ["Urlaub", "Meeting"])
+        self.assertNotIn(date(2026, 6, 6), days)  # endet um Mitternacht
+
+
+class OnePlayerLogic(unittest.TestCase):
+    def test_buttons_follow_what_the_app_can(self):
+        self.assertEqual(one_player.button_state(False, True, "grey"), "hide")
+        self.assertEqual(one_player.button_state(True, False, "grey"), "grey")
+        self.assertEqual(one_player.button_state(True, False, "hide"), "hide")
+        self.assertEqual(one_player.format_time(3725), "1:02:05")
+
+    def test_waves_are_flat_at_both_ends(self):
+        self.assertEqual(one_player.wave_height(0.0, 0.5, 0.2), 0.0)
+        self.assertLess(one_player.wave_height(1.0, 0.8, 0.2), 1e-6)
+        self.assertGreater(one_player.wave_height(0.6, 0.6, 0.2), 0.9)
+
+    def test_repeat_cycles_like_spotify(self):
+        from core.media_controller import next_repeat, seek_ticks
+        self.assertEqual([next_repeat(mode) for mode in (0, 2, 1)], [2, 1, 0])
+        self.assertEqual(seek_ticks(1.5), 15_000_000)
+
+
+class WindowRulesLogic(unittest.TestCase):
+    def test_rule_beats_last_position(self):
+        from core.window_rules import placement_for, to_fraction
+        rules = [{"exe": "discord.exe", "monitor": "M2", "place": "right"}]
+        last = {"discord.exe": {"monitor": "M1", "rect": to_fraction((0, 0, 10, 10), (0, 0, 100, 100))}}
+        self.assertEqual(placement_for(r"C:\D\Discord.exe", "", rules, last, True)["place"], "right")
+        self.assertIsNone(placement_for("spotify.exe", "", rules, last, True))
+
+    def test_windows_come_out_from_under_the_bars(self):
+        from core.window_rules import out_of_bars
+        monitor, work = (0, 0, 1920, 1080), (0, 40, 1920, 1032)  # Topbar oben, Taskbar unten
+        self.assertEqual(out_of_bars((100, 10, 900, 610), work, monitor), (100, 40, 900, 640))
+        self.assertEqual(out_of_bars((100, 600, 900, 1060), work, monitor), (100, 572, 900, 1032))
+        self.assertIsNone(out_of_bars((100, 100, 900, 600), work, monitor))
+        self.assertIsNone(out_of_bars((-300, 100, 500, 600), work, monitor))  # links ist keine Leiste
+
+
+class ShortcutLogic(unittest.TestCase):
+    def test_normalize_and_conflicts(self):
+        from core import shortcuts
+        self.assertEqual(shortcuts.normalize("Alt + Strg + R"), "ctrl+alt+r")
+        items = shortcuts.entries({"bindings": {"nova": "ctrl+alt+n", "tile_left": "win+alt+left"},
+                                   "apps": [{"keys": "ctrl+alt+t", "target": "wt.exe"}],
+                                   "snippets": [{"keys": "ctrl+alt+t", "text": "Hallo"}]})
+        problems = shortcuts.conflicts(items, {"ctrl+alt+n": "Nova"})
+        self.assertTrue(problems["ctrl+alt+n"].startswith("schon belegt"))
+        self.assertEqual(problems["ctrl+alt+t"], "mehrfach vergeben")
+        self.assertEqual([item[0] for item in shortcuts.without_conflicts(items, problems)], ["alt+win+left", "ctrl+alt+t"])
+
+    def test_new_hotkey_names_parse(self):
+        self.assertIsNotNone(parse_hotkey("win+alt+left"))
+        self.assertIsNotNone(parse_hotkey("ctrl+pagedown"))
+
+
+class ProfileLogic(unittest.TestCase):
+    GAME = {"name": "Gaming", "triggers": {"apps": ["game.exe"]}, "areas": ["mode"], "values": {"mode": "dark"}}
+    WORK = {"name": "Arbeit", "triggers": {"schedule": [{"days": [0, 1, 2, 3, 4], "from": "09:00", "to": "17:00"}]},
+            "areas": ["mode"], "values": {"mode": "light"}}
+
+    def test_top_matching_profile_wins_and_manual_holds(self):
+        from core import profiles
+        items = [self.GAME, self.WORK]
+        playing = {"apps": {"game.exe"}, "weekday": 1, "minute": 600, "screens": set()}
+        working = dict(playing, apps=set())
+        self.assertEqual(profiles.automatic_profile(items, playing), "Gaming")
+        self.assertEqual(profiles.automatic_profile(items, working), "Arbeit")
+        manual = profiles.manual_choice("Arbeit", items, playing)
+        self.assertEqual(profiles.choose(items, playing, manual)[0], "Arbeit")
+        self.assertEqual(profiles.choose(items, working, manual), ("Arbeit", None))
+
+    def test_night_window_belongs_to_the_day_it_started(self):
+        from core.profiles import schedule_matches
+        friday_night = {"from": "22:00", "to": "06:00", "days": [4]}
+        self.assertTrue(schedule_matches(friday_night, 5, 60))
+        self.assertFalse(schedule_matches(friday_night, 5, 23 * 60))
+
+    def test_switching_restores_the_starting_point(self):
+        from core.profiles import plan_switch
+        writes, baseline = plan_switch(self.WORK, {}, {"mode": "dark"}.get)
+        self.assertEqual((writes, baseline), ([("mode", "light")], {"mode": "dark"}))
+        writes, baseline = plan_switch(None, baseline, {"mode": "light"}.get)
+        self.assertEqual((writes, baseline), ([("mode", "dark")], {}))
+
+
+class ExplorerTools(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_duplicates_by_content(self):
+        from explorer.file_tools import collect_files, find_duplicates
+        data = os.urandom(100_000)
+        for name, content in (("a.bin", data), ("sub/b.bin", data), ("c.bin", data[:-1] + b"x"), ("e1", b""), ("e2", b"")):
+            (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder / name).write_bytes(content)
+        groups = find_duplicates(collect_files([str(self.folder)]))
+        self.assertEqual([sorted(Path(path).name for path in group) for group in groups], [["a.bin", "b.bin"]])
+
+    def test_rename_swap_and_conflicts(self):
+        from explorer.file_tools import RenameRule, apply_renames, rename_plan, undo_renames
+        (self.folder / "a.txt").write_text("A", encoding="utf-8")
+        (self.folder / "b.txt").write_text("B", encoding="utf-8")
+        done = apply_renames(str(self.folder), [("a.txt", "b.txt"), ("b.txt", "a.txt")])
+        self.assertEqual((self.folder / "a.txt").read_text(encoding="utf-8"), "B")
+        undo_renames(str(self.folder), done)
+        self.assertEqual((self.folder / "a.txt").read_text(encoding="utf-8"), "A")
+        plan = rename_plan(["a.txt"], RenameRule(mode="replace", find="a", replace="b"), ["a.txt", "b.txt"])
+        self.assertEqual(plan.problems.get("b.txt"), "Gibt es schon")
+        numbered = rename_plan(["x.jpg", "y.jpg"], RenameRule(mode="number", pattern="Urlaub {n:03}"), [])
+        self.assertEqual([new for _old, new in numbered.pairs], ["Urlaub 001.jpg", "Urlaub 002.jpg"])
+
+
+class DiagnosticsLogic(unittest.TestCase):
+    def test_sanitize_hides_profile_name_and_mail(self):
+        from core.diagnostics import sanitize
+        text = sanitize(r"C:\Users\Max Muster\x.txt, max@mail.de, Max", user="Max", home=r"C:\Users\Max Muster")
+        self.assertNotIn("Muster", text)
+        self.assertNotIn("mail.de", text)
+        self.assertIn("<Benutzer>", text)
+
+    def test_sessions_split_at_the_marker(self):
+        from core.diagnostics import SESSION_MARK, parse_lines, problems, sessions
+        lines = [f"2026-12-01 10:00:00,000 INFO popwin: {SESSION_MARK}", "2026-12-01 10:00:01,000 ERROR x: alt",
+                 f"2026-12-01 10:05:00,000 INFO popwin: {SESSION_MARK}", "2026-12-01 10:05:01,000 WARNING y: neu"]
+        parts = sessions(parse_lines(lines))
+        self.assertEqual([entry["message"] for entry in problems(parts[0])], ["alt"])
+        self.assertEqual([entry["message"] for entry in problems(parts[-1])], ["neu"])
+
+
+class BrightnessLogic(unittest.TestCase):
+    def test_ddc_ranges(self):
+        from core.brightness import from_percent, latest_only, to_percent
+        self.assertEqual(to_percent(80, 20, 140), 50)
+        self.assertEqual(from_percent(50, 20, 140), 80)
+        self.assertEqual(latest_only([("a", 1), ("b", 2), ("a", 3)]), [("b", 2), ("a", 3)])
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

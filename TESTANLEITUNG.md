@@ -173,6 +173,53 @@ Seit 4.5.0 gibt es elf Sprachen: Deutsch, Englisch, Spanisch, Französisch, Ital
 
 ---
 
+## 10. Neue Features (Branch claude/fenster-profile-kuerzel)
+
+Nichts davon wurde unter Windows gestartet. Geprüft ist nur, was unter Linux geht: Kompilieren, die reine Logik mit Tests
+und die Qt-Teile ohne Bildschirm.
+
+**10.1 Taskbar-Player (One UI)**
+- Musik in Spotify starten. **Erwartet:** In der Taskbar eine Pille mit Cover, laufendem Titel, Zurück/Pause/Weiter.
+- Klick auf die Pille und kurz darauf verweilen. **Erwartet:** Die Karte wächst weich mit kleinem Bounce aus der Pille.
+  Klick daneben oder Fensterwechsel: Sie schrumpft zurück in die Pille.
+- Einstellungen → Taskbar → Player: „Öffnen durch Hochziehen“ an, Pille nach oben ziehen. **Erwartet:** Die Karte folgt
+  der Maus; unter etwa einem Drittel losgelassen geht sie wieder zu.
+- Wellen: mehrere Hügel in den Farben des Covers, zum Jetzt-Punkt hin aufgetürmt, die sich mischen; gespielte Linie in
+  Cover-Farbe. Spulen durch Ziehen in der Leiste (nur, wenn die App es erlaubt).
+- YouTube im Browser zusätzlich starten. **Erwartet:** Zweite Karte gestapelt darunter; Klick holt sie nach vorn,
+  Mausrad blättert. Zufall/Wiederholen bei YouTube ausgegraut (oder ausgeblendet, je nach Einstellung). „+“ immer ausgegraut.
+- Oben links das Audiogerät, Knopf rechts davon wechselt das Gerät.
+- Alle drei Karten-Varianten und die Pillen-Stile „nur Cover“ und „Klassisch“ einmal durchschalten.
+
+**10.2 Fenster-Regeln und Topbar-Fehler**
+- Ein Fenster (Browser, Discord, Explorer) halb unter die Topbar schieben, schließen, neu öffnen. **Erwartet:** Es geht
+  direkt unter der Topbar auf, nicht darin. Größe ändern: **kein** Sprung nach unten mehr.
+- Rechtsklick auf Discord in der Taskbar → Fenster anordnen → Immer hier öffnen. Discord schließen und öffnen.
+  **Erwartet:** gleicher Platz und Monitor. Zweiter Monitor abgezogen: nichts passiert.
+- Eine App ohne Regel verschieben, schließen, öffnen. **Erwartet:** Sie öffnet, wo sie war.
+- Ein Spiel im Vollbild starten. **Erwartet:** PopWin fasst es nicht an.
+
+**10.3 Tastenkürzel**
+- Einstellungen → Tastenkürzel: je Gruppe eine Aktion belegen und ausprobieren. Ein von Windows belegtes Kürzel
+  (z. B. Win + E) eintragen: **Erwartet:** daneben „Von Windows oder einem anderen Programm belegt“.
+- Textbaustein auf Strg + Alt + M legen und im Editor und im Browser auslösen. Umlaute und Emoji prüfen.
+
+**10.4 Profile**
+- Profil „Gaming“: Bereiche Hell/Dunkel und Leistungsstufe, App `steam.exe`. Steam starten und beenden.
+  **Erwartet:** Wechsel hinein und zurück zum Ausgangsstand.
+- Zweites Profil mit Uhrzeit; Reihenfolge per Ziehen ändern; Wechsel von Hand in den Schnelleinstellungen und per Suche „profil …“.
+- Profil mit „genau diesen Bildschirmen“, dann Monitor ab- und anstecken.
+
+**10.5 Kalender, Helligkeit, Diagnose, Rückgängig, Explorer**
+- Klick auf die Uhr: Kalender mit KW und Feiertagen; Bundesland unter Einstellungen → Uhr wählen. Termine: Windows fragt
+  einmal nach der Erlaubnis. Wird sie verweigert, erscheint ein Hinweis und der Kalender läuft ohne Termine weiter.
+  **Offen:** Ob ein normal gestartetes PopWin die Termine lesen darf, zeigt erst der Test.
+- Schnelleinstellungen: Helligkeitsregler am Laptop-Bildschirm und an einem externen Monitor (DDC/CI).
+- Einstellungen → Diagnose: Liste, Last, Export öffnen und prüfen, dass Benutzername und Pfade ersetzt sind.
+- Einstellungen: drei Dinge ändern, Strg + Z dreimal. **Erwartet:** die Regler springen zurück.
+- PopWin Explorer: Rechtsklick auf die Ordnerfläche → Doppelte Dateien finden; mehrere Dateien markieren → F2.
+  Löschen und Umbenennen jeweils mit Strg + Z zurücknehmen.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**
