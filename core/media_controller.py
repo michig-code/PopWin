@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -56,6 +57,22 @@ def song_position(position: float, duration: float, playing: bool, updated, now)
         except TypeError:  # eine Zeit ohne Zeitzone
             pass
     return max(0.0, min(position, duration)) if duration > 0 else 0.0
+
+
+# Platzhalter wie assetMetadata.fullTitle.episodeOnly: drei Teile mit Punkten, mindestens einer in camelCase.
+# So bleiben echte Titel mit Punkten („www.example.com“, „v1.2.3“) stehen.
+PLACEHOLDER = re.compile(r"\b(?=[\w.]*[a-z][A-Z])[a-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){2,}\b")
+
+
+def clean_titles(title: str, artist: str) -> tuple[str, str]:
+    """Manche Apps (Crunchyroll) melden statt des Titels einen Platzhalter wie „assetMetadata.fullTitle.episodeOnly“.
+    Der fällt weg; bleibt vom Titel nichts übrig, rückt der Künstler (dort die Serie) an seine Stelle."""
+    def strip(text: str) -> str:
+        return re.sub(r"\s{2,}", " ", PLACEHOLDER.sub("", text or "")).strip(" -·|:•–—")
+    title, artist = strip(title), strip(artist)
+    if not title:
+        title, artist = artist, ""
+    return title, artist
 
 
 def position_now(media: dict, now: float | None = None) -> float:
@@ -194,9 +211,10 @@ class MediaController(QThread):
         repeat = self._extra(app, "Wiederholen", lambda: int(info.auto_repeat_mode)
                              if info.auto_repeat_mode is not None else REPEAT_NONE, REPEAT_NONE)
         caps = self._extra(app, "Fähigkeiten", lambda: capabilities(info.controls), {})
+        title, artist = clean_titles(props.title or "", props.artist or "")
         return {
-            "title": props.title or "",
-            "artist": props.artist or "",
+            "title": title,
+            "artist": artist,
             "app": app,
             "playing": playing,
             "thumbnail": cached[1],

@@ -19,7 +19,9 @@ from PySide6.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QRegion,
 )
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from core import i18n
 from core.media_controller import position_now
@@ -44,6 +46,8 @@ MAX_STACK = 3  # so viele weitere Apps stehen unter der vorderen Karte
 BOUNCE_ROOM = 14  # durchsichtiger Rand um die Karten, in den sie beim Federn kurz hineinwächst
 OPEN_CURVE = QEasingCurve(QEasingCurve.Type.OutBack)
 OPEN_CURVE.setOvershoot(1.0)  # kurzer Bounce, etwa 4 % über das Ziel; bei 0,25 s wirkt mehr zappelig
+SWAP_CURVE = QEasingCurve(QEasingCurve.Type.OutBack)
+SWAP_CURVE.setOvershoot(0.7)  # Karteikarten-Tausch: kurz übers Ziel, dann liegt die Karte
 CLOSE_CURVE = QEasingCurve(QEasingCurve.Type.InBack)
 CLOSE_CURVE.setOvershoot(0.9)
 FALLBACK_ACCENT = "#4FB9C6"
@@ -777,6 +781,61 @@ class PlayerCard(QWidget):
         painter.end()
 
 
+# --- Karteikarten-Tausch ------------------------------------------------------------
+def lerp_rect(a: QRectF, b: QRectF, t: float) -> QRectF:
+    return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+                  a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
+
+
+def swap_fade(t: float) -> float:
+    """Wie weit das neue Bild das alte schon verdeckt: erst nach einem kurzen Stück Weg, dann zügig."""
+    return max(0.0, min(1.0, (t - 0.15) / 0.55))
+
+
+class CardSwap(QWidget):
+    """Standbilder der Karten gleiten von ihrem alten an ihren neuen Platz und blenden dabei in die neue Karte über.
+    Die Karte, die nach vorn kommt, liegt oben und wächst; die andere rutscht kleiner und etwas dunkler nach hinten."""
+
+    def __init__(self, parent: QWidget, moves: list[dict]):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.moves = sorted(moves, key=lambda move: move["rising"])  # nach vorn kommende Karte zuletzt, also oben
+        self.progress = 0.0
+        self.setGeometry(parent.rect())
+        self.raise_()
+        self.show()
+
+    def set_progress(self, value: float) -> None:
+        self.progress = value
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        eased = SWAP_CURVE.valueForProgress(self.progress)
+        fade = swap_fade(self.progress)
+        for move in self.moves:
+            rect = lerp_rect(move["old"], move["new"], eased)
+            if not move["rising"]:  # nach hinten: kurz etwas kleiner, wie eine Karte, die unter den Stapel rutscht
+                dip = 0.04 * math.sin(math.pi * min(1.0, self.progress))
+                rect = rect.adjusted(rect.width() * dip, rect.height() * dip, -rect.width() * dip, -rect.height() * dip)
+            radius = move["old_radius"] + (move["new_radius"] - move["old_radius"]) * min(1.0, max(0.0, eased))
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius, radius)
+            painter.save()
+            painter.setClipPath(path)
+            for pixmap, opacity in ((move["old_pix"], 1.0 - fade), (move["new_pix"], fade)):
+                if pixmap is not None and not pixmap.isNull() and opacity > 0.01:
+                    painter.setOpacity(opacity * move.get("alpha", 1.0))
+                    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+            if not move["rising"]:
+                painter.setOpacity(0.25 * math.sin(math.pi * min(1.0, self.progress)))
+                painter.fillPath(path, QColor(0, 0, 0))
+            painter.restore()
+        painter.end()
+
+
 # --- Die aufgeklappte Karte über der Taskbar ---------------------------------------------
 class PlayerPopup(PopupPanel):
     """Die vordere Karte, darunter die übrigen Apps als schmale Karten. Geht zu bei Klick daneben oder Fensterwechsel."""
@@ -831,8 +890,61 @@ class PlayerPopup(PopupPanel):
                 card.prepare()
 
     def bring_to_front(self, app: str) -> None:
+        """Andere App nach vorn. Bei offener Karte tauschen die Karten wie Karteikarten die Plätze."""
+        if app == self.front and self.cards and self.cards[0].session.get("app") == app:
+            return
+        self._finish_swap()
+        length = round(open_close_ms(duration_of(self.ctx.config))[0] * 1.2)
+        before = {}
+        if self.isVisible() and length and len(self.cards) > 1:
+            before = {card.session.get("app"): (self._rect_of(card), card.grab(), card.mini) for card in self.cards}
         self.front = app
         self.rebuild()
+        if before:
+            self._swap(before, length)
+
+    def _rect_of(self, card: QWidget) -> QRectF:
+        return QRectF(QRectF(card.rect()).translated(QPointF(card.mapTo(self, QPoint(0, 0)))))
+
+    def _swap(self, before: dict, length: int) -> None:
+        for card in self.cards:
+            card.show()  # neue Karten zeigt Qt sonst erst später; bis dahin hätten sie keine Größe
+        self.body.activate()
+        self.layout().activate()
+        moves = []
+        for card in self.cards:
+            new_rect = self._rect_of(card)
+            app = card.session.get("app")
+            old_rect, old_pix, old_mini = before.get(app, (new_rect, None, card.mini))
+            moves.append({"old": old_rect, "new": new_rect, "old_pix": old_pix, "new_pix": card.grab(),
+                          "rising": old_mini and not card.mini, "alpha": 1.0,
+                          "old_radius": 18 if old_mini else CARD_RADIUS, "new_radius": 18 if card.mini else CARD_RADIUS})
+        hidden = QGraphicsOpacityEffect(self.panel)
+        hidden.setOpacity(0.0)  # die echten Karten warten unsichtbar, bis die Bilder angekommen sind
+        self.panel.setGraphicsEffect(hidden)
+        self._swap_layer = CardSwap(self, moves)
+        animation = self._swap_animation = QVariantAnimation(self)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(length)
+        animation.valueChanged.connect(lambda value: self._swap_layer.set_progress(float(value)))
+        animation.finished.connect(self._finish_swap)
+        animation.start()
+
+    def _finish_swap(self) -> None:
+        """Tausch abschließen (auch vorzeitig, wenn schon die nächste App gewählt wird)."""
+        animation = getattr(self, "_swap_animation", None)
+        if animation is not None:
+            self._swap_animation = None
+            animation.stop()
+            animation.deleteLater()
+        layer = getattr(self, "_swap_layer", None)
+        if layer is not None:
+            self._swap_layer = None
+            layer.hide()
+            layer.deleteLater()
+        if self.panel.graphicsEffect() is not None:
+            self.panel.setGraphicsEffect(None)
 
     def open_at(self, anchor: QWidget) -> None:
         if not self.sessions:
@@ -957,6 +1069,10 @@ class PlayerPopup(PopupPanel):
             self._progress = 0.0
 
         self._grow_to(0.0, gone)
+
+    def hideEvent(self, event) -> None:
+        self._finish_swap()
+        super().hideEvent(event)
 
     def is_open(self) -> bool:
         return self.isVisible() and not getattr(self, "_closing", False)

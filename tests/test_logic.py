@@ -8653,6 +8653,22 @@ class OnePlayerLogic(unittest.TestCase):
         card.set_session(dict(song, read_at=time.monotonic() - 30))
         self.assertGreater(card._position[0], 89.0)
 
+    def test_placeholder_titles_are_dropped(self):
+        from core.media_controller import clean_titles
+        self.assertEqual(clean_titles("assetMetadata.fullTitle.episodeOnly", "Black Clover"), ("Black Clover", ""))
+        self.assertEqual(clean_titles("Folge 3 - assetMetadata.fullTitle.episodeOnly", "Black Clover"), ("Folge 3", "Black Clover"))
+        for title in ("Mr. Brightside", "v1.2.3 Release", "www.example.com Podcast"):
+            self.assertEqual(clean_titles(title, "A"), (title, "A"))
+
+    def test_cards_swap_like_index_cards(self):
+        from PySide6.QtCore import QRectF
+        a, b = QRectF(0, 100, 100, 40), QRectF(0, 0, 200, 200)
+        self.assertEqual(one_player.lerp_rect(a, b, 0.5), QRectF(0, 50, 150, 120))
+        self.assertEqual((one_player.swap_fade(0.0), one_player.swap_fade(1.0)), (0.0, 1.0))
+        session = {"title": "Song", "artist": "A", "playing": True, "position": 3, "duration": 100}
+        stack = one_player.stack_order([dict(session, app="a"), dict(session, app="b")], "b")
+        self.assertEqual([entry["app"] for entry in stack], ["b", "a"])
+
     @staticmethod
     def ctx():
         ctx = unittest.mock.MagicMock()
