@@ -193,7 +193,7 @@ class DeskletWindow(ThemedWindow):
         if foreground == hwnd:
             self._desktop_state = None
             return
-        state = "top" if win_api.class_name(foreground) in ("Progman", "WorkerW") else "bottom"
+        state = "top" if win_api.desktop_raised(foreground) else "bottom"
         if state != self._desktop_state:
             self._desktop_state = state
             win_api.set_zorder(hwnd, win_api.HWND_TOP if state == "top" else win_api.HWND_BOTTOM)

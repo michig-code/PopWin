@@ -772,6 +772,14 @@ _qt_seen: set[str] = set()
 _qt_log = logging.getLogger("qt")
 
 
+HARMLESS_QT = ("fromIccProfile", "curv table", "ICC profile", "iCCP")
+
+
+def is_harmless_qt(message: str) -> bool:
+    """Meldungen, die nichts kaputt machen und nur die Diagnose füllen würden (ungültiges Farbprofil des Monitors)."""
+    return any(part.lower() in message.lower() for part in HARMLESS_QT)
+
+
 def _qt_message(kind, _context, message: str) -> None:
     """Qt-Warnungen ins Log statt in die Konsole, jede nur einmal; beim ersten Mal mit der Python-Stelle, die sie
     ausgelöst hat. So lässt sich etwa „QFont::setPointSize: Point size <= 0“ später einer Zeile im Code zuordnen."""
@@ -779,6 +787,9 @@ def _qt_message(kind, _context, message: str) -> None:
     if text in _qt_seen or len(_qt_seen) > 200:
         return
     _qt_seen.add(text)
+    if is_harmless_qt(message):  # Farbprofil des Monitors: Qt nutzt dann sRGB, sonst passiert nichts
+        _qt_log.debug("%s", message)
+        return
     where = "".join(traceback.format_stack(limit=6)[:-1]).strip()
     level = logging.WARNING if kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg) else logging.INFO
     _qt_log.log(level, "%s\n%s", message, where or "(aus Qt selbst, ohne Python-Stelle)")

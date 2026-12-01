@@ -8660,6 +8660,22 @@ class OnePlayerLogic(unittest.TestCase):
         return ctx
 
 
+class DesktopRaisedAndQuietLog(unittest.TestCase):
+    def test_desktop_raised_with_and_without_window(self):
+        classes = {1: "Progman", 2: "WorkerW", 3: "Chrome_WidgetWin_1"}
+        with unittest.mock.patch.object(win_api, "class_name", side_effect=classes.get), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=2):
+            self.assertTrue(win_api.desktop_raised(1))
+            self.assertFalse(win_api.desktop_raised(3))
+            self.assertFalse(win_api.desktop_raised(0))
+            self.assertTrue(win_api.desktop_raised())  # ohne Angabe: das Vordergrundfenster
+
+    def test_colour_profile_warnings_stay_out_of_diagnostics(self):
+        self.assertTrue(popwin_main.is_harmless_qt("fromIccProfile: Invalid rTRC"))
+        self.assertTrue(popwin_main.is_harmless_qt("Invalid curv table"))
+        self.assertFalse(popwin_main.is_harmless_qt("QFont::setPointSize: Point size <= 0 (-1)"))
+
+
 class WindowRulesLogic(unittest.TestCase):
     def test_rule_beats_last_position(self):
         from core.window_rules import placement_for, to_fraction

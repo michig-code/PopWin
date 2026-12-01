@@ -907,6 +907,18 @@ def foreground_window() -> int:
     return user32.GetForegroundWindow() or 0
 
 
+DESKTOP_CLASSES = ("Progman", "WorkerW")
+
+
+def desktop_raised(foreground: int | None = None) -> bool:
+    """Liegt der Desktop vorne, etwa nach „Desktop anzeigen“ (Win+D)? Ohne Angabe gilt das aktuelle Vordergrundfenster."""
+    try:
+        hwnd = foreground_window() if foreground is None else int(foreground)
+        return bool(hwnd) and class_name(hwnd) in DESKTOP_CLASSES
+    except Exception:  # Fenster gerade weg oder ungültige Kennung
+        return False
+
+
 def covers_monitor(window: tuple[int, int, int, int], monitor: tuple[int, int, int, int]) -> bool:
     return (window[0] <= monitor[0] and window[1] <= monitor[1]
             and window[2] >= monitor[2] and window[3] >= monitor[3])

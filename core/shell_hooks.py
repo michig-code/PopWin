@@ -184,7 +184,9 @@ class ShellHooks(QThread):
                 registered.append(HOTKEY_LAUNCHER)
                 active = text
                 break
-        if active != self.hotkey:
+        if not self.hotkey:
+            log.info("Kein Launcher-Kürzel gesetzt, nutze %r", active)
+        elif active != self.hotkey:
             log.warning("Hotkey %s nicht verfügbar, nutze %r", self.hotkey, active)
         self.hotkey_active.emit(active)
         nova = parse_hotkey(self.nova_hotkey) if self.nova_hotkey else None
