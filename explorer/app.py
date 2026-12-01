@@ -1092,6 +1092,10 @@ class Pane(QWidget):
         return [self.model.filePath(i) for i in self.view.selectionModel().selectedRows()]
 
     def rename_selected(self) -> None:
+        paths = self.selection()
+        if len(paths) > 1 and len({os.path.dirname(path) for path in paths}) == 1:
+            self._open_rename(paths)  # F2 mit mehreren markierten Dateien: alle auf einmal umbenennen
+            return
         if self.stack.currentWidget() is self.tree:
             item = self.tree.currentItem()
             if item and item.toolTip(0):
@@ -1201,6 +1205,17 @@ class Pane(QWidget):
         self._active_ai_sort = dialog
         dialog.show()
 
+    def _open_duplicates(self) -> None:
+        from explorer.tool_dialogs import DuplicateDialog
+        self._tool_dialog = DuplicateDialog(self.ctx, self, parent=self.window())
+        self._tool_dialog.show()
+        self._tool_dialog.start()
+
+    def _open_rename(self, paths: list[str]) -> None:
+        from explorer.tool_dialogs import RenameDialog
+        self._tool_dialog = RenameDialog(self.ctx, self, paths, parent=self.window())
+        self._tool_dialog.show()
+
     def _fill_menu(self, menu: ContextMenu, paths: list[str]) -> None:
         if paths:
             self._file_items(menu, paths)
@@ -1211,6 +1226,7 @@ class Pane(QWidget):
         menu.add_item("Neuer Ordner", G.FOLDER, self.new_folder)
         menu.add_item("Diesen Ordner zum Schnellzugriff", G.PIN, lambda: self.pin_place.emit(self.path))
         menu.add_item("Dateien mit KI sortieren …", G.QUICK, lambda: self._open_ai_sort())  # [Antigravity]
+        menu.add_item("Doppelte Dateien finden …", G.DOC, self._open_duplicates)
         menu.add_item("Terminal hier öffnen", G.TERMINAL, self._open_terminal)
         menu.add_item("Im Windows-Explorer öffnen", G.WINDOWS, lambda: win_api.shell_open(self.path))
 
@@ -1218,6 +1234,8 @@ class Pane(QWidget):
         menu.add_item("Öffnen", G.FOLDER if os.path.isdir(paths[0]) else G.DOC, lambda: self.open(paths[0]))
         if len(paths) == 1 and self.stack.currentWidget() is not self.results:
             menu.add_item("Umbenennen", G.DOC, self.rename_selected)
+        elif len(paths) > 1 and len({os.path.dirname(path) for path in paths}) == 1:
+            menu.add_item("Umbenennen …", G.DOC, lambda: self._open_rename(paths))
         menu.add_item("Ausschneiden", G.LIST, lambda: self.copy_selection(cut=True))
         menu.add_item("Kopieren", G.LIST, self.copy_selection)
         menu.add_item("Duplizieren", G.LIST, self.duplicate)
