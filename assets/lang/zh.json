@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "自定义个性已启用。",
   "Konnte nicht übernommen werden: {}": "无法应用：{}",
   "(keine Ausgabe)": "（无输出）",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "撤销 ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "撤销上一次更改 (Ctrl + Z)"
 }

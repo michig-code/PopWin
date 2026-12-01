@@ -1513,5 +1513,7 @@
   "←  Anzeigen": "←  Show",
   "⏳ Analysiere Dateien mit KI …": "⏳ Analyzing files with AI …",
   "⚡ Lokale Heuristik": "⚡ Local heuristics",
-  "✨ Gemini KI": "✨ Gemini AI"
+  "✨ Gemini KI": "✨ Gemini AI",
+  "Rückgängig ({})": "Undo ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Undo the last change (Ctrl + Z)"
 }

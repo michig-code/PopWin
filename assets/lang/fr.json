@@ -1513,5 +1513,7 @@
   "←  Anzeigen": "←  Afficher",
   "⏳ Analysiere Dateien mit KI …": "⏳ Analyse des fichiers avec l'IA …",
   "⚡ Lokale Heuristik": "⚡ Heuristique locale",
-  "✨ Gemini KI": "✨ Gemini IA"
+  "✨ Gemini KI": "✨ Gemini IA",
+  "Rückgängig ({})": "Annuler ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Annuler la dernière modification (Ctrl + Z)"
 }

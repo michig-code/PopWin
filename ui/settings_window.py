@@ -5,11 +5,12 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QPixmap
+from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+    QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QSpinBox,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from config import config_manager
@@ -395,8 +396,21 @@ class SettingsWindow(NativeWindow):
         self.search.setFixedHeight(34)
         self.search.textChanged.connect(self._search_changed)
         self.search.returnPressed.connect(self._search_accept)
+        self.undo_button = QPushButton("Rückgängig", objectName="Secondary")
+        self.undo_button.setFixedHeight(34)
+        self.undo_button.setToolTip("Letzte Änderung zurücknehmen (Strg + Z)")
+        self.undo_button.clicked.connect(self.undo_change)
+        header_row.addWidget(self.undo_button)
         header_row.addWidget(self.search)
         root.addWidget(self.header)
+        # Felder, die sich nach Rückgängig selbst auf den richtigen Wert stellen: Pfad -> [Funktion]
+        self._bindings: dict[str, list] = {}
+        ctx.config.changed.connect(self._follow_config)
+        ctx.config.undo_changed.connect(self._update_undo)
+        undo_key = QShortcut(QKeySequence.StandardKey.Undo, self)
+        undo_key.setContext(Qt.ShortcutContext.WindowShortcut)
+        undo_key.activated.connect(self._undo_key)
+        self._update_undo()
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -645,10 +659,60 @@ class SettingsWindow(NativeWindow):
             self.ctx.tasks.propose(plan["tasks"])
 
     # --- Bausteine, die direkt an die Konfiguration gebunden sind --------------
+    # --- Rückgängig ------------------------------------------------------------
+    def _bind(self, path: str, show) -> None:
+        """`show()` stellt das Feld auf den aktuellen Wert, ohne selbst eine Änderung auszulösen."""
+        self._bindings.setdefault(path, []).append(show)
+
+    def _follow_config(self, path: str) -> None:
+        for show in self._bindings.get(path, []):
+            try:
+                show()
+            except RuntimeError:  # das Feld wurde mit seiner Seite neu gebaut und ist weg
+                pass
+
+    def _update_undo(self) -> None:
+        steps = len(self.ctx.config.undo_stack.steps)
+        self.undo_button.setEnabled(steps > 0)
+        self.undo_button.setText(f"Rückgängig ({steps})" if steps else "Rückgängig")
+
+    def _undo_key(self) -> None:
+        """Strg+Z in einem Textfeld gehört dem Textfeld."""
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QPlainTextEdit, QTextEdit, QAbstractSpinBox)):
+            if isinstance(focus, QLineEdit):
+                focus.undo()
+            elif isinstance(focus, (QPlainTextEdit, QTextEdit)):
+                focus.undo()
+            return
+        self.undo_change()
+
+    def undo_change(self) -> None:
+        path = self.ctx.config.undo()
+        if path.startswith(config_manager.MONITOR_UNDO):
+            self._refresh_monitor_pages()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.ctx.config.record_changes = True
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.ctx.config.record_changes = False
+
+    @staticmethod
+    def _quiet(widget: QWidget, change) -> None:
+        widget.blockSignals(True)
+        try:
+            change()
+        finally:
+            widget.blockSignals(False)
+
     def _check(self, path: str, label: str) -> QCheckBox:
         box = QCheckBox(label)
         box.setChecked(bool(self.ctx.config.get(path)))
         box.toggled.connect(lambda value: self.ctx.config.set(path, value))
+        self._bind(path, lambda: self._quiet(box, lambda: box.setChecked(bool(self.ctx.config.get(path)))))
         return box
 
     _resettable = staticmethod(resettable)
@@ -659,6 +723,7 @@ class SettingsWindow(NativeWindow):
         spin.setSuffix(suffix)
         spin.setValue(self.ctx.config.get(path))
         spin.valueChanged.connect(lambda value: self.ctx.config.set(path, value))
+        self._bind(path, lambda: self._quiet(spin, lambda: spin.setValue(self.ctx.config.get(path))))
         return self._resettable(spin, lambda: spin.setValue(self.ctx.config.default_of(path)))
 
     def _combo(self, path: str, options: dict[str, str]) -> QWidget:
@@ -667,6 +732,8 @@ class SettingsWindow(NativeWindow):
             combo.addItem(label, value)
         combo.setCurrentIndex(max(0, combo.findData(self.ctx.config.get(path))))
         combo.currentIndexChanged.connect(lambda _i: self.ctx.config.set(path, combo.currentData()))
+        self._bind(path, lambda: self._quiet(combo, lambda: combo.setCurrentIndex(
+            max(0, combo.findData(self.ctx.config.get(path))))))
         return self._resettable(combo, lambda: combo.setCurrentIndex(
             max(0, combo.findData(self.ctx.config.default_of(path)))))
 
@@ -694,6 +761,7 @@ class SettingsWindow(NativeWindow):
     def _line(self, path: str) -> QWidget:
         line = QLineEdit(self.ctx.config.get(path))
         line.editingFinished.connect(lambda: self.ctx.config.set(path, line.text().strip()))
+        self._bind(path, lambda: self._quiet(line, lambda: line.setText(self.ctx.config.get(path))))
 
         def reset() -> None:
             line.setText(self.ctx.config.default_of(path))
@@ -706,6 +774,7 @@ class SettingsWindow(NativeWindow):
         slider.setRange(40, 100)
         slider.setValue(round(self.ctx.config.get(path) * 100))
         slider.valueChanged.connect(lambda value: self.ctx.config.set(path, value / 100))
+        self._bind(path, lambda: self._quiet(slider, lambda: slider.setValue(round(self.ctx.config.get(path) * 100))))
         return self._resettable(slider, lambda: slider.setValue(round(self.ctx.config.default_of(path) * 100)))
 
     # --- Seiten -------------------------------------------------------------

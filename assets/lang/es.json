@@ -1513,5 +1513,7 @@
   "←  Anzeigen": "←  Mostrar",
   "⏳ Analysiere Dateien mit KI …": "⏳ Analizando archivos con IA …",
   "⚡ Lokale Heuristik": "⚡ Heurística local",
-  "✨ Gemini KI": "✨ Gemini IA"
+  "✨ Gemini KI": "✨ Gemini IA",
+  "Rückgängig ({})": "Deshacer ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Deshacer el último cambio (Ctrl + Z)"
 }

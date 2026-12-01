@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Personalidade personalizada ativa.",
   "Konnte nicht übernommen werden: {}": "Não foi possível aplicar: {}",
   "(keine Ausgabe)": "(sem saída)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Desfazer ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Desfazer a última alteração (Ctrl + Z)"
 }

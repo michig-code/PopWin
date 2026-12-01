@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Personalità personalizzata attiva.",
   "Konnte nicht übernommen werden: {}": "Impossibile applicare: {}",
   "(keine Ausgabe)": "(nessun output)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Annulla ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Annulla l’ultima modifica (Ctrl + Z)"
 }

@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Aktywna własna osobowość.",
   "Konnte nicht übernommen werden: {}": "Nie udało się zastosować: {}",
   "(keine Ausgabe)": "(brak wyjścia)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Cofnij ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Cofnij ostatnią zmianę (Ctrl + Z)"
 }

@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Individuelle Persönlichkeit aktiv.",
   "Konnte nicht übernommen werden: {}": "Konnte nicht übernommen werden: {}",
   "(keine Ausgabe)": "(keine Ausgabe)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Rückgängig ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Letzte Änderung zurücknehmen (Strg + Z)"
 }

@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Eigen persoonlijkheid actief.",
   "Konnte nicht übernommen werden: {}": "Kon niet worden toegepast: {}",
   "(keine Ausgabe)": "(geen uitvoer)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Ongedaan maken ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Laatste wijziging ongedaan maken (Ctrl + Z)"
 }

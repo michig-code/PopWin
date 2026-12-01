@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "Özel kişilik etkin.",
   "Konnte nicht übernommen werden: {}": "Uygulanamadı: {}",
   "(keine Ausgabe)": "(çıktı yok)",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "Geri al ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "Son değişikliği geri al (Ctrl + Z)"
 }

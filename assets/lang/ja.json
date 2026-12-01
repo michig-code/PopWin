@@ -1513,5 +1513,7 @@
   "Individuelle Persönlichkeit aktiv.": "カスタムの性格が有効です。",
   "Konnte nicht übernommen werden: {}": "適用できませんでした: {}",
   "(keine Ausgabe)": "（出力なし）",
-  "GitHub": "GitHub"
+  "GitHub": "GitHub",
+  "Rückgängig ({})": "元に戻す ({})",
+  "Letzte Änderung zurücknehmen (Strg + Z)": "最後の変更を元に戻す (Ctrl + Z)"
 }

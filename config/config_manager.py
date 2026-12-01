@@ -316,8 +316,47 @@ def _is_immutable_same(old: Any, new: Any) -> bool:
     return isinstance(new, (str, int, float, bool, type(None))) and type(old) is type(new) and old == new
 
 
+MONITOR_UNDO = "@monitor"  # Pfad im Rückgängig für ein Feld eines Monitor-Profils: @monitor␟Schlüssel␟Feld
+_SEP = "\x1f"
+UNDO_LIMIT = 50
+UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
+# Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
+UNDO_SKIPPED = ("taskbar.order", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+                "profiles.active", "profiles.baseline", "first_run", "mode")
+
+
+def undo_skipped(dotted: str) -> bool:
+    return any(dotted == entry or (entry.endswith(".") and dotted.startswith(entry)) for entry in UNDO_SKIPPED)
+
+
+class UndoStack:
+    """Die letzten Änderungen als (Pfad, alter Wert). Reine Logik, die Zeit kommt von außen."""
+
+    def __init__(self, limit: int = UNDO_LIMIT, merge_seconds: float = UNDO_MERGE_SECONDS):
+        self.limit = limit
+        self.merge_seconds = merge_seconds
+        self.steps: list[tuple[str, Any, float]] = []
+
+    def record(self, dotted: str, old: Any, now: float) -> None:
+        if self.steps and self.steps[-1][0] == dotted and now - self.steps[-1][2] <= self.merge_seconds:
+            self.steps[-1] = (dotted, self.steps[-1][1], now)  # der älteste Wert bleibt, die Zeit läuft weiter
+            return
+        self.steps.append((dotted, copy.deepcopy(old), now))
+        del self.steps[:-self.limit]
+
+    def pop(self) -> tuple[str, Any] | None:
+        if not self.steps:
+            return None
+        dotted, old, _now = self.steps.pop()
+        return dotted, old
+
+    def last_path(self) -> str:
+        return self.steps[-1][0] if self.steps else ""
+
+
 class ConfigManager(QObject):
     changed = Signal(str)
+    undo_changed = Signal()  # der Stapel für Rückgängig ist gewachsen oder geschrumpft
 
     def __init__(self, path: Path = SETTINGS_PATH, debounce_ms: int = 0):
         super().__init__()
@@ -334,6 +373,9 @@ class ConfigManager(QObject):
         if self._debounce_ms > 0:
             self._ensure_timer()
         self.data = self._load()
+        self.undo_stack = UndoStack()
+        # Nur, was jemand in den Einstellungen ändert, kommt ins Rückgängig; das Fenster schaltet das an und aus.
+        self.record_changes = False
 
     def _ensure_timer(self) -> QTimer | None:
         if self._debounce_ms <= 0 or QCoreApplication.instance() is None:
@@ -564,18 +606,37 @@ class ConfigManager(QObject):
             node = node[part]
         return node
 
-    def set(self, dotted: str, value: Any, notify: bool = True) -> None:
+    def set(self, dotted: str, value: Any, notify: bool = True, record: bool | None = None) -> None:
+        """`record`: None = ins Rückgängig, wenn gerade aufgezeichnet wird; False = nie (Profile, Automatik)."""
         parts = dotted.split(".")
         node = self.data
         for part in parts[:-1]:
             node = node.setdefault(part, {})
         leaf = parts[-1]
         unchanged = leaf in node and _is_immutable_same(node[leaf], value)
+        if (record if record is not None else self.record_changes) and leaf in node and not undo_skipped(dotted) \
+                and node[leaf] != value:
+            self.undo_stack.record(dotted, node[leaf], time.monotonic())
+            self.undo_changed.emit()
         node[leaf] = value
         if not unchanged:
             self._request_save()
         if notify:
             self.changed.emit(dotted)
+
+    def undo(self) -> str:
+        """Nimmt die letzte aufgezeichnete Änderung zurück; liefert ihren Pfad, leer, wenn nichts da war."""
+        step = self.undo_stack.pop()
+        if step is None:
+            return ""
+        dotted, old = step
+        if dotted.startswith(MONITOR_UNDO + _SEP):
+            _tag, key, field = dotted.split(_SEP, 2)
+            self.set_monitor(key or None, field, old, record=False)
+        else:
+            self.set(dotted, old, record=False)
+        self.undo_changed.emit()
+        return dotted
 
     def set_screen_pins(self, key: str, pins: list[dict]) -> None:
         """Eigener Weg, weil Monitornamen wie \\\\.\\DISPLAY1 Punkte enthalten."""
@@ -608,12 +669,17 @@ class ConfigManager(QObject):
             return self.shared_profile()
         return {**self.shared_profile(), **self.data["monitors"].get(key, {})}
 
-    def set_monitor(self, key: str | None, field: str, value: Any) -> None:
+    def set_monitor(self, key: str | None, field: str, value: Any, record: bool | None = None) -> None:
         if self.synced or key is None:
             target = self.data["monitor_shared"]
         else:
             # Ein neuer Monitor startet als Kopie des gemeinsamen Profils.
             target = self.data["monitors"].setdefault(key, self.shared_profile())
+        old = target.get(field, self.monitor(None if self.synced else key).get(field))  # fehlt er, galt der Standard
+        if (record if record is not None else self.record_changes) and old is not None and old != value:
+            scope = "" if self.synced or key is None else key
+            self.undo_stack.record(_SEP.join((MONITOR_UNDO, scope, field)), old, time.monotonic())
+            self.undo_changed.emit()
         if not (field in target and _is_immutable_same(target[field], value)):
             target[field] = value
             self._request_save()
