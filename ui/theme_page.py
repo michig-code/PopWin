@@ -270,14 +270,7 @@ class ThemePage(QObject):
         page.box.add_full(gallery)
         self.fill_gallery()
 
-        form = page.group("Darstellung")
-        mode = QComboBox()
-        mode.addItem("Dunkel", "dark")
-        mode.addItem("Hell", "light")
-        mode.setCurrentIndex(mode.findData(self.ctx.theme.mode))
-        mode.currentIndexChanged.connect(lambda _i: self.ctx.set_dark_mode(mode.currentData()))
-        self.settings.theme_mode_combo = mode  # mode_combo gehört der Seite „Design“; beide hält apply_theme gleich
-        form.addRow("Modus (auch für Windows)", mode)
+        form = page.group("Darstellung")  # Hell und Dunkel stehen nur unter „Design“
         tiles = QComboBox()
         for value, label in TILE_MODES.items():
             tiles.addItem(label, value)

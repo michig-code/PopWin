@@ -84,7 +84,7 @@ from ui.quick_panel import QuickPanel
 from ui.search_actions import typed_actions
 from ui.nova_panel import CARD_PADDING, ApprovalCard, ChatText
 from ui.pin_editor import PinEditor, TopItemsEditor, WindowsPinEditor, match_ai_answer
-from ui.settings_window import SettingsWindow
+from ui.settings_window import LABEL_ROLE, SettingsWindow
 from ui.start_menu import StartMenu
 from ui.task_preview import TaskPreview
 from ui.taskbar import (
@@ -8674,6 +8674,60 @@ class DesktopRaisedAndQuietLog(unittest.TestCase):
         self.assertTrue(popwin_main.is_harmless_qt("fromIccProfile: Invalid rTRC"))
         self.assertTrue(popwin_main.is_harmless_qt("Invalid curv table"))
         self.assertFalse(popwin_main.is_harmless_qt("QFont::setPointSize: Point size <= 0 (-1)"))
+
+
+class SettingsLikeWindows(unittest.TestCase):
+    """Einstellungen wie in Windows 11: links nur Kategorien, Kacheln zu den Unterseiten, Pfad oben, nichts doppelt."""
+
+    def setUp(self):
+        self.window = SettingsWindow(ResetContext())
+        self.tabs = self.window.tabs
+
+    def test_left_shows_only_categories(self):
+        names = [self.window.tabs.nav.item(row).data(LABEL_ROLE) for row in range(self.tabs.nav.count())]
+        self.assertEqual(names, ["Start", "Personalisierung", "Topbar", "Taskbar", "Uhr & Kalender", "Menüs & Widgets",
+                                 "Suche, Nova & KI", "System", "Datenschutz & Erweitert"])
+
+    def test_tiles_open_subpages_and_back_goes_up(self):
+        self.window.open_named("Player (One UI)")
+        player = self.tabs.currentIndex()
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(player)], ["Taskbar", "Player (One UI)"])
+        self.assertEqual(self.tabs.nav.currentItem().data(LABEL_ROLE), "Taskbar")  # links bleibt die Kategorie markiert
+        self.window.mouse_step(-1)
+        self.assertEqual(self.tabs.tabText(self.tabs.currentIndex()), "Taskbar")
+        hub = self.tabs.currentWidget()
+        tile = next(tile for tile in hub.tiles if tile.title.text() == "Player (One UI)")
+        tile._opened()
+        self.assertEqual(self.tabs.currentIndex(), player)
+
+    def test_nova_has_its_own_subpages(self):
+        self.window.open_named("Stimme und Sprechen")
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(self.tabs.currentIndex())],
+                         ["Suche, Nova & KI", "Nova", "Stimme und Sprechen"])
+
+    def test_monitor_card_feeds_every_subpage(self):
+        hosts = self.window.taskbar_monitors
+        for name, title in (("buttons", "Elemente"), ("apps", "Apps"), ("position", "Position"), ("tools", "Symbolleiste")):
+            titles = [box.title() for box in hosts[name].parentWidget().findChildren(QGroupBox)]
+            self.assertTrue(any(title in t for t in titles), (name, titles))
+        self.window._fill_taskbar_monitors()  # neu füllen hinterlässt keine doppelten Blöcke
+        shown = [box for box in hosts["position"].parentWidget().findChildren(QGroupBox) if not box.isHidden()]
+        self.assertEqual(len(shown), 1)
+
+    def test_nothing_twice(self):
+        from PySide6.QtWidgets import QFormLayout
+        labels = [box.text() for box in self.window.findChildren(QCheckBox)]
+        self.assertEqual(labels.count("Den Bildschirm ansehen"), 1)  # nur unter Datenschutz
+        combos = [form.labelForField(combo).text() for form in self.window.findChildren(QFormLayout)
+                  for combo in self.window.findChildren(QComboBox) if form.labelForField(combo) is not None]
+        self.assertEqual(combos.count("Modus (auch für Windows)"), 1)  # nur unter Design
+        groups = [box.title() for box in self.window.findChildren(QGroupBox)]
+        self.assertEqual(groups.count("Wallpaper Engine"), 1)
+        self.assertIsNotNone(self.window.hotkey_status)  # Launcher-Kürzel steht jetzt auf „Tastenkürzel“
+
+    def test_search_shows_the_full_path(self):
+        hits = self.window._matches("Spul-Leiste")
+        self.assertTrue(hits and hits[0][0].startswith("Taskbar › Player (One UI) › "), hits)
 
 
 class WindowRulesLogic(unittest.TestCase):

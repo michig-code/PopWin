@@ -220,6 +220,25 @@ und die Qt-Teile ohne Bildschirm.
 - PopWin Explorer: Rechtsklick auf die Ordnerfläche → Doppelte Dateien finden; mehrere Dateien markieren → F2.
   Löschen und Umbenennen jeweils mit Strg + Z zurücknehmen.
 
+## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
+
+1. Einstellungen öffnen: Links stehen nur neun Kategorien (Start bis Datenschutz & Erweitert).
+2. „Taskbar“ anklicken: Oben stehen die Bildschirm-Karte, Theme und „Taskbar anzeigen auf“, darunter sechs Kacheln.
+3. Bildschirm 2 wählen, dann „Position und Verhalten“ öffnen: Die Überschriften der Blöcke nennen „Bildschirm 2“.
+   Eine Änderung wirkt nur auf diesen Bildschirm.
+4. Oben im Pfad „Taskbar“ anklicken und die Maus-Zurück-Taste drücken: Beides geht eine Ebene höher.
+5. Suche nach „Spul“: Der Treffer zeigt „Taskbar › Player (One UI) › …“ und springt dorthin.
+6. Doppeltes ist weg:
+   - Hell/Dunkel gibt es nur noch unter Personalisierung › Design.
+   - „Den Bildschirm ansehen“ für Nova gibt es nur noch unter Datenschutz.
+   - Wallpaper Engine gibt es nur noch unter Hintergrund.
+7. System › Tastenkürzel, Block „Suche und Nova“:
+   - Das Kürzel der Suche ändern. Die neue Kombination öffnet die Suche, darunter steht, welches Kürzel aktiv ist.
+   - Das Nova-Kürzel ändern und ausprobieren.
+8. Nova ausschalten: Auf der Nova-Seite verschwinden die Kacheln, nur der Schalter bleibt.
+9. Alle Kategorien und Kacheln einmal durchklicken, keine Seite ist leer. In einer anderen Sprache
+   (z. B. Englisch) sind alle Kacheln übersetzt.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

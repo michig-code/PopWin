@@ -92,6 +92,7 @@ class ShortcutPage(QWidget):
         form.addRow(enabled)
         page.note("Klick in ein Feld und drück die gewünschte Kombination. Entf leert es. Kombinationen mit der Windows-Taste "
                   "gehen auch; belegt Windows oder ein anderes Programm sie schon, steht das daneben.")
+        self._own_keys(page)
         bindings = self._settings().get("bindings") or {}
         for group in shortcuts.GROUPS:
             box = page.group(group, full=True)
@@ -104,6 +105,22 @@ class ShortcutPage(QWidget):
                 box.addRow(i18n.translate(label), self._with_problem(field))
         self.apps = self._list_section(page, "Apps starten", "apps", "Programm, Ordner oder Webseite", "target")
         self.snippets = self._list_section(page, "Textbausteine", "snippets", "Text, der getippt wird", "text")
+        self.show_problems()
+
+    def _own_keys(self, page) -> None:
+        """Kürzel für Suche und Nova; standen früher auf deren eigenen Seiten. Gelten auch ohne „Eigene Tastenkürzel“."""
+        form = page.group("Suche und Nova", full=True)
+        for path, label in (("launcher.hotkey", "Suche öffnen (Launcher)"), ("nova.hotkey", "Nova öffnen")):
+            field = KeyField(self.ctx.config.get(path) or "")
+            field.picked.connect(lambda keys, p=path: self._store_own(p, keys))
+            form.addRow(i18n.translate(label), field)
+            if path == "launcher.hotkey":
+                self.launcher_status = QLabel(objectName="Muted")
+                self.launcher_status.setWordWrap(True)
+                form.addRow(self.launcher_status)
+
+    def _store_own(self, path: str, keys: str) -> None:
+        self.ctx.config.set(path, keys)
         self.show_problems()
 
     # --- Einstellungen ------------------------------------------------------------
