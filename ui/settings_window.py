@@ -1,6 +1,7 @@
 """Einstellungen: alle Anpassungen plus interaktive Setup-Seite. Änderungen gelten sofort."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -37,6 +38,8 @@ from core.dev import dev_label, dev_menu_wanted, is_dev, open_dev_menu
 from core.updater import NO_RELEASE
 from core.version import REPO, VERSION
 from ui.clock_place import PLACES, PlacePicker
+from core.window_rules import REMEMBERED
+from core.window_tiles import MAXIMIZE, TILES
 from ui.dock_tools import STACK_ORDERS, TOOL_ITEMS, TOOL_MODES
 from ui.nova_artifacts_view import ConnectionForm
 from ui.column_layout import ColumnLayout
@@ -443,6 +446,7 @@ class SettingsWindow(NativeWindow):
         self.tabs.addTab(self._topbar_page(), "Topbar", G.DISPLAY)
         self.tabs.addTab(self._bars_page(), "Taskbar", G.APP)
         self.tabs.addTab(self._clock_page(), "Uhr", G.CLOCK)
+        self.tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS)
 
         self.tabs.addSection("Menüs & Widgets")
         self.tabs.addTab(self._start_page(), "Startmenü", G.START)
@@ -1079,6 +1083,106 @@ class SettingsWindow(NativeWindow):
 
     def _open_dev_menu(self) -> None:
         open_dev_menu(self.ctx)
+
+    # --- Fenster-Regeln -------------------------------------------------------------
+    def _window_rules_page(self) -> Page:
+        page = Page()
+        form = page.group("Fenster-Regeln", full=True)
+        form.addRow(self._check("window_rules.enabled", "Neue Fenster nach Regeln platzieren"))
+        form.addRow(self._check("window_rules.remember", "Apps dort öffnen, wo sie zuletzt waren"))
+        form.addRow(self._check("window_rules.keep_out_of_bars", "Neue Fenster nie halb unter Topbar oder Taskbar legen"))
+        page.note("Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. "
+                  "Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.")
+        form = page.group("Feste Regeln", full=True)
+        self.rule_list = QListWidget()
+        self.rule_list.setFixedHeight(150)
+        form.addRow(self.rule_list)
+        self.rule_app = QComboBox()
+        self.rule_app.setEditable(True)
+        self.rule_app.lineEdit().setPlaceholderText("Programm, z. B. discord.exe")
+        self.rule_title = QLineEdit(placeholderText="Nur wenn der Titel enthält (optional)")
+        self.rule_monitor = QComboBox()
+        self.rule_place = QComboBox()
+        for place, entry in TILES.items():
+            self.rule_place.addItem(entry[0], place)
+        self.rule_place.addItem("Maximieren", MAXIMIZE)
+        self.rule_place.addItem("Wo das Fenster gerade ist", "current")
+        form.addRow("Programm", self.rule_app)
+        form.addRow("Titel", self.rule_title)
+        form.addRow("Bildschirm", self.rule_monitor)
+        form.addRow("Platz", self.rule_place)
+        row = QHBoxLayout()
+        add = QPushButton("Regel hinzufügen", objectName="Primary")
+        add.clicked.connect(self._add_window_rule)
+        remove = QPushButton("Entfernen", objectName="Secondary")
+        remove.clicked.connect(self._remove_window_rule)
+        forget = QPushButton("Gemerkte Plätze vergessen", objectName="Secondary")
+        forget.clicked.connect(lambda: self.ctx.config.set("window_rules.last", {}, record=False))
+        for button in (add, remove, forget):
+            row.addWidget(button)
+        form.addRow(row)
+        page.note("Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.")
+        self._fill_window_rules()
+        self.ctx.config.changed.connect(lambda key: key.startswith("window_rules.rules") and self._fill_window_rules())
+        return page
+
+    def _screens_numbered(self) -> list[tuple[str, str]]:
+        numbers = win_api.monitor_numbers()
+        result = []
+        for screen in QGuiApplication.screens():
+            number = numbers.get(native_rect(screen), 0)
+            result.append((screen_key(screen), f"Bildschirm {number}" if number else screen.name()))
+        return result
+
+    def _fill_window_rules(self) -> None:
+        names = dict(self._screens_numbered())
+        places = {**{place: entry[0] for place, entry in TILES.items()}, MAXIMIZE: "Maximieren",
+                  REMEMBERED: "Fester Platz"}
+        self.rule_list.clear()
+        for rule in self.ctx.config.get("window_rules.rules") or []:
+            title = f" („{rule['title']}“)" if rule.get("title") else ""
+            screen = names.get(rule.get("monitor", ""), i18n.translate("Bildschirm fehlt"))
+            text = f"{rule.get('exe', '')}{title} → {screen} · {i18n.translate(places.get(rule.get('place'), rule.get('place', '')))}"
+            self.rule_list.addItem(text)
+        self.rule_monitor.clear()
+        for key, name in self._screens_numbered():
+            self.rule_monitor.addItem(name, key)
+        current = self.rule_app.currentText()
+        self.rule_app.clear()
+        seen = set()
+        for window in self.ctx.windows():
+            exe = os.path.basename(window.exe or "").lower()
+            if exe and exe not in seen and not window.popwin_app:
+                seen.add(exe)
+                self.rule_app.addItem(exe, window.hwnd)
+        self.rule_app.setEditText(current)
+
+    def _add_window_rule(self) -> None:
+        exe = self.rule_app.currentText().strip().lower()
+        if not exe:
+            return
+        place = self.rule_place.currentData()
+        if place == "current":
+            hwnd = self.rule_app.currentData()
+            rule = self.ctx.placer.rule_from_window(hwnd) if hwnd else None
+            if rule is None:
+                QMessageBox.information(self, "PopWin", "Dieses Programm hat gerade kein offenes Fenster.")
+                return
+        else:
+            rule = {"exe": exe, "monitor": self.rule_monitor.currentData() or "", "place": place, "enabled": True}
+        rule["exe"] = exe
+        rule["title"] = self.rule_title.text().strip()
+        rules = [existing for existing in (self.ctx.config.get("window_rules.rules") or [])
+                 if not (existing.get("exe") == exe and existing.get("title", "") == rule["title"])]
+        self.ctx.config.set("window_rules.rules", rules + [rule])
+        self.rule_title.clear()
+
+    def _remove_window_rule(self) -> None:
+        row = self.rule_list.currentRow()
+        rules = list(self.ctx.config.get("window_rules.rules") or [])
+        if 0 <= row < len(rules):
+            del rules[row]
+            self.ctx.config.set("window_rules.rules", rules)
 
     def _clock_page(self) -> Page:
         page = self.clock_page = Page()

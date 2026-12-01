@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Knöpfe, die die App nicht kann",
   "Ausgegraut zeigen": "Ausgegraut zeigen",
   "Ausblenden": "Ausblenden",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.",
+  "Fenster-Regeln": "Fenster-Regeln",
+  "Neue Fenster nach Regeln platzieren": "Neue Fenster nach Regeln platzieren",
+  "Apps dort öffnen, wo sie zuletzt waren": "Apps dort öffnen, wo sie zuletzt waren",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Neue Fenster nie halb unter Topbar oder Taskbar legen",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.",
+  "Feste Regeln": "Feste Regeln",
+  "Programm, z. B. discord.exe": "Programm, z. B. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Nur wenn der Titel enthält (optional)",
+  "Wo das Fenster gerade ist": "Wo das Fenster gerade ist",
+  "Programm": "Programm",
+  "Regel hinzufügen": "Regel hinzufügen",
+  "Gemerkte Plätze vergessen": "Gemerkte Plätze vergessen",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.",
+  "Fester Platz": "Fester Platz",
+  "Bildschirm fehlt": "Bildschirm fehlt",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Dieses Programm hat gerade kein offenes Fenster.",
+  "Immer hier öffnen": "Immer hier öffnen"
 }

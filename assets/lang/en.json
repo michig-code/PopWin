@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Buttons the app doesn’t support",
   "Ausgegraut zeigen": "Show greyed out",
   "Ausblenden": "Hide",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Each app tells Windows which buttons it supports. Windows never offers “+”, so that button is always greyed out or hidden."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Each app tells Windows which buttons it supports. Windows never offers “+”, so that button is always greyed out or hidden.",
+  "Fenster-Regeln": "Window rules",
+  "Neue Fenster nach Regeln platzieren": "Place new windows by rules",
+  "Apps dort öffnen, wo sie zuletzt waren": "Open apps where they were last",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Never place new windows partly under the top bar or taskbar",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Applies to every new main window of an app. PopWin never touches fullscreen games and videos. A fixed rule always wins over the last remembered position.",
+  "Feste Regeln": "Fixed rules",
+  "Programm, z. B. discord.exe": "Program, e.g. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Only if the title contains (optional)",
+  "Wo das Fenster gerade ist": "Where the window is now",
+  "Programm": "Program",
+  "Regel hinzufügen": "Add rule",
+  "Gemerkte Plätze vergessen": "Forget remembered positions",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Faster: right-click an app in the taskbar → Arrange window → Always open here.",
+  "Fester Platz": "Fixed position",
+  "Bildschirm fehlt": "Screen missing",
+  "Dieses Programm hat gerade kein offenes Fenster.": "This program has no open window right now.",
+  "Immer hier öffnen": "Always open here"
 }

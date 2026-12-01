@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Boutons non pris en charge par l’appli",
   "Ausgegraut zeigen": "Afficher grisés",
   "Ausblenden": "Masquer",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Chaque appli indique à Windows les boutons qu’elle prend en charge. Windows ne propose jamais « + », ce bouton est donc toujours grisé ou masqué."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Chaque appli indique à Windows les boutons qu’elle prend en charge. Windows ne propose jamais « + », ce bouton est donc toujours grisé ou masqué.",
+  "Fenster-Regeln": "Règles de fenêtres",
+  "Neue Fenster nach Regeln platzieren": "Placer les nouvelles fenêtres selon des règles",
+  "Apps dort öffnen, wo sie zuletzt waren": "Ouvrir les applis là où elles étaient",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Ne jamais placer de nouvelles fenêtres en partie sous la barre supérieure ou la barre des tâches",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "S’applique à chaque nouvelle fenêtre principale d’une appli. PopWin ne touche jamais aux jeux ni aux vidéos en plein écran. Une règle fixe l’emporte toujours sur la dernière position mémorisée.",
+  "Feste Regeln": "Règles fixes",
+  "Programm, z. B. discord.exe": "Programme, p. ex. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Seulement si le titre contient (facultatif)",
+  "Wo das Fenster gerade ist": "Là où se trouve la fenêtre",
+  "Programm": "Programme",
+  "Regel hinzufügen": "Ajouter une règle",
+  "Gemerkte Plätze vergessen": "Oublier les positions mémorisées",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Plus rapide : clic droit sur une appli dans la barre des tâches → Disposer la fenêtre → Toujours ouvrir ici.",
+  "Fester Platz": "Position fixe",
+  "Bildschirm fehlt": "Écran absent",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Ce programme n’a aucune fenêtre ouverte pour le moment.",
+  "Immer hier öffnen": "Toujours ouvrir ici"
 }

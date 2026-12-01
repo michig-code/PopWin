@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "アプリが対応していないボタン",
   "Ausgegraut zeigen": "グレー表示",
   "Ausblenden": "非表示",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "どのボタンに対応しているかは各アプリが Windows に伝えます。Windows は「+」を提供しないため、このボタンは常にグレー表示または非表示です。"
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "どのボタンに対応しているかは各アプリが Windows に伝えます。Windows は「+」を提供しないため、このボタンは常にグレー表示または非表示です。",
+  "Fenster-Regeln": "ウィンドウのルール",
+  "Neue Fenster nach Regeln platzieren": "新しいウィンドウをルールで配置",
+  "Apps dort öffnen, wo sie zuletzt waren": "前回の位置でアプリを開く",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "新しいウィンドウをトップバーやタスクバーの下に重ねない",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "アプリの新しいメインウィンドウすべてに適用されます。全画面のゲームや動画には一切触れません。固定ルールは常に前回の位置より優先されます。",
+  "Feste Regeln": "固定ルール",
+  "Programm, z. B. discord.exe": "プログラム（例: discord.exe）",
+  "Nur wenn der Titel enthält (optional)": "タイトルに含まれる場合のみ（任意）",
+  "Wo das Fenster gerade ist": "現在のウィンドウ位置",
+  "Programm": "プログラム",
+  "Regel hinzufügen": "ルールを追加",
+  "Gemerkte Plätze vergessen": "記憶した位置を消去",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "タスクバーのアプリを右クリック → ウィンドウの配置 → 常にここで開く、の方が速いです。",
+  "Fester Platz": "固定位置",
+  "Bildschirm fehlt": "画面がありません",
+  "Dieses Programm hat gerade kein offenes Fenster.": "このプログラムには現在開いているウィンドウがありません。",
+  "Immer hier öffnen": "常にここで開く"
 }

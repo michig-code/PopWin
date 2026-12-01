@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E402
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
+from core.window_placer import WindowPlacer  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
 from config import config_manager  # noqa: E402
 from core.version import VERSION  # noqa: E402
@@ -153,6 +154,7 @@ class PopWinApp(QObject):
         self._window_hook = 0
 
         self.wallpaper = wallpapers.WallpaperPlayer(self)
+        self.placer = WindowPlacer(self)  # Fenster-Regeln und „nicht unter die Leisten“
         self._scheduled_mode = ""  # was die Uhr zuletzt verlangt hat; nur ein Wechsel davon schaltet um
         self._mode_timer = QTimer(self, interval=60_000)
         self._mode_timer.timeout.connect(self._follow_clock)
@@ -195,6 +197,7 @@ class PopWinApp(QObject):
         self._bar_sync_timer.start()
         self._window_hook = win_api.watch_window_changes(self._on_window_change,
                                                          lambda: {w.hwnd for w in self._windows_cache})
+        self.placer.start()
         for bar in self.bars:
             if hasattr(bar, "_fullscreen_timer"):
                 bar._fullscreen_timer.stop()
@@ -383,6 +386,7 @@ class PopWinApp(QObject):
         self._game_focused = win_api.is_fullscreen_window(hwnd)
         if self.hooks:
             self.hooks.pause_mouse(self._game_focused)
+        self.placer.on_foreground(hwnd)
 
     def _screens_settled(self) -> None:
         """Spiele mit eigener Auflösung (etwa „gestreckt“ in Fortnite) melden das als Monitorwechsel.

@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Uygulamanın desteklemediği düğmeler",
   "Ausgegraut zeigen": "Soluk göster",
   "Ausblenden": "Gizle",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Her uygulama hangi düğmeleri desteklediğini Windows’a kendisi bildirir. Windows “+” sunmadığı için bu düğme her zaman soluk ya da gizlidir."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Her uygulama hangi düğmeleri desteklediğini Windows’a kendisi bildirir. Windows “+” sunmadığı için bu düğme her zaman soluk ya da gizlidir.",
+  "Fenster-Regeln": "Pencere kuralları",
+  "Neue Fenster nach Regeln platzieren": "Yeni pencereleri kurallara göre yerleştir",
+  "Apps dort öffnen, wo sie zuletzt waren": "Uygulamaları en son oldukları yerde aç",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Yeni pencereleri asla üst çubuğun veya görev çubuğunun yarı altına koyma",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Bir uygulamanın her yeni ana penceresi için geçerlidir. PopWin tam ekran oyunlara ve videolara asla dokunmaz. Sabit bir kural her zaman en son hatırlanan konumdan önce gelir.",
+  "Feste Regeln": "Sabit kurallar",
+  "Programm, z. B. discord.exe": "Program, örn. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Yalnızca başlık şunu içeriyorsa (isteğe bağlı)",
+  "Wo das Fenster gerade ist": "Pencerenin şu anki yeri",
+  "Programm": "Program",
+  "Regel hinzufügen": "Kural ekle",
+  "Gemerkte Plätze vergessen": "Hatırlanan konumları unut",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Daha hızlı: görev çubuğunda bir uygulamaya sağ tıklayın → Pencereyi düzenle → Her zaman burada aç.",
+  "Fester Platz": "Sabit konum",
+  "Bildschirm fehlt": "Ekran yok",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Bu programın şu anda açık penceresi yok.",
+  "Immer hier öffnen": "Her zaman burada aç"
 }

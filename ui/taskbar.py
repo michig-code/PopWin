@@ -762,10 +762,20 @@ class TaskButton(QPushButton):
             tiles.addAction(entry[0], lambda p=place: win_api.tile_window(hwnd, p))
         tiles.addSeparator()
         tiles.addAction("Maximieren", lambda: win_api.tile_window(hwnd, MAXIMIZE))
+        placer = getattr(self.dock.ctx, "placer", None)
+        if placer is not None:
+            tiles.addSeparator()
+            tiles.addAction("Immer hier öffnen", lambda: self._always_here(placer, hwnd))
         audio = self._audio()
         if audio is not None:
             muted = audio.muted()
             menu.addAction("Ton wieder an" if muted else "Stummschalten", lambda: audio.set_muted(not muted))
+
+    def _always_here(self, placer, hwnd: int) -> None:
+        """Merkt Monitor und Platz dieses Fensters als feste Regel für das Programm."""
+        rule = placer.rule_from_window(hwnd)
+        if rule is not None:
+            placer.add_rule(rule)
 
     def _audio(self):
         """Die Ton-Sitzung dieser App im Windows-Mixer, falls sie gerade eine hat."""

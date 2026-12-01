@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Botões que o app não suporta",
   "Ausgegraut zeigen": "Mostrar esmaecidos",
   "Ausblenden": "Ocultar",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Cada app informa ao Windows quais botões suporta. O Windows nunca oferece “+”, por isso esse botão fica sempre esmaecido ou oculto."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Cada app informa ao Windows quais botões suporta. O Windows nunca oferece “+”, por isso esse botão fica sempre esmaecido ou oculto.",
+  "Fenster-Regeln": "Regras de janelas",
+  "Neue Fenster nach Regeln platzieren": "Posicionar novas janelas por regras",
+  "Apps dort öffnen, wo sie zuletzt waren": "Abrir apps onde estavam por último",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Nunca colocar novas janelas parcialmente sob a barra superior ou a barra de tarefas",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Vale para cada nova janela principal de um app. O PopWin nunca mexe em jogos e vídeos em tela cheia. Uma regra fixa sempre vence a última posição lembrada.",
+  "Feste Regeln": "Regras fixas",
+  "Programm, z. B. discord.exe": "Programa, ex.: discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Só se o título contiver (opcional)",
+  "Wo das Fenster gerade ist": "Onde a janela está agora",
+  "Programm": "Programa",
+  "Regel hinzufügen": "Adicionar regra",
+  "Gemerkte Plätze vergessen": "Esquecer posições lembradas",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Mais rápido: clique com o botão direito em um app na barra de tarefas → Organizar janela → Sempre abrir aqui.",
+  "Fester Platz": "Posição fixa",
+  "Bildschirm fehlt": "Tela ausente",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Este programa não tem nenhuma janela aberta agora.",
+  "Immer hier öffnen": "Sempre abrir aqui"
 }

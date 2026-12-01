@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Knoppen die de app niet ondersteunt",
   "Ausgegraut zeigen": "Grijs weergeven",
   "Ausblenden": "Verbergen",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Elke app meldt zelf aan Windows welke knoppen hij ondersteunt. Windows biedt ‘+’ nooit aan, dus die knop is altijd grijs of verborgen."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Elke app meldt zelf aan Windows welke knoppen hij ondersteunt. Windows biedt ‘+’ nooit aan, dus die knop is altijd grijs of verborgen.",
+  "Fenster-Regeln": "Vensterregels",
+  "Neue Fenster nach Regeln platzieren": "Nieuwe vensters volgens regels plaatsen",
+  "Apps dort öffnen, wo sie zuletzt waren": "Apps openen waar ze het laatst waren",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Nieuwe vensters nooit half onder de bovenbalk of taakbalk plaatsen",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Geldt voor elk nieuw hoofdvenster van een app. PopWin raakt games en video’s op volledig scherm nooit aan. Een vaste regel gaat altijd voor de laatst onthouden plek.",
+  "Feste Regeln": "Vaste regels",
+  "Programm, z. B. discord.exe": "Programma, bijv. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Alleen als de titel bevat (optioneel)",
+  "Wo das Fenster gerade ist": "Waar het venster nu is",
+  "Programm": "Programma",
+  "Regel hinzufügen": "Regel toevoegen",
+  "Gemerkte Plätze vergessen": "Onthouden plekken vergeten",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Sneller: klik met rechts op een app in de taakbalk → Venster schikken → Altijd hier openen.",
+  "Fester Platz": "Vaste plek",
+  "Bildschirm fehlt": "Scherm ontbreekt",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Dit programma heeft nu geen open venster.",
+  "Immer hier öffnen": "Altijd hier openen"
 }

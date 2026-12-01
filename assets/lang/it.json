@@ -1593,5 +1593,22 @@
   "Knöpfe, die die App nicht kann": "Pulsanti non supportati dall’app",
   "Ausgegraut zeigen": "Mostra in grigio",
   "Ausblenden": "Nascondi",
-  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Ogni app comunica a Windows quali pulsanti supporta. Windows non offre mai «+», quindi quel pulsante è sempre in grigio o nascosto."
+  "Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, der Knopf ist deshalb immer ausgegraut oder ausgeblendet.": "Ogni app comunica a Windows quali pulsanti supporta. Windows non offre mai «+», quindi quel pulsante è sempre in grigio o nascosto.",
+  "Fenster-Regeln": "Regole finestre",
+  "Neue Fenster nach Regeln platzieren": "Posiziona le nuove finestre secondo regole",
+  "Apps dort öffnen, wo sie zuletzt waren": "Apri le app dove si trovavano l’ultima volta",
+  "Neue Fenster nie halb unter Topbar oder Taskbar legen": "Non posizionare mai nuove finestre in parte sotto la barra superiore o la barra delle applicazioni",
+  "Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.": "Vale per ogni nuova finestra principale di un’app. PopWin non tocca mai giochi e video a schermo intero. Una regola fissa ha sempre la precedenza sull’ultima posizione memorizzata.",
+  "Feste Regeln": "Regole fisse",
+  "Programm, z. B. discord.exe": "Programma, ad es. discord.exe",
+  "Nur wenn der Titel enthält (optional)": "Solo se il titolo contiene (facoltativo)",
+  "Wo das Fenster gerade ist": "Dove si trova ora la finestra",
+  "Programm": "Programma",
+  "Regel hinzufügen": "Aggiungi regola",
+  "Gemerkte Plätze vergessen": "Dimentica le posizioni memorizzate",
+  "Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.": "Più veloce: clic destro su un’app nella barra delle applicazioni → Organizza finestra → Apri sempre qui.",
+  "Fester Platz": "Posizione fissa",
+  "Bildschirm fehlt": "Schermo mancante",
+  "Dieses Programm hat gerade kein offenes Fenster.": "Questo programma non ha finestre aperte al momento.",
+  "Immer hier öffnen": "Apri sempre qui"
 }

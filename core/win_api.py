@@ -1482,6 +1482,84 @@ def watch_window_changes(callback, known) -> int:
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
 
 
+EVENT_SYSTEM_MOVESIZEEND = 0x000B
+
+
+def watch_new_windows(callback) -> int:
+    """Ruft `callback(hwnd)` im Hauptthread, sobald ein Hauptfenster sichtbar wird, das auf eine Taskleiste gehört."""
+    def on_event(_hook, event, hwnd, obj, child, _thread, _time):
+        try:
+            if int(obj) == OBJID_WINDOW and int(child) == CHILDID_SELF and hwnd \
+                    and user32.GetAncestor(hwnd, GA_ROOT) == hwnd and _is_task_window(int(hwnd)):
+                callback(int(hwnd))
+        except Exception:  # ein Fehler hier darf nie bis in Windows durchschlagen
+            log.exception("Neues Fenster")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+def watch_move_end(callback) -> int:
+    """Ruft `callback(hwnd)`, wenn jemand ein Fenster fertig verschoben oder in der Größe geändert hat."""
+    def on_event(_hook, _event, hwnd, _obj, _child, _thread, _time):
+        try:
+            if hwnd:
+                callback(int(hwnd))
+        except Exception:
+            log.exception("Fenster verschoben")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+
+def visible_rect(hwnd: int) -> tuple[int, int, int, int]:
+    """Das sichtbare Fenster ohne den unsichtbaren Rand zum Größeziehen, den GetWindowRect mitzählt."""
+    rect = wintypes.RECT()
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+        return rect.left, rect.top, rect.right, rect.bottom
+    return window_rect(hwnd)
+
+
+def work_area_of(monitor: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    """Der Arbeitsbereich (ohne Leisten) des Monitors mit diesem Rechteck."""
+    info = MONITORINFOEXW()
+    info.cbSize = ctypes.sizeof(info)
+    if user32.GetMonitorInfoW(user32.MonitorFromRect(ctypes.byref(wintypes.RECT(*monitor)), MONITOR_DEFAULTTONEAREST),
+                              ctypes.byref(info)):
+        r = info.rcWork
+        return r.left, r.top, r.right, r.bottom
+    return None
+
+
+def window_exe(hwnd: int) -> str:
+    """Das Programm hinter einem Fenster; bei Store-Apps das echte, nicht ApplicationFrameHost."""
+    pid = _pid(hwnd)
+    return _real_exe(hwnd, pid) if pid else ""
+
+
+def restore_window(hwnd: int) -> None:
+    """Aus maximiert oder minimiert zurück in die normale Größe, ohne den Fokus zu nehmen."""
+    user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+
+
+SW_SHOWNOACTIVATE_RESTORE = 4  # SW_SHOWNOACTIVATE
+
+
+def is_maximized(hwnd: int) -> bool:
+    return bool(user32.IsZoomed(hwnd))
+
+
+def own_window(hwnd: int) -> bool:
+    return _pid(hwnd) == os.getpid()
+
+
 @functools.lru_cache(maxsize=256)  # die Taskbar fragt das bei jeder Aktualisierung, das Manifest ändert sich nie
 def packaged_app_target(exe: str) -> str:
     """Store-Apps tragen ihr Logo im Paket, die .exe hat oft nur das leere Standardsymbol. Liefert ihren Eintrag im App-Ordner."""

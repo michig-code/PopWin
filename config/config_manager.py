@@ -69,6 +69,9 @@ DEFAULTS: dict[str, Any] = {
     # die eine App nicht kann; open_*: wie sich die Karte öffnet
     "player": {"card": "waves", "stacked": True, "open_click": True, "open_hover": True, "open_drag": False,
                "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey"},
+    # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
+    # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
+    "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
@@ -768,6 +771,7 @@ PRESETS_DIR = DATA_DIR / "presets"
 # Was nur auf diesen PC passt oder privat ist, wandert nie in eine geteilte Datei
 PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widgets", "monitor_mode")
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
+                 "window_rules.last",
                  "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
 
 
