@@ -227,6 +227,11 @@ und die Qt-Teile ohne Bildschirm.
 3. Mit dem Mausrad schnell hin und her blättern: Nichts bleibt hängen oder doppelt stehen.
 4. Mitten im Tausch daneben klicken: Die Karte geht zu, beim nächsten Öffnen ist alles normal.
 5. Crunchyroll zeigt als Titel den Namen der Serie statt „assetMetadata.fullTitle.episodeOnly“.
+6. Pille anklicken: Die Pille verwandelt sich in die Karte, ihr Platz in der Taskbar bleibt leer. Beim Schließen
+   schrumpft die Karte zurück, und die Pille ist wieder da.
+7. Zwanzigmal schnell auf- und zuklappen: Danach stehen keine Bildreste in oder über der Taskbar.
+8. Bei offener Karte auf die leere Pillen-Stelle klicken: Die Karte geht zu.
+
 ## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
 
 1. Einstellungen öffnen: Links stehen nur neun Kategorien (Start bis Datenschutz & Erweitert).
