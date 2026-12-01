@@ -90,6 +90,49 @@ def accent_from_image(image: QImage) -> QColor:
     return QColor.fromHsvF(h, min(1.0, max(0.55, s)), max(0.85, v))
 
 
+def palette_from_image(image: QImage, count: int = 3) -> list[QColor]:
+    """Die kräftigsten, deutlich verschiedenen Farben des Covers für die Wellen (rot, lila, blau …).
+    Fehlen Farben (fast graues Cover), kommen gedrehte Töne der Hauptfarbe dazu."""
+    accent = accent_from_image(image)
+    if image.isNull():
+        return [accent] + [shifted(accent, step * 0.12) for step in range(1, count)]
+    small = image.scaled(32, 32, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    bins: dict[int, list[float]] = {}  # Farbton-Fach (12 Stück) -> Gewicht, Summen von H, S, V
+    for y in range(small.height()):
+        for x in range(small.width()):
+            color = small.pixelColor(x, y)
+            h, sat, val = color.hsvHueF(), color.hsvSaturationF(), color.valueF()
+            weight = sat * sat * val
+            if h < 0 or weight < 0.05:
+                continue
+            entry = bins.setdefault(int(h * 12) % 12, [0.0, 0.0, 0.0, 0.0])
+            entry[0] += weight
+            entry[1] += h * weight
+            entry[2] += sat * weight
+            entry[3] += val * weight
+    ranked = sorted(bins.items(), key=lambda item: item[1][0], reverse=True)
+    colours: list[QColor] = []
+    for _bin, (weight, h, sat, val) in ranked:
+        hue = h / weight
+        if any(min(abs(hue - c.hsvHueF()), 1 - abs(hue - c.hsvHueF())) < 0.07 for c in colours):
+            continue  # zu ähnlich zu einer schon gewählten Farbe
+        colours.append(QColor.fromHsvF(hue, min(1.0, max(0.55, sat / weight)), max(0.85, val / weight)))
+        if len(colours) == count:
+            break
+    step = 1
+    while len(colours) < count:
+        colours.append(shifted(colours[0] if colours else accent, step * 0.12))
+        step += 1
+    return colours
+
+
+def wave_height(t: float, centre: float, spread: float) -> float:
+    """Ein weicher Hügel bei `centre` (Anteil der gespielten Strecke), gedämpft zu beiden Enden:
+    links klein, in der Mitte am höchsten, am Jetzt-Punkt wieder flach."""
+    ends = math.sin(math.pi * max(0.0, min(1.0, t))) ** 1.3
+    return ends * math.exp(-((t - centre) / spread) ** 2)
+
+
 def shifted(color: QColor, hue: float) -> QColor:
     """Dieselbe Farbe, im Farbkreis um `hue` (0 bis 1) gedreht, für die mehrfarbigen Wellen."""
     r, g, b = color.redF(), color.greenF(), color.blueF()
@@ -256,6 +299,7 @@ class WaveBar(QWidget):
         self.setFixedHeight(height)
         self.value = 0.0
         self.accent = QColor(FALLBACK_ACCENT)
+        self.colours: list[QColor] = [self.accent]
         self.playing = False
         self.seekable = False
         self.animated = True
@@ -264,10 +308,12 @@ class WaveBar(QWidget):
         self._timer = QTimer(self, interval=WAVE_MS)
         self._timer.timeout.connect(self._step)
 
-    def set_state(self, value: float, playing: bool, accent: QColor, seekable: bool) -> None:
+    def set_state(self, value: float, playing: bool, accent: QColor, seekable: bool,
+                  colours: list[QColor] | None = None) -> None:
         self.value = max(0.0, min(1.0, value))
         self.playing = playing
         self.accent = accent
+        self.colours = colours or [accent]
         self.seekable = seekable
         self.setCursor(Qt.CursorShape.PointingHandCursor if seekable else Qt.CursorShape.ArrowCursor)
         self._sync_timer()
@@ -324,29 +370,36 @@ class WaveBar(QWidget):
         painter.setPen(round_pen(QColor(255, 255, 255, 80), 2))
         painter.drawLine(QPointF(knob, mid), QPointF(margin + width, mid))
         if knob > margin + 1:
-            colours = (shifted(self.accent, -0.12), shifted(self.accent, 0.10), self.accent)
-            height = self.height() * 0.62  # die Wellen ragen deutlich über die Linie, wie bei One UI
-            for layer, colour in enumerate(colours):
+            height = self.height() * 0.62  # die Hügel ragen deutlich über die Linie, wie bei One UI
+            span = knob - margin
+            steps = max(12, int(span / 3))
+            # Mehrere Hügel in den Farben des Covers, die langsam hin und her wandern und dabei atmen.
+            for layer, colour in enumerate(self.colours):
+                centre = 0.35 + 0.3 * layer / max(1, len(self.colours) - 1) + 0.08 * math.sin(self.phase * 0.35 + layer * 2.1)
+                spread = 0.16 + 0.05 * math.sin(self.phase * 0.27 + layer)
+                size = 0.75 + 0.25 * math.sin(self.phase * 0.6 + layer * 1.3)
                 path = QPainterPath(QPointF(margin, mid))
-                steps = max(8, int((knob - margin) / 3))
                 for step in range(steps + 1):
-                    x = margin + (knob - margin) * step / steps
-                    rise = ((x - margin) / max(1.0, knob - margin)) ** 1.6  # zur Stelle hin höher, wie bei One UI
-                    wave = abs(math.sin(x / (22 + layer * 7) + self.phase * (1 + layer * 0.3) + layer * 1.7))
-                    path.lineTo(QPointF(x, mid - height * rise * (0.35 + 0.65 * wave)))
+                    t = step / steps
+                    path.lineTo(QPointF(margin + span * t, mid - height * size * wave_height(t, centre, spread)))
                 path.lineTo(QPointF(knob, mid))
                 path.closeSubpath()
-                gradient = QLinearGradient(QPointF(margin, 0), QPointF(knob, 0))
-                faded = QColor(colour)
-                faded.setAlpha(50)
-                colour = QColor(colour)
-                colour.setAlpha(205)
-                gradient.setColorAt(0.0, faded)
-                gradient.setColorAt(1.0, colour)
+                fill = QColor(colour)
+                fill.setAlpha(215)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QBrush(gradient))
+                painter.setBrush(fill)
+                # Aufhellend übereinander: Wo sich Hügel überlappen, mischen sich ihre Farben zu neuen (rot + blau = lila).
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen if layer
+                                           else QPainter.CompositionMode.CompositionMode_SourceOver)
                 painter.drawPath(path)
-            painter.setPen(round_pen(QColor(255, 255, 255, 210), 2))
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            line = QLinearGradient(QPointF(margin, 0), QPointF(knob, 0))
+            line.setColorAt(0.0, QColor(255, 255, 255, 60))  # links weich eingeblendet
+            line.setColorAt(0.25, QColor(255, 255, 255, 235))
+            line.setColorAt(1.0, QColor(255, 255, 255, 235))
+            pen = QPen(QBrush(line), 3)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
             painter.drawLine(QPointF(margin, mid), QPointF(knob, mid))
         glow = QRadialGradient(QPointF(knob, mid), 14)
         halo = QColor(self.accent)
@@ -403,6 +456,7 @@ class PlayerCard(QWidget):
         self.mini = mini  # eine Karte hinten im Stapel: nur Cover, Titel und Play
         self.session: dict = {}
         self.accent = QColor(FALLBACK_ACCENT)
+        self.colours: list[QColor] = [self.accent]
         self._cover = QPixmap()
         self._cover_data = b""
         self._background = QPixmap()
@@ -515,7 +569,9 @@ class PlayerCard(QWidget):
             self._cover_data = session.get("thumbnail", b"")
             self._cover = cover_pixmap(self._cover_data)
             self._background = QPixmap()
-            self.accent = accent_from_image(self._cover.toImage()) if not self._cover.isNull() else QColor(FALLBACK_ACCENT)
+            image = self._cover.toImage()
+            self.accent = accent_from_image(image) if not self._cover.isNull() else QColor(FALLBACK_ACCENT)
+            self.colours = palette_from_image(image if not self._cover.isNull() else QImage())
             self.cover.setPixmap(square(self._cover, self.cover.width(), 10))
         icon = icon_for_target(f"shell:AppsFolder\\{session.get('app')}") if session.get("app") else QIcon()
         logo = icon.pixmap(32, 32) if not icon.isNull() else QPixmap()
@@ -571,7 +627,7 @@ class PlayerCard(QWidget):
         position, duration, playing, since = self._position
         now = song_now(position, duration, playing, time.monotonic() - since)
         caps = self.session.get("caps") or {}
-        self.wave.set_state(now / duration if duration else 0.0, playing, self.accent, bool(caps.get("seek")))
+        self.wave.set_state(now / duration if duration else 0.0, playing, self.accent, bool(caps.get("seek")), self.colours)
         self.elapsed.setText(format_time(now))
         self.total.setText(format_time(duration))
 
