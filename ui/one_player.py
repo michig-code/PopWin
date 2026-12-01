@@ -12,12 +12,14 @@ import math
 import threading
 import time
 
+import shiboken6
+
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
+    QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-    QRadialGradient, QRegion,
+    QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
@@ -836,6 +838,53 @@ class CardSwap(QWidget):
         painter.end()
 
 
+class GrowLayer(QWidget):
+    """Die Pille verwandelt sich in die Karte: Ihr Bild blendet in die Karte über, während der sichtbare Ausschnitt von
+    der Pille zur Karte wächst. Ersetzt die frühere Fenstermaske, die unter Windows manchmal Bildreste hinterließ."""
+
+    def __init__(self, parent: QWidget, pill: QRectF, pill_pix: QPixmap, card: QRectF, card_pix: QPixmap):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.pill, self.pill_pix, self.card, self.card_pix = pill, pill_pix, card, card_pix
+        self.size = 0.0
+        self.setGeometry(parent.rect())
+        self.raise_()
+        self.show()
+
+    def set_size(self, size: float) -> None:
+        self.size = size
+        self.update()
+
+    def shape(self) -> tuple[QRectF, float]:
+        """Ausschnitt und Eckenradius bei `size` (0 = Pille, 1 = Karte, etwas über 1 = kurz übers Ziel hinaus)."""
+        size = max(0.0, self.size)
+        a, b = self.pill, self.card
+        rect = QRectF(a.x() + (b.x() - a.x()) * size, a.y() + (b.y() - a.y()) * size,
+                      a.width() + (b.width() - a.width()) * size, a.height() + (b.height() - a.height()) * size)
+        radius = a.height() / 2 + (CARD_RADIUS - a.height() / 2) * min(1.0, size)
+        return rect, radius
+
+    def paintEvent(self, _event) -> None:
+        rect, radius = self.shape()
+        if rect.width() < 1 or rect.height() < 1:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        painter.setClipPath(path)
+        fade = max(0.0, min(1.0, (self.size - 0.08) / 0.45))
+        whole = min(1.0, 0.35 + 0.65 * min(1.0, max(0.0, self.size) * 1.5))
+        if fade < 1.0 and not self.pill_pix.isNull():
+            painter.setOpacity(whole * (1.0 - fade))
+            painter.drawPixmap(rect, self.pill_pix, QRectF(self.pill_pix.rect()))  # die Pille dehnt sich mit
+        if fade > 0.0 and not self.card_pix.isNull():
+            painter.setOpacity(whole * fade)
+            painter.drawPixmap(self.card.topLeft(), self.card_pix)  # die Karte steht still, der Ausschnitt wächst
+        painter.end()
+
+
 # --- Die aufgeklappte Karte über der Taskbar ---------------------------------------------
 class PlayerPopup(PopupPanel):
     """Die vordere Karte, darunter die übrigen Apps als schmale Karten. Geht zu bei Klick daneben oder Fensterwechsel."""
@@ -851,6 +900,8 @@ class PlayerPopup(PopupPanel):
         self.sessions: list[dict] = []
         self.cards: list[PlayerCard] = []
         self._stack_key: tuple = ()
+        self._margins = (BOUNCE_ROOM,) * 4  # links, oben, rechts, unten; beim Öffnen reicht das Fenster bis über die Pille
+        self._grow_layer: GrowLayer | None = None
 
     def native_backdrop(self) -> bool:
         return False  # die Karten malen ihren Hintergrund selbst, ein Windows-Blur gäbe ein eckiges Rechteck dahinter
@@ -896,7 +947,7 @@ class PlayerPopup(PopupPanel):
         self._finish_swap()
         length = round(open_close_ms(duration_of(self.ctx.config))[0] * 1.2)
         before = {}
-        if self.isVisible() and length and len(self.cards) > 1:
+        if self.isVisible() and length and len(self.cards) > 1 and self._grow_layer is None:
             before = {card.session.get("app"): (self._rect_of(card), card.grab(), card.mini) for card in self.cards}
         self.front = app
         self.rebuild()
@@ -943,8 +994,8 @@ class PlayerPopup(PopupPanel):
             self._swap_layer = None
             layer.hide()
             layer.deleteLater()
-        if self.panel.graphicsEffect() is not None:
-            self.panel.setGraphicsEffect(None)
+        if self.panel.graphicsEffect() is not None and getattr(self, "_grow_layer", None) is None:
+            self.panel.setGraphicsEffect(None)  # während die Karte wächst, bleiben die echten Karten unsichtbar
 
     def open_at(self, anchor: QWidget) -> None:
         if not self.sessions:
@@ -955,7 +1006,12 @@ class PlayerPopup(PopupPanel):
         self._grow_to(1.0)
 
     def _place(self, anchor: QWidget) -> None:
-        """Karte an ihren Platz über der Pille stellen, noch ganz in die Pille zusammengezogen."""
+        """Karte an ihren Platz über der Pille stellen, noch ganz in die Pille zusammengezogen. Das Fenster reicht bis
+        über die Pille, damit die Karte genau aus ihr wächst und beim Schließen wieder in ihr verschwindet."""
+        self._finish_swap()
+        self._end_layer()
+        self._closing = False  # wieder geöffnet, während sie noch zuging
+        self._set_margins((BOUNCE_ROOM,) * 4)
         self.rebuild()
         self.show_at(anchor, bar_gap=8)
         self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _grow_to
@@ -965,8 +1021,51 @@ class PlayerPopup(PopupPanel):
         self.move(self.pos() + room)  # der Federrand liegt zur Leiste hin, die Karte selbst steht wie gewohnt
         self.setWindowOpacity(1.0)
         self._anchor = anchor
+        self._reach_over(anchor)
         self._progress = 0.0
+        self._start_layer()
         self._shape(0.0)
+
+    def _set_margins(self, margins: tuple) -> None:
+        self._margins = tuple(int(m) for m in margins)
+        self.body.setContentsMargins(*self._margins)
+
+    def _reach_over(self, anchor: QWidget) -> None:
+        """Fenster so vergrößern, dass es die Pille mit abdeckt; die Karten bleiben dabei genau an ihrem Platz."""
+        own = self.geometry()
+        pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+        both = own.united(pill)
+        left, top, right, bottom = self._margins
+        self._set_margins((left + own.left() - both.left(), top + own.top() - both.top(),
+                           right + both.right() - own.right(), bottom + both.bottom() - own.bottom()))
+        self.setGeometry(both)
+
+    def _start_layer(self) -> None:
+        """Standbilder von Pille und Karten aufnehmen; bis zum Ende der Animation zeigt nur die Ebene etwas."""
+        if self._grow_layer is not None:
+            return
+        for card in self.cards:
+            card.show()
+        self.body.activate()
+        self.layout().activate()
+        card_rect = self._card_rect()
+        card_pix = self.panel.grab(card_rect.toRect())
+        anchor = getattr(self, "_anchor", None)
+        pill_pix = anchor.snapshot() if isinstance(anchor, OnePill) else QPixmap()
+        hidden = QGraphicsOpacityEffect(self.panel)
+        hidden.setOpacity(0.0)
+        self.panel.setGraphicsEffect(hidden)
+        self._grow_layer = GrowLayer(self, self._pill_rect(), pill_pix, card_rect, card_pix)
+        if isinstance(anchor, OnePill):
+            anchor.set_hollow(True)  # die Pille ist jetzt die Karte
+
+    def _end_layer(self) -> None:
+        layer, self._grow_layer = self._grow_layer, None
+        if layer is not None:
+            layer.hide()
+            layer.deleteLater()
+        if self.panel.graphicsEffect() is not None:
+            self.panel.setGraphicsEffect(None)
 
     def wheelEvent(self, event) -> None:
         """Mausrad blättert durch die Apps im Stapel."""
@@ -978,42 +1077,22 @@ class PlayerPopup(PopupPanel):
 
     # --- Aus der Pille wachsen ------------------------------------------------------------
     def _card_rect(self) -> QRectF:
-        """Die Karte ohne den durchsichtigen Rand, in den sie beim Federn kurz hineinwächst."""
-        return QRectF(self.rect()).adjusted(BOUNCE_ROOM, BOUNCE_ROOM, -BOUNCE_ROOM, -BOUNCE_ROOM)
+        """Die Karten ohne den durchsichtigen Rand (Federweg und Platz über der Pille)."""
+        left, top, right, bottom = self._margins
+        return QRectF(self.rect()).adjusted(left, top, -right, -bottom)
 
     def _pill_rect(self) -> QRectF:
-        """Die Pille in Koordinaten der Karte; liegt sie außerhalb, ein schmaler Streifen am Rand zur Leiste hin."""
+        """Die Pille in Koordinaten des Fensters; das Fenster reicht beim Öffnen bis über sie."""
         anchor = getattr(self, "_anchor", None)
-        full = self._card_rect()
         if anchor is None:
+            full = self._card_rect()
             return QRectF(full.center().x() - 40, full.bottom() - 30, 80, 30)
-        top_left = self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))
-        pill = QRectF(top_left.x(), top_left.y(), anchor.width(), anchor.height())
-        left = max(full.left(), min(pill.left(), full.right() - pill.width()))
-        height = min(pill.height(), full.height())
-        top = full.bottom() - height if pill.top() >= full.center().y() else full.top()
-        return QRectF(left, top, min(pill.width(), full.width()), height)
+        return QRectF(QPointF(self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))), QSizeF(anchor.size()))
 
     def _shape(self, size: float) -> None:
-        """Zeichnet die Form bei Größe `size`: 0 = Pille, 1 = Karte, etwas über 1 = kurz übers Ziel hinaus (Bounce)."""
-        if abs(size - 1.0) < 0.002:
-            self.clearMask()
-            self.setWindowOpacity(1.0)
-            return
-        start, end = self._pill_rect(), self._card_rect()
-        size = max(0.0, size)
-
-        def mix(a: float, b: float) -> float:
-            return a + (b - a) * size
-
-        rect = QRectF(mix(start.left(), end.left()), mix(start.top(), end.top()),
-                      mix(start.width(), end.width()), mix(start.height(), end.height()))
-        rect = rect.intersected(QRectF(self.rect()))
-        radius = mix(start.height() / 2, CARD_RADIUS)
-        path = QPainterPath()
-        path.addRoundedRect(rect, radius, radius)
-        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
-        self.setWindowOpacity(min(1.0, 0.3 + 0.7 * min(1.0, size * 1.4)))
+        """Größe der Verwandlung: 0 = Pille, 1 = Karte, etwas über 1 = kurz übers Ziel hinaus (Bounce)."""
+        if self._grow_layer is not None:
+            self._grow_layer.set_size(size)
 
     def _reveal(self, progress: float) -> None:
         """Direkt nach `progress` (beim Hochziehen): ohne Federn, die Karte hängt an der Maus."""
@@ -1029,7 +1108,7 @@ class PlayerPopup(PopupPanel):
             animation.setStartValue(0.0)
             animation.setEndValue(1.0)
             animation.valueChanged.connect(lambda value: self._step(float(value)))
-            animation.finished.connect(lambda: self._after_grow() if self._after_grow else None)
+            animation.finished.connect(self._grown)
         animation.stop()
         self._after_grow = after
         self._from = self._progress
@@ -1040,11 +1119,19 @@ class PlayerPopup(PopupPanel):
             self._shape(target)
             if after is not None:
                 after()
+            elif target >= 1.0:
+                self._end_layer()
             return
         base = open_ms if target > self._from else close_ms  # Öffnen etwas länger, damit der Bounce sichtbar bleibt
         animation.setDuration(max(100, round(base * max(0.4, abs(target - self._from)))))
         animation.setEasingCurve(QEasingCurve.Type.Linear)  # die Kurven stecken in _step
         animation.start()
+
+    def _grown(self) -> None:
+        if self._after_grow is not None:
+            self._after_grow()
+        elif self._target >= 1.0:
+            self._end_layer()  # offen: ab jetzt die echten Karten
 
     def _step(self, t: float) -> None:
         if self._target > self._from:  # öffnen: OutBack, leicht übers Ziel und zurück
@@ -1060,19 +1147,31 @@ class PlayerPopup(PopupPanel):
         if not self.isVisible() or getattr(self, "_closing", False):
             return
         self._closing = True
+        self._finish_swap()
+        self._start_layer()  # Standbild der Karten, das in die Pille zurückschrumpft
 
         def gone() -> None:
             self._closing = False
             self.hide()
-            self.clearMask()
-            self.setWindowOpacity(1.0)
             self._progress = 0.0
 
         self._grow_to(0.0, gone)
 
     def hideEvent(self, event) -> None:
         self._finish_swap()
+        self._end_layer()
+        anchor = getattr(self, "_anchor", None)
+        if isinstance(anchor, OnePill):
+            anchor.set_hollow(False)  # die Karte ist wieder die Pille
+        self._set_margins((BOUNCE_ROOM,) * 4)
         super().hideEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        """Klick auf die (leere) Pillen-Stelle schließt die Karte, falls Windows den Klick nicht durchreicht."""
+        if self._pill_rect().contains(event.position()) and not self._card_rect().contains(event.position()):
+            self.dismiss()
+            return
+        super().mousePressEvent(event)
 
     def is_open(self) -> bool:
         return self.isVisible() and not getattr(self, "_closing", False)
@@ -1115,6 +1214,7 @@ class OnePill(QWidget):
         self._progress = 0.0
         self._dragging = False
         self.popup: PlayerPopup | None = None
+        self.hollow = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
         row = QHBoxLayout(self)
@@ -1140,6 +1240,26 @@ class OnePill(QWidget):
 
     def _options(self) -> dict:
         return self.ctx.config.get("player") or {}
+
+    def set_hollow(self, hollow: bool) -> None:
+        """Bei offener Karte ist die Pille leer: Sie hat sich in die Karte verwandelt. Der Platz bleibt frei."""
+        if hollow == self.hollow:
+            return
+        self.hollow = hollow
+        if hollow:
+            effect = QGraphicsOpacityEffect(self)
+            effect.setOpacity(0.0)
+            self.setGraphicsEffect(effect)
+        else:
+            self.setGraphicsEffect(None)
+
+    def snapshot(self) -> QPixmap:
+        """Bild der Pille, auch wenn sie gerade leer ist (für die Verwandlung zurück)."""
+        hollow = self.hollow
+        self.set_hollow(False)
+        pixmap = self.grab()
+        self.set_hollow(hollow)
+        return pixmap
 
     def set_style(self, style: str) -> None:
         self.style_name = style
@@ -1284,6 +1404,7 @@ class OnePill(QWidget):
         painter.end()
 
     def event(self, event) -> bool:
-        if event.type() == QEvent.Type.Hide and self.popup is not None and self.popup.isVisible():
+        if (event.type() == QEvent.Type.Hide and self.popup is not None and shiboken6.isValid(self.popup)
+                and self.popup.isVisible()):  # beim Beenden kann die Karte schon gelöscht sein
             self.popup.dismiss()
         return super().event(event)

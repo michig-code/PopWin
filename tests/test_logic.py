@@ -8669,6 +8669,30 @@ class OnePlayerLogic(unittest.TestCase):
         stack = one_player.stack_order([dict(session, app="a"), dict(session, app="b")], "b")
         self.assertEqual([entry["app"] for entry in stack], ["b", "a"])
 
+    def test_pill_turns_into_the_card(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)  # ohne Animation: sofort auf und zu
+        bar = QWidget()
+        bar.setGeometry(0, 700, 800, 56)
+        pill = one_player.OnePill(ctx, bar)
+        pill.setGeometry(200, 8, 250, 40)
+        bar.show()
+        song = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        pill.update_media(song)
+        popup = pill._ensure_popup()
+        popup._deactivated = lambda: None
+        pill.toggle()
+        corner = pill.mapToGlobal(QPoint(0, 0))
+        self.assertTrue(pill.hollow)  # die Pille ist jetzt die Karte
+        self.assertTrue(popup.geometry().contains(corner))  # das Fenster reicht bis über die Pille
+        self.assertIsNone(popup._grow_layer)
+        self.assertIsNone(popup.panel.graphicsEffect())
+        popup.dismiss()
+        self.assertFalse(popup.isVisible())
+        self.assertFalse(pill.hollow)
+        self.assertEqual(popup._margins, (one_player.BOUNCE_ROOM,) * 4)
+        bar.close()
+
     @staticmethod
     def ctx():
         ctx = unittest.mock.MagicMock()
