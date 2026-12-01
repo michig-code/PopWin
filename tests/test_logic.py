@@ -8669,6 +8669,17 @@ class OnePlayerLogic(unittest.TestCase):
         stack = one_player.stack_order([dict(session, app="a"), dict(session, app="b")], "b")
         self.assertEqual([entry["app"] for entry in stack], ["b", "a"])
 
+    def test_pill_shows_the_chosen_app(self):
+        spotify = {"app": "Spotify", "title": "A", "playing": False}
+        crunchy = {"app": "Crunchyroll", "title": "B", "playing": True}
+        pick = one_player.pill_session
+        self.assertIs(pick(crunchy, [crunchy, spotify], ""), crunchy)  # ohne Wahl: was Windows meldet
+        self.assertEqual(pick(crunchy, [crunchy, dict(spotify, playing=True)], "Spotify")["app"], "Spotify")
+        self.assertEqual(pick(crunchy, [crunchy, spotify], "Spotify")["app"], "Crunchyroll")  # gewählte pausiert, andere spielt
+        paused = dict(crunchy, playing=False)
+        self.assertEqual(pick(paused, [paused, spotify], "Spotify")["app"], "Spotify")  # beide pausiert: die gewählte
+        self.assertIs(pick(crunchy, [crunchy], "Spotify"), crunchy)  # gewählte App ist weg
+
     def test_pill_turns_into_the_card(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)  # ohne Animation: sofort auf und zu

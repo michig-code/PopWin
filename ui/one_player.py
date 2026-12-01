@@ -170,6 +170,18 @@ def stack_order(sessions: list[dict], front: str) -> list[dict]:
     return sorted(sessions, key=lambda session: session.get("app") != front)
 
 
+def pill_session(current: dict | None, sessions: list[dict], chosen: str) -> dict | None:
+    """Was die Pille zeigt: die zuletzt in der Karte gewählte App. Ist die pausiert und spielt eine andere, zeigt sie die
+    spielende. Ohne Wahl, oder wenn die gewählte App weg ist, das, was Windows als aktuell meldet."""
+    known = [session for session in sessions if session.get("title")]
+    picked = next((session for session in known if chosen and session.get("app") == chosen), None)
+    if picked is None or picked.get("playing"):
+        return picked or current
+    if current is not None and current.get("playing") and current.get("app") != chosen:
+        return current
+    return next((session for session in known if session.get("playing")), picked)
+
+
 def round_pen(color: QColor, width: float) -> QPen:
     pen = QPen(color, width)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -887,7 +899,9 @@ class GrowLayer(QWidget):
 
 # --- Die aufgeklappte Karte über der Taskbar ---------------------------------------------
 class PlayerPopup(PopupPanel):
-    """Die vordere Karte, darunter die übrigen Apps als schmale Karten. Geht zu bei Klick daneben oder Fensterwechsel."""
+    """Die große Karte unten über der Pille, darüber die übrigen Apps als schmale Karten. Geht zu bei Klick daneben
+    oder Fensterwechsel."""
+    front_changed = Signal(str)  # in der Karte eine andere App gewählt; die Pille zeigt sie nach dem Zuklappen
 
     def __init__(self, ctx, theme_name: str = ""):
         super().__init__(ctx, theme_name)
@@ -917,7 +931,9 @@ class PlayerPopup(PopupPanel):
         if not options.get("stacked", True):
             ordered = ordered[:1]
         ordered = ordered[:1 + MAX_STACK]
-        shape = (variant, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())))
+        anchor = getattr(self, "_anchor", None)
+        edge = getattr(anchor.window(), "edge", "bottom") if anchor is not None else "bottom"
+        shape = (variant, edge, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())))
         if shape != self._stack_key:
             self._stack_key = shape
             for card in self.cards:
@@ -930,7 +946,11 @@ class PlayerPopup(PopupPanel):
                 if index:
                     card.setFixedWidth(CARD_WIDTH - 24 * index)  # weiter hinten etwas schmaler, wie ein Stapel
                     card.picked.connect(self.bring_to_front)
-                self.body.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+                # Die große Karte sitzt an der Leiste, die hinteren stehen auf der anderen Seite (meist darüber).
+                if edge == "top":
+                    self.body.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+                else:
+                    self.body.insertWidget(0, card, 0, Qt.AlignmentFlag.AlignHCenter)
                 self.cards.append(card)
         for card, session in zip(self.cards, ordered):
             card.set_session(session)
@@ -951,6 +971,7 @@ class PlayerPopup(PopupPanel):
             before = {card.session.get("app"): (self._rect_of(card), card.grab(), card.mini) for card in self.cards}
         self.front = app
         self.rebuild()
+        self.front_changed.emit(app)
         if before:
             self._swap(before, length)
 
@@ -1012,6 +1033,7 @@ class PlayerPopup(PopupPanel):
         self._end_layer()
         self._closing = False  # wieder geöffnet, während sie noch zuging
         self._set_margins((BOUNCE_ROOM,) * 4)
+        self._anchor = anchor  # vor rebuild: die Leiste bestimmt, auf welcher Seite die hinteren Karten stehen
         self.rebuild()
         self.show_at(anchor, bar_gap=8)
         self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _grow_to
@@ -1215,6 +1237,9 @@ class OnePill(QWidget):
         self._dragging = False
         self.popup: PlayerPopup | None = None
         self.hollow = False
+        self.chosen = ""  # in der Karte gewählte App
+        self._windows_media: dict | None = None  # was Windows als aktuell meldet
+        self._all_sessions: list[dict] = []
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
         row = QHBoxLayout(self)
@@ -1227,9 +1252,9 @@ class OnePill(QWidget):
         self.prev = CardButton(G.PREV, i18n.translate("Zurück"), self, 26)
         self.play = CardButton(G.PLAY, i18n.translate("Wiedergabe/Pause"), self, 28)
         self.next = CardButton(G.NEXT, i18n.translate("Weiter"), self, 26)
-        self.prev.clicked.connect(lambda: ctx.media.previous())
-        self.play.clicked.connect(lambda: ctx.media.play_pause())
-        self.next.clicked.connect(lambda: ctx.media.next())
+        self.prev.clicked.connect(lambda: ctx.media.previous(self._app()))  # gilt der App, die die Pille zeigt
+        self.play.clicked.connect(lambda: ctx.media.play_pause(self._app()))
+        self.next.clicked.connect(lambda: ctx.media.next(self._app()))
         row.addWidget(self.cover)
         row.addWidget(self.title, 1)
         for button in (self.prev, self.play, self.next):
@@ -1271,7 +1296,19 @@ class OnePill(QWidget):
     def width_for(self, full_width: int) -> int:
         return SLIM_WIDTH if self.style_name == SLIM_STYLE else full_width
 
+    def _app(self) -> str:
+        return (self.media or {}).get("app", "")
+
+    def choose(self, app: str) -> None:
+        self.chosen = app
+        self._show(pill_session(self._windows_media, self._all_sessions, self.chosen))
+
     def update_media(self, media: dict | None) -> None:
+        """Stand von Windows; gezeigt wird aber die in der Karte gewählte App (siehe pill_session)."""
+        self._windows_media = media
+        self._show(pill_session(media, self._all_sessions, self.chosen) if media else media)
+
+    def _show(self, media: dict | None) -> None:
         self.media = media
         if not media:
             return
@@ -1295,6 +1332,11 @@ class OnePill(QWidget):
         return getattr(self.ctx.theme, "mode", "dark") != "light"
 
     def _sessions(self, sessions) -> None:
+        self._all_sessions = list(sessions or [])
+        if self.chosen and not any(session.get("app") == self.chosen for session in self._all_sessions):
+            self.chosen = ""  # die gewählte App spielt nichts mehr: zurück zu dem, was Windows meldet
+        if self._windows_media:
+            self._show(pill_session(self._windows_media, self._all_sessions, self.chosen))
         if self.popup is not None:
             self.popup.set_sessions(sessions)
 
@@ -1304,6 +1346,7 @@ class OnePill(QWidget):
         if fresh:
             self.popup = PlayerPopup(self.ctx, getattr(self.window(), "theme_name", ""))
             self.window().destroyed.connect(self.popup.deleteLater)
+            self.popup.front_changed.connect(self.choose)
         if fresh or not self.popup.sessions:  # danach hält sessions_updated die Karten aktuell
             sessions = [self.media] if self.media else []
             self.popup.set_sessions(getattr(self.ctx.media, "last_sessions", None) or sessions)
