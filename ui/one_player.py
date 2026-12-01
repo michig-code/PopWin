@@ -129,7 +129,8 @@ def palette_from_image(image: QImage, count: int = 3) -> list[QColor]:
 def wave_height(t: float, centre: float, spread: float) -> float:
     """Ein weicher Hügel bei `centre` (Anteil der gespielten Strecke), gedämpft zu beiden Enden:
     links klein, in der Mitte am höchsten, am Jetzt-Punkt wieder flach."""
-    ends = math.sin(math.pi * max(0.0, min(1.0, t))) ** 1.3
+    t = max(0.0, min(1.0, t))
+    ends = min(1.0, t * 2.5) ** 1.2 * min(1.0, (1.0 - t) * 9.0) ** 0.8  # links langsam an, kurz vor dem Punkt steil ab
     return ends * math.exp(-((t - centre) / spread) ** 2)
 
 
@@ -363,21 +364,24 @@ class WaveBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         margin = 9.0
-        mid = self.height() * 0.68
+        mid = self.height() - 10
         width = self.width() - 2 * margin
         value = self._dragging if self._dragging is not None else self.value
         knob = margin + width * value
         painter.setPen(round_pen(QColor(255, 255, 255, 80), 2))
         painter.drawLine(QPointF(knob, mid), QPointF(margin + width, mid))
         if knob > margin + 1:
-            height = self.height() * 0.62  # die Hügel ragen deutlich über die Linie, wie bei One UI
+            height = self.height() - 14  # die Hügel ragen deutlich über die Linie, wie bei One UI
             span = knob - margin
             steps = max(12, int(span / 3))
-            # Mehrere Hügel in den Farben des Covers, die langsam hin und her wandern und dabei atmen.
-            for layer, colour in enumerate(self.colours):
-                centre = 0.35 + 0.3 * layer / max(1, len(self.colours) - 1) + 0.08 * math.sin(self.phase * 0.35 + layer * 2.1)
-                spread = 0.16 + 0.05 * math.sin(self.phase * 0.27 + layer)
-                size = 0.75 + 0.25 * math.sin(self.phase * 0.6 + layer * 1.3)
+            # Mehrere Hügel in den Farben des Covers: links flach, zum Jetzt-Punkt hin aufgetürmt, am Punkt selbst
+            # wieder flach. Sie wandern und atmen langsam; wo sie sich überlappen, mischen sich die Farben.
+            hills = [self.colours[index % len(self.colours)] for index in range(max(4, len(self.colours) + 2))]
+            for layer, colour in enumerate(hills):
+                share = layer / max(1, len(hills) - 1)
+                centre = 0.45 + 0.4 * share + 0.05 * math.sin(self.phase * 0.4 + layer * 2.3)
+                spread = 0.10 + 0.04 * math.sin(self.phase * 0.31 + layer * 1.1)
+                size = (0.55 + 0.45 * share) * (0.7 + 0.3 * math.sin(self.phase * 0.7 + layer * 1.7))
                 path = QPainterPath(QPointF(margin, mid))
                 for step in range(steps + 1):
                     t = step / steps
@@ -385,7 +389,7 @@ class WaveBar(QWidget):
                 path.lineTo(QPointF(knob, mid))
                 path.closeSubpath()
                 fill = QColor(colour)
-                fill.setAlpha(215)
+                fill.setAlpha(200)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(fill)
                 # Aufhellend übereinander: Wo sich Hügel überlappen, mischen sich ihre Farben zu neuen (rot + blau = lila).
@@ -393,11 +397,13 @@ class WaveBar(QWidget):
                                            else QPainter.CompositionMode.CompositionMode_SourceOver)
                 painter.drawPath(path)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-            line = QLinearGradient(QPointF(margin, 0), QPointF(knob, 0))
-            line.setColorAt(0.0, QColor(255, 255, 255, 60))  # links weich eingeblendet
-            line.setColorAt(0.25, QColor(255, 255, 255, 235))
-            line.setColorAt(1.0, QColor(255, 255, 255, 235))
-            pen = QPen(QBrush(line), 3)
+            line = QLinearGradient(QPointF(margin, 0), QPointF(knob, 0))  # die gespielte Strecke in der Cover-Farbe
+            faint = QColor(self.accent)
+            faint.setAlpha(90)
+            line.setColorAt(0.0, faint)
+            line.setColorAt(0.2, self.accent)
+            line.setColorAt(1.0, self.accent)
+            pen = QPen(QBrush(line), 4)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.drawLine(QPointF(margin, mid), QPointF(knob, mid))
@@ -522,7 +528,7 @@ class PlayerCard(QWidget):
         if self.mini:
             return
 
-        self.wave = WaveBar(self, 26 if compact else 30)
+        self.wave = WaveBar(self, 34 if compact else 46)  # hoch genug, damit sich die Hügel auftürmen können
         self.wave.seek.connect(self._seek)
         self.wave.animated = self.ctx.config.get("performance.level", "balanced") != "saver"
         outer.addWidget(self.wave)
