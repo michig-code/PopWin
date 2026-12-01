@@ -8741,6 +8741,18 @@ class SettingsLikeWindows(unittest.TestCase):
         self.assertEqual(groups.count("Wallpaper Engine"), 1)
         self.assertIsNotNone(self.window.hotkey_status)  # Launcher-Kürzel steht jetzt auf „Tastenkürzel“
 
+    def test_setup_page_is_split_up(self):
+        names = [self.tabs.tabText(i) for i in range(self.tabs.count())]
+        self.assertNotIn("Einrichtung", names)
+        where = {}
+        for path, widget in (("Start & Updates", self.window.autostart), ("KI & Modelle", self.window.key_status),
+                             ("Windows-Taskleiste", self.window.hide_taskbar)):
+            page = next(i for i in range(self.tabs.count()) if self.tabs.widget(i).isAncestorOf(widget))
+            where[path] = self.tabs.tabText(page)
+        self.assertEqual(where, {name: name for name in where})
+        self.window.open_named("Einrichtung")  # alte Namen führen zur neuen Seite
+        self.assertEqual(self.tabs.tabText(self.tabs.currentIndex()), "Start & Updates")
+
     def test_search_shows_the_full_path(self):
         hits = self.window._matches("Spul-Leiste")
         self.assertTrue(hits and hits[0][0].startswith("Taskbar › Player (One UI) › "), hits)

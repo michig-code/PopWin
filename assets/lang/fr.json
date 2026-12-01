@@ -1800,5 +1800,12 @@
   "Suche öffnen (Launcher)": "Ouvrir la recherche (lanceur)",
   "Verbrauch von Nova": "Consommation de Nova",
   "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. Tasks verschiebst du einfach mit der Maus. Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.": "Clic droit et glisser-déposer épinglent à la barre de cet écran. Déplace les tâches simplement à la souris. Thème et écrans se règlent en haut de la page « Barre des tâches ».",
-  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Pour un meilleur résultat : dans Wallpaper Engine, sous Paramètres → Performances, règle <b>Autre application au premier plan</b> sur <b>Continuer</b> pour que le fond ne s'arrête pas à côté des barres. Sous Paramètres → Général, active <b>Démarrer avec Windows</b>."
+  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Pour un meilleur résultat : dans Wallpaper Engine, sous Paramètres → Performances, règle <b>Autre application au premier plan</b> sur <b>Continuer</b> pour que le fond ne s'arrête pas à côté des barres. Sous Paramètres → Général, active <b>Démarrer avec Windows</b>.",
+  "Start & Updates": "Démarrage et mises à jour",
+  "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren": "Démarrer avec Windows, mises à jour, redémarrer ou désactiver PopWin",
+  "Autostart": "Démarrage automatique",
+  "Gemini API-Key": "Clé API Gemini",
+  "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Sans clé à elle, Nova utilise la clé Gemini en haut de cette page. Elle demande toujours avant les commandes et les modifications de fichiers. Ce que tu écris et ce qu'elle regarde part chez Google. Sa mémoire et le chat restent sur ce PC.",
+  "Für die KI braucht es einen API-Key (KI & Modelle)": "L'IA a besoin d'une clé API (IA et modèles)",
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tu retrouves cette configuration à tout moment dans Paramètres → Accueil."
 }

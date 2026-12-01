@@ -63,10 +63,10 @@ CATEGORY_ROLE = Qt.ItemDataRole.UserRole + 2
 LABEL_ROLE = Qt.ItemDataRole.UserRole + 3
 
 PAGE_ALIASES: dict[str, str] = {
-    "setup": "Einrichtung",
-    "einrichtung": "Einrichtung",
-    "ersteinrichtung": "Einrichtung",
-    "autostart": "Einrichtung",
+    "setup": "Start & Updates",
+    "einrichtung": "Start & Updates",
+    "ersteinrichtung": "Start & Updates",
+    "autostart": "Start & Updates",
     "design": "Design",
     "theme": "Design",
     "themes": "Themes",
@@ -170,6 +170,13 @@ PAGE_ALIASES: dict[str, str] = {
     "anheften": "Apps und Anheften",
     "stimme": "Stimme und Sprechen",
     "persönlichkeit": "Persönlichkeit",
+    "updates": "Start & Updates",
+    "update": "Start & Updates",
+    "start & updates": "Start & Updates",
+    "beenden": "Start & Updates",
+    "deaktivieren": "Start & Updates",
+    "neu starten": "Start & Updates",
+    "gemini-key": "KI & Modelle",
 }
 
 THEME_PALETTES: dict[str, dict[str, tuple[str, str, str, str, str]]] = {
@@ -611,8 +618,6 @@ class SettingsWindow(NativeWindow):
         tabs = self.tabs
         start = self.overview_tab = tabs.addSection("Start", G.WINDOWS)
         self._overview_page(tabs.widget(start))
-        self.setup_tab = tabs.addTab(self._setup_page(), "Einrichtung", G.SETTINGS,
-                                     "Autostart, Windows-Taskleiste, Updates und API-Key")
 
         tabs.addSection("Personalisierung", G.PERSONALIZE)
         self.design_tab = tabs.addTab(self._design_page(), "Design", G.PERSONALIZE,
@@ -646,6 +651,8 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK, "Alle Kürzel an einem Ort, auch für Suche und Nova")
         tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen je nach App, Uhrzeit oder Bildschirmen")
         tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS, "Wo neue Fenster aufgehen")
+        self.setup_tab = tabs.addTab(self._start_updates_page(), "Start & Updates", G.SETTINGS,
+                                     "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren")
 
         tabs.addSection("Datenschutz & Erweitert", G.LOCK)
         tabs.addTab(self._privacy_page(), "Datenschutz", G.LOCK, "Zwischenablage, was Nova darf, deine Daten")
@@ -655,6 +662,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._share_page(), "Teilen & Presets", G.SEND, "Presets, Teilen und automatische Sicherungen")
         tabs.addTab(self._diagnostics_page(), "Diagnose", G.LIST, "Fehler, Last und bereinigtes Log")
         tabs.addTab(self._beta_page(), "Beta", G.DEV, "Neue Funktionen zum Ausprobieren")
+        self._refresh_setup()
 
         self.tabs.setCurrentIndex(self.overview_tab)
 
@@ -861,7 +869,7 @@ class SettingsWindow(NativeWindow):
         key = self.ctx.config.api_key()
         if not key or not prompt:
             self.search.clear()
-            self.search.setPlaceholderText("Für die KI braucht es einen API-Key (Einrichtung)")
+            self.search.setPlaceholderText("Für die KI braucht es einen API-Key (KI & Modelle)")
             return
         self.search.clear()
         self.search.setPlaceholderText("Denke nach …")
@@ -2076,6 +2084,7 @@ class SettingsWindow(NativeWindow):
             "grey": "Ausgegraut zeigen", "hide": "Ausblenden"}))
         player.note("Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, "
                   "der Knopf ist deshalb immer ausgegraut oder ausgeblendet.")
+        self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())
         windows.note(
@@ -2198,6 +2207,7 @@ class SettingsWindow(NativeWindow):
 
     def _ai_page(self) -> Page:
         page = Page()
+        self._gemini_key_group(page)
         form = page.group("KI in der Suche")
         form.addRow(self._check("launcher.ai_fallback", "Gemini fragen, wenn nichts Lokales gefunden wird"))
         form.addRow(self._check("launcher.ai_actions", "KI darf Aktionen vorschlagen, immer mit Bestätigung"))
@@ -2223,7 +2233,7 @@ class SettingsWindow(NativeWindow):
         row.addWidget(save)
         form.addRow(row)
         form.addRow(self.nova_key_status)
-        page.note("Ohne eigenen Key benutzt Nova den Key aus dem Setup. Befehle und Dateiänderungen fragt sie immer vorher. "
+        page.note("Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. "
                   "Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
         self._refresh_nova()
         return page
@@ -2468,7 +2478,7 @@ class SettingsWindow(NativeWindow):
 
     # --- Übersicht -------------------------------------------------------------------
     def _overview_page(self, page: Page) -> Page:
-        """Startseite: das Wichtigste zum Antippen, dazu Sprünge zu den großen Seiten. Darunter die Kachel „Einrichtung“."""
+        """Startseite: das Wichtigste zum Antippen, Sprünge zu den großen Seiten und die Einrichtung zum erneut Durchlaufen."""
         from ui.base import themed_menu
         from ui.theme_page import ThemeQuickPick
         form = page.group("Dein Design", full=True)
@@ -2508,6 +2518,17 @@ class SettingsWindow(NativeWindow):
             button.clicked.connect(lambda _=False, name=label: self.open_named(name))
             jumps.addWidget(button, number // 3, number % 3)
         form.addRow(jumps)
+        form = page.group("Einrichtung", full=True)
+        row = QHBoxLayout()
+        again = QPushButton("Einrichtung erneut starten", objectName="Primary")
+        again.clicked.connect(lambda: self.ctx.show_setup())
+        news = QPushButton("Was ist neu?", objectName="Secondary")
+        news.clicked.connect(lambda: self.ctx.show_whats_new(force=True))
+        row.addWidget(again)
+        row.addWidget(news)
+        row.addStretch(1)
+        form.addRow(row)
+        page.note("Theme, Leisten, Nova und Leistung in einem schönen Durchgang. Nichts geht dabei verloren.")
         return page
 
     def _share_page(self) -> Page:
@@ -2646,42 +2667,16 @@ class SettingsWindow(NativeWindow):
         if source:
             self._apply_file(Path(source), "Diese Einstellungen")
 
-    def _setup_page(self) -> Page:
+    def _start_updates_page(self) -> Page:
+        """Was früher auf „Einrichtung“ stand und sonst nirgends hinpasst: Autostart, Updates, Neustart und Deaktivieren.
+        Den Einrichtungs-Durchgang selbst startet ein Knopf auf der Startseite."""
         page = Page()
-        page.note("In vier Schritten ist PopWin eingerichtet. Jeder Schritt lässt sich "
-                                     "jederzeit rückgängig machen.")
-
-        form = page.group("1. Autostart einrichten")
+        form = page.group("Autostart")
         form.addRow(page.text("PopWin startet dann automatisch mit Windows. Dafür wird eine Verknüpfung "
                               "im Ordner shell:startup angelegt."))
         self.autostart = QCheckBox("Mit Windows starten")
         self.autostart.toggled.connect(lambda v: win_api.set_autostart(v, *app_shortcut("main")))
         form.addRow(self.autostart)
-
-        form = page.group("2. Wallpaper Engine")
-        form.addRow(page.text("PopWin fasst den Hintergrund nicht an, Wallpaper Engine läuft darunter unverändert weiter."))
-        engine = QPushButton("Hintergrund einstellen", objectName="Secondary")
-        engine.clicked.connect(lambda: self.open_named("Hintergrund"))
-        form.addRow(engine)
-
-        form = page.group("3. Windows-Taskleiste ausblenden")
-        form.addRow(page.text(
-            "Die normale Taskleiste ist ausgeblendet, solange PopWin läuft und eine eigene Taskbar aktiv ist. "
-            "Beim Beenden kommt sie automatisch zurück, auch nach einem Absturz. Notfall: "
-            "Strg + Alt + Umschalt + K beendet PopWin sofort, und der Startmenü-Eintrag "
-            "<b>Windows-Taskleiste wiederherstellen</b> holt sie von Hand zurück."))
-        self.hide_taskbar = QCheckBox("Windows-Taskleiste ausblenden")
-        self.hide_taskbar.toggled.connect(self.ctx.set_native_taskbar_hidden)
-        form.addRow(self.hide_taskbar)
-
-        form = page.group("Einrichtung")
-        again = QPushButton("Einrichtung erneut starten", objectName="Primary")
-        again.clicked.connect(lambda: self.ctx.show_setup())
-        news = QPushButton("Was ist neu?", objectName="Secondary")
-        news.clicked.connect(lambda: self.ctx.show_whats_new(force=True))
-        form.addRow(again)
-        form.addRow(news)
-        page.note("Theme, Leisten, Nova und Leistung in einem schönen Durchgang. Nichts geht dabei verloren.")
 
         form = page.group("Updates")
         form.addRow(page.text(f"Installiert: PopWin {VERSION}" + ("" if REPO else " · Für diese Ausgabe gibt es noch keine Update-Quelle.")))
@@ -2698,7 +2693,18 @@ class SettingsWindow(NativeWindow):
                 dev.clicked.connect(self._open_dev_menu)
                 form.addRow(dev)
 
-        form = page.group("4. Gemini API-Key (optional)")
+        form = page.group("Beenden")
+        restart = QPushButton("PopWin neu starten", objectName="Secondary")
+        restart.clicked.connect(self.ctx.restart_ui)
+        form.addRow(restart)
+        stop = QPushButton("PopWin deaktivieren", objectName="Danger")
+        stop.clicked.connect(self.ctx.disable_ui)
+        form.addRow(stop)
+        return page
+
+    def _gemini_key_group(self, page: Page) -> None:
+        """Der Gemini-Key für Suche und Nova; stand früher auf „Einrichtung“."""
+        form = page.group("Gemini API-Key")
         form.addRow(page.text(
             "Für die KI im Launcher. Den Schlüssel erstellst du im Google AI Studio über „Create API key“. "
             "Er wird im Windows-Anmeldeinformationsspeicher abgelegt und nicht in settings.json."))
@@ -2717,15 +2723,17 @@ class SettingsWindow(NativeWindow):
         form.addRow(row)
         form.addRow(self.key_status)
 
-        form = page.group("Beenden")
-        restart = QPushButton("PopWin neu starten", objectName="Secondary")
-        restart.clicked.connect(self.ctx.restart_ui)
-        form.addRow(restart)
-        stop = QPushButton("PopWin deaktivieren", objectName="Danger")
-        stop.clicked.connect(self.ctx.disable_ui)
-        form.addRow(stop)
-        self._refresh_setup()
-        return page
+
+    def _hide_taskbar_group(self, page: Page) -> None:
+        form = page.group("Windows-Taskleiste ausblenden")
+        form.addRow(page.text(
+            "Die normale Taskleiste ist ausgeblendet, solange PopWin läuft und eine eigene Taskbar aktiv ist. "
+            "Beim Beenden kommt sie automatisch zurück, auch nach einem Absturz. Notfall: "
+            "Strg + Alt + Umschalt + K beendet PopWin sofort, und der Startmenü-Eintrag "
+            "<b>Windows-Taskleiste wiederherstellen</b> holt sie von Hand zurück."))
+        self.hide_taskbar = QCheckBox("Windows-Taskleiste ausblenden")
+        self.hide_taskbar.toggled.connect(self.ctx.set_native_taskbar_hidden)
+        form.addRow(self.hide_taskbar)
 
     def _refresh_setup(self) -> None:
         for box, value in ((self.autostart, win_api.autostart_enabled()),

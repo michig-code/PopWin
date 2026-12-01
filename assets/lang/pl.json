@@ -1800,5 +1800,12 @@
   "Suche öffnen (Launcher)": "Otwórz wyszukiwanie (launcher)",
   "Verbrauch von Nova": "Zużycie Novy",
   "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. Tasks verschiebst du einfach mit der Maus. Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.": "Prawy przycisk i przeciąganie przypinają do paska danego monitora. Zadania przesuwasz myszą. Motyw i ekrany ustawiasz u góry strony „Pasek zadań”.",
-  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Dla najlepszego efektu: w Wallpaper Engine w Ustawienia → Wydajność ustaw <b>Inna aplikacja na pierwszym planie</b> na <b>Działaj dalej</b>, żeby tapeta nie zatrzymywała się obok pasków. W Ustawienia → Ogólne włącz <b>Uruchamiaj z Windows</b>."
+  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Dla najlepszego efektu: w Wallpaper Engine w Ustawienia → Wydajność ustaw <b>Inna aplikacja na pierwszym planie</b> na <b>Działaj dalej</b>, żeby tapeta nie zatrzymywała się obok pasków. W Ustawienia → Ogólne włącz <b>Uruchamiaj z Windows</b>.",
+  "Start & Updates": "Uruchamianie i aktualizacje",
+  "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren": "Uruchamianie z Windows, aktualizacje, restart lub wyłączenie PopWin",
+  "Autostart": "Autostart",
+  "Gemini API-Key": "Klucz API Gemini",
+  "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Bez własnego klucza Nova używa klucza Gemini u góry tej strony. Przed poleceniami i zmianami w plikach zawsze pyta. To, co piszesz i co ogląda, trafia do Google. Jej pamięć i czat zostają na tym komputerze.",
+  "Für die KI braucht es einen API-Key (KI & Modelle)": "AI potrzebuje klucza API (AI i modele)",
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tę konfigurację znajdziesz zawsze w Ustawienia → Start."
 }

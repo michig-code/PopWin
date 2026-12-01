@@ -575,7 +575,7 @@ class SetupWizard(IntroWindow):
         self.add_page(page)
 
         page, box = _page("\uE73E", "FERTIG", "Alles bereit!",
-                          "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Setup.")
+                          "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.")
         self.autostart = QCheckBox("PopWin mit Windows starten")
         box.addWidget(_row(self.autostart))
         box.addStretch(1)

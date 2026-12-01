@@ -1800,5 +1800,12 @@
   "Suche öffnen (Launcher)": "Zoeken openen (launcher)",
   "Verbrauch von Nova": "Verbruik van Nova",
   "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. Tasks verschiebst du einfach mit der Maus. Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.": "Rechtsklikken en slepen maken vast aan de taakbalk van die monitor. Taken verplaats je gewoon met de muis. Thema en schermen stel je bovenaan de pagina ‘Taakbalk’ in.",
-  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Voor het beste resultaat: zet in Wallpaper Engine onder Instellingen → Prestaties <b>Andere toepassing op voorgrond</b> op <b>Blijven draaien</b>, zodat de achtergrond naast de balken niet stopt. Zet onder Instellingen → Algemeen <b>Starten met Windows</b> aan."
+  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "Voor het beste resultaat: zet in Wallpaper Engine onder Instellingen → Prestaties <b>Andere toepassing op voorgrond</b> op <b>Blijven draaien</b>, zodat de achtergrond naast de balken niet stopt. Zet onder Instellingen → Algemeen <b>Starten met Windows</b> aan.",
+  "Start & Updates": "Opstarten & updates",
+  "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren": "Starten met Windows, updates, PopWin herstarten of uitzetten",
+  "Autostart": "Autostart",
+  "Gemini API-Key": "Gemini API-sleutel",
+  "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Zonder eigen sleutel gebruikt Nova de Gemini-sleutel bovenaan deze pagina. Ze vraagt altijd eerst bij opdrachten en bestandswijzigingen. Wat je schrijft en wat ze bekijkt, gaat naar Google. Haar geheugen en de chat blijven op deze pc.",
+  "Für die KI braucht es einen API-Key (KI & Modelle)": "De AI heeft een API-sleutel nodig (AI & modellen)",
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Je vindt deze instelling altijd terug onder Instellingen → Start."
 }

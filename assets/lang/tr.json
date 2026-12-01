@@ -1800,5 +1800,12 @@
   "Suche öffnen (Launcher)": "Aramayı aç (başlatıcı)",
   "Verbrauch von Nova": "Nova'nın kullanımı",
   "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. Tasks verschiebst du einfach mit der Maus. Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.": "Sağ tık ve sürükle bırak, o monitörün görev çubuğuna sabitler. Görevleri fareyle taşırsınız. Tema ve ekranlar “Görev çubuğu” sayfasının üstünde ayarlanır.",
-  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "En iyi sonuç için: Wallpaper Engine'de Ayarlar → Performans altında <b>Başka uygulama ön planda</b> seçeneğini <b>Çalışmaya devam et</b> yapın, böylece arka plan çubukların yanında durmaz. Ayarlar → Genel altında <b>Windows ile başlat</b>'ı açın."
+  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "En iyi sonuç için: Wallpaper Engine'de Ayarlar → Performans altında <b>Başka uygulama ön planda</b> seçeneğini <b>Çalışmaya devam et</b> yapın, böylece arka plan çubukların yanında durmaz. Ayarlar → Genel altında <b>Windows ile başlat</b>'ı açın.",
+  "Start & Updates": "Başlangıç ve güncellemeler",
+  "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren": "Windows ile başlat, güncellemeler, PopWin'i yeniden başlat veya kapat",
+  "Autostart": "Otomatik başlatma",
+  "Gemini API-Key": "Gemini API anahtarı",
+  "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Kendi anahtarı yoksa Nova bu sayfanın üstündeki Gemini anahtarını kullanır. Komutlardan ve dosya değişikliklerinden önce her zaman sorar. Yazdıklarınız ve baktığı şeyler Google'a gider. Hafızası ve sohbet bu bilgisayarda kalır.",
+  "Für die KI braucht es einen API-Key (KI & Modelle)": "YZ için bir API anahtarı gerekir (YZ ve modeller)",
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Bu kurulumu her zaman Ayarlar → Başlangıç altında bulabilirsiniz."
 }

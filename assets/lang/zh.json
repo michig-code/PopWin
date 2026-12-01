@@ -1800,5 +1800,12 @@
   "Suche öffnen (Launcher)": "打开搜索（启动器）",
   "Verbrauch von Nova": "Nova 的用量",
   "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. Tasks verschiebst du einfach mit der Maus. Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.": "右键和拖放会固定到该显示器的任务栏。任务直接用鼠标移动。主题和屏幕在“任务栏”页面顶部设置。",
-  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "最佳效果：在 Wallpaper Engine 的 设置 → 性能 中，把 <b>其他应用在前台</b> 设为 <b>继续运行</b>，这样背景在栏旁边不会停下。在 设置 → 常规 中开启 <b>随 Windows 启动</b>。"
+  "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei <b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein <b>Mit Windows starten</b> aktivieren.": "最佳效果：在 Wallpaper Engine 的 设置 → 性能 中，把 <b>其他应用在前台</b> 设为 <b>继续运行</b>，这样背景在栏旁边不会停下。在 设置 → 常规 中开启 <b>随 Windows 启动</b>。",
+  "Start & Updates": "启动与更新",
+  "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren": "随 Windows 启动、更新、重启或停用 PopWin",
+  "Autostart": "自动启动",
+  "Gemini API-Key": "Gemini API 密钥",
+  "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "没有自己的密钥时，Nova 使用本页顶部的 Gemini 密钥。执行命令和修改文件前她总会先询问。你写的内容和她查看的内容会发送给 Google。她的记忆和聊天留在这台电脑上。",
+  "Für die KI braucht es einen API-Key (KI & Modelle)": "AI 需要 API 密钥（AI 与模型）",
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "随时可在 设置 → 开始 中再次找到此设置。"
 }

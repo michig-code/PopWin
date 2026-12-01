@@ -233,7 +233,7 @@ class PopWinApp(QObject):
             QTimer.singleShot(1500, self.show_whats_new)
 
     def show_setup(self) -> None:
-        """Die animierte Einrichtung; auch später über Einstellungen → Setup zu öffnen."""
+        """Die animierte Einrichtung; auch später über Einstellungen → Start zu öffnen."""
         from ui.intro_screens import SetupWizard
         if getattr(self, "_intro", None) is not None and self._intro.isVisible():
             self._intro.raise_()
