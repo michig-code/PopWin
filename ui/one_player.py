@@ -36,6 +36,11 @@ WAVE_MS = 33
 MARQUEE_MS = 30
 MARQUEE_PAUSE = 1.5  # Sekunden Stillstand am Anfang, bevor ein langer Titel losläuft
 MAX_STACK = 3  # so viele weitere Apps stehen unter der vorderen Karte
+BOUNCE_ROOM = 14  # durchsichtiger Rand um die Karten, in den sie beim Federn kurz hineinwächst
+OPEN_CURVE = QEasingCurve(QEasingCurve.Type.OutBack)
+OPEN_CURVE.setOvershoot(1.1)  # sanfter Bounce, etwa 5 % über das Ziel
+CLOSE_CURVE = QEasingCurve(QEasingCurve.Type.InBack)
+CLOSE_CURVE.setOvershoot(0.9)
 FALLBACK_ACCENT = "#4FB9C6"
 REPEAT_GLYPHS = {0: "", 1: "", 2: ""}  # RepeatAll, RepeatOne, RepeatAll
 SHUFFLE_GLYPH, PLUS_GLYPH, DEVICE_GLYPH = "", "", ""
@@ -720,13 +725,14 @@ class PlayerPopup(PopupPanel):
     def __init__(self, ctx, theme_name: str = ""):
         super().__init__(ctx, theme_name)
         self.panel.setStyleSheet("#Panel { background: transparent; border: none; }")
-        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setContentsMargins(BOUNCE_ROOM, BOUNCE_ROOM, BOUNCE_ROOM, BOUNCE_ROOM)
         self.body.setSpacing(6)
         self.front = ""  # App der vorderen Karte
         self._after_grow = None  # was nach dem Wachsen oder Schrumpfen passiert (etwa verstecken)
+        self._from, self._target, self._progress = 0.0, 1.0, 0.0
         self.sessions: list[dict] = []
         self.cards: list[PlayerCard] = []
-        self._shape: tuple = ()
+        self._stack_key: tuple = ()
 
     def native_backdrop(self) -> bool:
         return False  # die Karten malen ihren Hintergrund selbst, ein Windows-Blur gäbe ein eckiges Rechteck dahinter
@@ -744,8 +750,8 @@ class PlayerPopup(PopupPanel):
             ordered = ordered[:1]
         ordered = ordered[:1 + MAX_STACK]
         shape = (variant, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())))
-        if shape != self._shape:
-            self._shape = shape
+        if shape != self._stack_key:
+            self._stack_key = shape
             for card in self.cards:
                 self.body.removeWidget(card)
                 card.hide()
@@ -776,11 +782,15 @@ class PlayerPopup(PopupPanel):
         """Karte an ihren Platz über der Pille stellen, noch ganz in die Pille zusammengezogen."""
         self.rebuild()
         self.show_at(anchor, bar_gap=8)
-        self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _reveal
+        self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _grow_to
+        edge = getattr(anchor.window(), "edge", "bottom")
+        room = {"bottom": QPoint(0, BOUNCE_ROOM), "top": QPoint(0, -BOUNCE_ROOM),
+                "left": QPoint(-BOUNCE_ROOM, 0), "right": QPoint(BOUNCE_ROOM, 0)}.get(edge, QPoint(0, BOUNCE_ROOM))
+        self.move(self.pos() + room)  # der Federrand liegt zur Leiste hin, die Karte selbst steht wie gewohnt
         self.setWindowOpacity(1.0)
         self._anchor = anchor
         self._progress = 0.0
-        self._reveal(0.0)
+        self._shape(0.0)
 
     def wheelEvent(self, event) -> None:
         """Mausrad blättert durch die Apps im Stapel."""
@@ -791,10 +801,14 @@ class PlayerPopup(PopupPanel):
         event.accept()
 
     # --- Aus der Pille wachsen ------------------------------------------------------------
+    def _card_rect(self) -> QRectF:
+        """Die Karte ohne den durchsichtigen Rand, in den sie beim Federn kurz hineinwächst."""
+        return QRectF(self.rect()).adjusted(BOUNCE_ROOM, BOUNCE_ROOM, -BOUNCE_ROOM, -BOUNCE_ROOM)
+
     def _pill_rect(self) -> QRectF:
         """Die Pille in Koordinaten der Karte; liegt sie außerhalb, ein schmaler Streifen am Rand zur Leiste hin."""
         anchor = getattr(self, "_anchor", None)
-        full = QRectF(self.rect())
+        full = self._card_rect()
         if anchor is None:
             return QRectF(full.center().x() - 40, full.bottom() - 30, 80, 30)
         top_left = self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))
@@ -804,44 +818,68 @@ class PlayerPopup(PopupPanel):
         top = full.bottom() - height if pill.top() >= full.center().y() else full.top()
         return QRectF(left, top, min(pill.width(), full.width()), height)
 
-    def _reveal(self, progress: float) -> None:
-        """Zeigt die Karte so weit gewachsen, wie `progress` (0 = Pille, 1 = ganz offen) sagt."""
-        self._progress = max(0.0, min(1.0, progress))
-        if self._progress >= 1.0:
+    def _shape(self, size: float) -> None:
+        """Zeichnet die Form bei Größe `size`: 0 = Pille, 1 = Karte, etwas über 1 = kurz übers Ziel hinaus (Bounce)."""
+        if abs(size - 1.0) < 0.002:
             self.clearMask()
             self.setWindowOpacity(1.0)
             return
-        eased = 1 - (1 - self._progress) ** 3  # schnell heraus, weich ankommen
-        start, end = self._pill_rect(), QRectF(self.rect())
-        rect = QRectF(start.left() + (end.left() - start.left()) * eased, start.top() + (end.top() - start.top()) * eased,
-                      start.width() + (end.width() - start.width()) * eased,
-                      start.height() + (end.height() - start.height()) * eased)
-        radius = start.height() / 2 + (CARD_RADIUS - start.height() / 2) * eased
+        start, end = self._pill_rect(), self._card_rect()
+        size = max(0.0, size)
+
+        def mix(a: float, b: float) -> float:
+            return a + (b - a) * size
+
+        rect = QRectF(mix(start.left(), end.left()), mix(start.top(), end.top()),
+                      mix(start.width(), end.width()), mix(start.height(), end.height()))
+        rect = rect.intersected(QRectF(self.rect()))
+        radius = mix(start.height() / 2, CARD_RADIUS)
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
-        self.setWindowOpacity(0.35 + 0.65 * eased)
+        self.setWindowOpacity(min(1.0, 0.3 + 0.7 * min(1.0, size * 1.4)))
+
+    def _reveal(self, progress: float) -> None:
+        """Direkt nach `progress` (beim Hochziehen): ohne Federn, die Karte hängt an der Maus."""
+        self._progress = max(0.0, min(1.0, progress))
+        self._shape(1 - (1 - self._progress) ** 2)
 
     def _grow_to(self, target: float, after=None) -> None:
-        """Weich von der jetzigen Größe zu `target`; ohne Animationen sofort."""
+        """Weich zu `target` (1 = offen, 0 = in der Pille). Öffnen federt leicht über das Ziel hinaus und zurück,
+        Schließen holt kurz Schwung und zieht sich dann zusammen. Ohne Animationen sofort."""
         animation = getattr(self, "_grow", None)
         if animation is None:
             animation = self._grow = QVariantAnimation(self)
-            animation.setEasingCurve(QEasingCurve.Type.Linear)  # die Kurve steckt in _reveal
-            animation.valueChanged.connect(lambda value: self._reveal(float(value)))
+            animation.setStartValue(0.0)
+            animation.setEndValue(1.0)
+            animation.valueChanged.connect(lambda value: self._step(float(value)))
             animation.finished.connect(lambda: self._after_grow() if self._after_grow else None)
         animation.stop()
         self._after_grow = after
+        self._from = self._progress
+        self._target = target
         length = duration_of(self.ctx.config)
         if not length:
-            self._reveal(target)
+            self._progress = target
+            self._shape(target)
             if after is not None:
                 after()
             return
-        animation.setDuration(max(120, round((length + 80) * abs(target - self._progress))))
-        animation.setStartValue(self._progress)
-        animation.setEndValue(target)
+        opening = target > self._from
+        # Öffnen mit Nachfedern braucht etwas länger als Schließen, sonst wirkt der Bounce hektisch.
+        base = (length + 200) if opening else (length + 60)
+        animation.setDuration(max(160, round(base * max(0.35, abs(target - self._from)))))
+        animation.setEasingCurve(QEasingCurve.Type.Linear)  # die Kurven stecken in _step
         animation.start()
+
+    def _step(self, t: float) -> None:
+        if self._target > self._from:  # öffnen: OutBack, leicht übers Ziel und zurück
+            eased = OPEN_CURVE.valueForProgress(t)
+        else:  # schließen: InBack, kurz größer, dann in die Pille
+            eased = CLOSE_CURVE.valueForProgress(t)
+        size = self._from + (self._target - self._from) * eased
+        self._progress = max(0.0, min(1.0, size))
+        self._shape(size)
 
     def dismiss(self) -> None:
         """Zurück in die Pille schrumpfen und dann verschwinden."""
