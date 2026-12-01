@@ -39,6 +39,7 @@ from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E4
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
+from core.profile_manager import ProfileManager  # noqa: E402
 from core import shortcuts  # noqa: E402
 from core.diagnostics import SESSION_MARK, DiagnosticHub  # noqa: E402
 from ui.error_hint import ErrorHint  # noqa: E402
@@ -160,6 +161,7 @@ class PopWinApp(QObject):
 
         self.wallpaper = wallpapers.WallpaperPlayer(self)
         self.placer = WindowPlacer(self)  # Fenster-Regeln und „nicht unter die Leisten“
+        self.profiles = ProfileManager(self)
         # Fehler nicht still verschlucken: sammeln für die Diagnose-Seite und kurz darauf hinweisen
         self.diagnostics = DiagnosticHub(self)
         logging.getLogger().addHandler(self.diagnostics.handler)
@@ -208,6 +210,7 @@ class PopWinApp(QObject):
         self._window_hook = win_api.watch_window_changes(self._on_window_change,
                                                          lambda: {w.hwnd for w in self._windows_cache})
         self.placer.start()
+        self.profiles.start()
         for bar in self.bars:
             if hasattr(bar, "_fullscreen_timer"):
                 bar._fullscreen_timer.stop()
@@ -339,6 +342,7 @@ class PopWinApp(QObject):
     def _windows_changed(self) -> None:
         self._windows_time = 0.0  # Zwischenspeicher verwerfen, sonst zeigte die Taskbar das Fenster noch bis zu 1 s
         self._sync_bars()
+        self.profiles.poke()  # „App läuft“-Auslöser
 
     def windows(self) -> list[win_api.WindowInfo]:
         """Kurz zwischengespeichert: Jedes Dock fragt das sonst pro Monitor einzeln ab."""
@@ -503,6 +507,7 @@ class PopWinApp(QObject):
             self._screens_timer.start()
             return
         self._on_screens_changed()  # Monitor-Cache leeren, Leisten neu, Windows-Taskleiste abgleichen
+        self.profiles.poke()  # „Bildschirm-Aufbau“-Auslöser
 
     # --- Aktionen für die Module -----------------------------------------------
     def show_launcher(self) -> None:
@@ -596,6 +601,8 @@ class PopWinApp(QObject):
         """Hell und Dunkel nach Uhrzeit. Geschaltet wird nur, wenn die Uhr die Seite wechselt: Wer zwischendurch
         von Hand umstellt, behält das bis zum nächsten Wechsel."""
         settings = self.config.get("auto_mode")
+        if self.profiles.sets_mode():
+            return  # ein Profil bestimmt gerade Hell oder Dunkel
         now = time.localtime()
         mode = mode_for(now.tm_hour * 60 + now.tm_min, parse_clock(settings["light_from"], 7 * 60),
                         parse_clock(settings["dark_from"], 19 * 60))

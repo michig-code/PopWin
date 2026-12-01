@@ -74,6 +74,8 @@ DEFAULTS: dict[str, Any] = {
     "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
     "diagnostics": {"hints": True},
     "brightness": {"enabled": True},
+    # Profile (core/profiles.py): list in Rangfolge, active = geltendes, baseline = Ausgangswerte, manual = Handwechsel
+    "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None},
     # Frei belegte Tastenkürzel (core/shortcuts.py): bindings Aktion -> Kürzel, apps und snippets je {keys, target/text}
     "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
@@ -775,7 +777,7 @@ PRESETS_DIR = DATA_DIR / "presets"
 # Was nur auf diesen PC passt oder privat ist, wandert nie in eine geteilte Datei
 PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widgets", "monitor_mode")
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
-                 "window_rules.last", "shortcuts.snippets",
+                 "window_rules.last", "shortcuts.snippets", "profiles.baseline", "profiles.manual", "profiles.active",
                  "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
 
 

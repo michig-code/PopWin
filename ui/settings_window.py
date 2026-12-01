@@ -29,6 +29,7 @@ from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
 from ui.theme_page import ThemePage
 from ui.shortcut_page import ShortcutPage
+from ui.profile_page import ProfilePage
 from extensions import USER_FOLDER
 from ui import desktop_groups
 from ui.animation import animation_duration
@@ -442,6 +443,7 @@ class SettingsWindow(NativeWindow):
         self.design_tab = self.tabs.addTab(self._design_page(), "Design", G.PERSONALIZE)
         self.tabs.addTab(self._themes_page(), "Themes", G.DARK)
         self.tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK)
+        self.tabs.addTab(self._profiles_page(), "Profile", G.LIST)
         self.tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER)
 
         self.tabs.addSection("Leisten & Monitore")
@@ -1093,6 +1095,11 @@ class SettingsWindow(NativeWindow):
 
     def _open_dev_menu(self) -> None:
         open_dev_menu(self.ctx)
+
+    def _profiles_page(self) -> Page:
+        page = Page()
+        self.profile_page = ProfilePage(self.ctx, page, self._check)
+        return page
 
     def _shortcuts_page(self) -> Page:
         page = Page()

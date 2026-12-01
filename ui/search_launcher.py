@@ -289,6 +289,13 @@ class SearchLauncher(ThemedWindow):
         answer = quick_answers.convert(query) or quick_answers.calculate(query)
         if answer:
             results.append(Result(f"= {answer}", lambda: QApplication.clipboard().setText(answer), glyph=G.QUICK))
+        if query.lower().startswith(("profil", "profile")):
+            wanted = query.split(" ", 1)[1].strip().lower() if " " in query else ""
+            for profile in self.ctx.config.get("profiles.list") or []:
+                name = profile.get("name", "")
+                if name and wanted in name.lower():
+                    results.append(Result(i18n.translate("Profil verwenden: {}").replace("{}", name),
+                                          lambda n=name: self.ctx.profiles.choose(n), glyph=G.LIST))
         minutes = quick_answers.timer_minutes(query)
         if minutes:
             results.append(Result(i18n.translate(f"Fokus-Timer starten ({minutes} Minuten)"), lambda: self.ctx.focus.start(minutes),

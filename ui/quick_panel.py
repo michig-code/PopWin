@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout
 
 from core import quick_settings as qs
 from core import i18n, win_api
@@ -69,6 +69,16 @@ class QuickPanel(PopupPanel):
         self._brightness = BrightnessWorker(self)
         self._brightness.displays.connect(self._show_brightness)
         QApplication.instance().aboutToQuit.connect(lambda: self._brightness.wait(3000))
+
+        # Profil wechseln: nur sichtbar, wenn es Profile gibt
+        self.profile_row = QHBoxLayout()
+        self.profile_label = QLabel("Profil", objectName="PanelTitle")
+        self.profile_combo = QComboBox()
+        self.profile_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.profile_combo.activated.connect(lambda _index: ctx.profiles.choose(self.profile_combo.currentData() or ""))
+        self.profile_row.addWidget(self.profile_label)
+        self.profile_row.addWidget(self.profile_combo, 1)
+        self.body.addLayout(self.profile_row)
 
         self.outputs_title = QLabel("Audiogeräte", objectName="PanelTitle")
         self.outputs = AudioDevices(OUTPUT_ROWS)  # Leiste: Ausgabe | Eingabe
@@ -181,6 +191,22 @@ class QuickPanel(PopupPanel):
         self.tiles["bluetooth"][0].setEnabled(self.ctx.status.state["bluetooth"] is not None)
         self.tiles["wifi"][0].setEnabled(self.ctx.status.state["wifi"] is not None)
         self.refresh_focus()
+        self._fill_profiles()
+
+    def _fill_profiles(self) -> None:
+        names = [profile["name"] for profile in self.ctx.config.get("profiles.list") or [] if profile.get("name")]
+        shown = bool(names) and self.ctx.config.get("profiles.enabled", True)
+        self.profile_label.setVisible(shown)
+        self.profile_combo.setVisible(shown)
+        if not shown:
+            return
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        self.profile_combo.addItem(i18n.translate("Kein Profil"), "")
+        for name in names:
+            self.profile_combo.addItem(name, name)
+        self.profile_combo.setCurrentIndex(max(0, self.profile_combo.findData(self.ctx.config.get("profiles.active", ""))))
+        self.profile_combo.blockSignals(False)
 
     def refresh_focus(self) -> None:
         focus = self.ctx.focus
