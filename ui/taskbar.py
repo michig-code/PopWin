@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from core import win_api
 from core.monitor_manager import native_rect
+from core.media_controller import position_now
 from ui.animation import duration_of
 from core.notifications import badge_count, badge_text, notice_labels, visible_notices
 from core.replacements import launch, taskbar_slot
@@ -393,7 +394,7 @@ class MediaBox(QWidget):
         self.title.setToolTip(f"{media['title']}\n{media['artist']}".strip())
         self.play.setText(G.PAUSE if media["playing"] else G.PLAY)
         duration = float(media.get("duration") or 0)
-        self._position = (float(media.get("position") or 0), duration, bool(media["playing"]), time.monotonic())
+        self._position = (position_now(media), duration, bool(media["playing"]), time.monotonic())
         self.progress.setVisible(self.card and duration > 0)
         self._tick()
         if self.card and media["playing"] and duration > 0:

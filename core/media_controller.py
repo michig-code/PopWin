@@ -13,6 +13,7 @@ _PLAYING = 4  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING
 READ_TIMEOUT = 4.0
 RECONNECT_AFTER = 10  # Abfragen ohne Player
 SEEK_JUMP = 3.0  # Sekunden: springt die Stelle weiter, hat jemand im Song gespult
+RUNNING = ("position", "read_at")  # ändert sich bei jedem Lesen, zählt nicht als neuer Stand
 
 
 def media_changed(old, new, elapsed: float) -> bool:
@@ -20,7 +21,7 @@ def media_changed(old, new, elapsed: float) -> bool:
     Anzeige selbst; nur ein Sprung (Spulen) zählt als Änderung."""
     if not isinstance(old, dict) or not isinstance(new, dict):
         return old != new
-    if {k: v for k, v in old.items() if k != "position"} != {k: v for k, v in new.items() if k != "position"}:
+    if {k: v for k, v in old.items() if k not in RUNNING} != {k: v for k, v in new.items() if k not in RUNNING}:
         return True
     expected = old.get("position", 0.0) + (elapsed if old.get("playing") else 0.0)
     return abs(new.get("position", 0.0) - expected) > SEEK_JUMP
@@ -54,6 +55,16 @@ def song_position(position: float, duration: float, playing: bool, updated, now)
             position += max(0.0, (now - updated).total_seconds())
         except TypeError:  # eine Zeit ohne Zeitzone
             pass
+    return max(0.0, min(position, duration)) if duration > 0 else 0.0
+
+
+def position_now(media: dict, now: float | None = None) -> float:
+    """Stelle im Song jetzt. `position` gilt für den Zeitpunkt `read_at` (time.monotonic beim Lesen); wer einen älteren
+    Stand erneut anzeigt, darf nicht von dort neu loszählen, sonst springt die Zeitleiste zurück."""
+    position = float(media.get("position") or 0)
+    duration = float(media.get("duration") or 0)
+    if media.get("playing") and media.get("read_at") is not None:
+        position += max(0.0, (time.monotonic() if now is None else now) - float(media["read_at"]))
     return max(0.0, min(position, duration)) if duration > 0 else 0.0
 
 
@@ -190,6 +201,7 @@ class MediaController(QThread):
             "playing": playing,
             "thumbnail": cached[1],
             "position": position,
+            "read_at": time.monotonic(),  # zu diesem Zeitpunkt galt `position`
             "duration": duration,
             "shuffle": shuffle,
             "repeat": repeat,

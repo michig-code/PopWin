@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import colorsys
 import math
+import threading
 import time
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import (
+    QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
+)
 from PySide6.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QRegion,
@@ -19,6 +22,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core import i18n
+from core.media_controller import position_now
 from ui.animation import duration_of
 from ui.base import G, PopupPanel, icon_for_target, themed_menu
 
@@ -28,7 +32,8 @@ CARDS = ("waves", "color", "compact")
 CARD_WIDTH = 380
 CARD_RADIUS = 24
 SLIM_WIDTH = 44
-HOVER_MS = 450  # so lange auf der Pille verweilen, bis die Karte aufgeht
+HOVER_MS = 250  # so lange auf der Pille verweilen, bis die Karte aufgeht
+DEVICE_MAX_AGE = 10.0  # Sekunden, so lange gilt der gemerkte Name des Audiogeräts
 DRAG_START = 8  # Pixel, ab denen ein Druck auf die Pille als Hochziehen zählt
 DRAG_FULL = 70  # Pixel Hochziehen für eine ganz offene Karte
 DRAG_OPEN = 0.35  # so weit gezogen bleibt die Karte beim Loslassen offen
@@ -38,7 +43,7 @@ MARQUEE_PAUSE = 1.5  # Sekunden Stillstand am Anfang, bevor ein langer Titel los
 MAX_STACK = 3  # so viele weitere Apps stehen unter der vorderen Karte
 BOUNCE_ROOM = 14  # durchsichtiger Rand um die Karten, in den sie beim Federn kurz hineinwächst
 OPEN_CURVE = QEasingCurve(QEasingCurve.Type.OutBack)
-OPEN_CURVE.setOvershoot(1.1)  # sanfter Bounce, etwa 5 % über das Ziel
+OPEN_CURVE.setOvershoot(1.0)  # kurzer Bounce, etwa 4 % über das Ziel; bei 0,25 s wirkt mehr zappelig
 CLOSE_CURVE = QEasingCurve(QEasingCurve.Type.InBack)
 CLOSE_CURVE.setOvershoot(0.9)
 FALLBACK_ACCENT = "#4FB9C6"
@@ -204,6 +209,59 @@ def blurred(pixmap: QPixmap, size: QSize) -> QPixmap:
     small = part.scaled(max(1, size.width() // 14), max(1, size.height() // 14), Qt.AspectRatioMode.IgnoreAspectRatio,
                         Qt.TransformationMode.SmoothTransformation)
     return small.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+def open_close_ms(length: int) -> tuple[int, int]:
+    """Dauer zum Aufklappen und Zuklappen der Karte aus der allgemeinen Animationsdauer (Standard 220 ms → 253/176 ms).
+    Ohne Animationen 0, also sofort."""
+    if length <= 0:
+        return 0, 0
+    return max(160, round(length * 1.15)), max(120, round(length * 0.8))
+
+
+class AudioDeviceName(QObject):
+    """Name des aktuellen Audiogeräts für die Geräte-Zeile. Das Abfragen über pycaw dauert spürbar, deshalb läuft es in
+    einem eigenen Thread, höchstens alle DEVICE_MAX_AGE Sekunden; bis dahin gilt der zuletzt gelesene Name."""
+    changed = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.name = ""
+        self._read_at = -DEVICE_MAX_AGE
+        self._busy = False
+
+    def refresh(self, force: bool = False) -> None:
+        if self._busy or (not force and time.monotonic() - self._read_at < DEVICE_MAX_AGE):
+            return
+        self._busy = True
+        self._read_at = time.monotonic()
+        threading.Thread(target=self._read, name="PopWin-Audiogeraet", daemon=True).start()
+
+    def _read(self) -> None:
+        name = ""
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+            try:
+                from core.system_status import audio_outputs
+                name = next((output.name for output in audio_outputs() if output.active), "")
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:  # ohne Audiogeräte (oder ohne pycaw) bleibt „Dieser PC“ stehen
+            name = ""
+        self._busy = False
+        self.name = name
+        self.changed.emit(name)  # Qt stellt das Signal im Hauptthread zu
+
+
+_device_name: AudioDeviceName | None = None
+
+
+def device_name() -> AudioDeviceName:
+    global _device_name
+    if _device_name is None:  # erst bei Bedarf, Qt-Objekte nie schon beim Import anlegen
+        _device_name = AudioDeviceName()
+    return _device_name
 
 
 # --- Bausteine -----------------------------------------------------------------------
@@ -499,6 +557,8 @@ class PlayerCard(QWidget):
         top.addWidget(self.device_button)
         show_device = bool(options.get("device", True)) and not compact and not self.mini
         self.device.setVisible(show_device)
+        if show_device:
+            device_name().changed.connect(self._show_device)
         self.device_button.setVisible(show_device)
         if show_device:
             outer.addLayout(top)
@@ -615,24 +675,18 @@ class PlayerCard(QWidget):
         self.wave.setVisible(show_seek)
         self.elapsed.setVisible(show_seek and self.variant != "compact")
         self.total.setVisible(show_seek and self.variant != "compact")
-        self._position = (float(session.get("position") or 0), duration, playing, time.monotonic())
+        self._position = (position_now(session), duration, playing, time.monotonic())  # nicht vom alten Stand neu zählen
         self._tick()
         if playing and duration > 0 and self.isVisible():
             self._ticker.start()
         else:
             self._ticker.stop()
-        self._show_device()
+        self._show_device(device_name().name)
         self.update()
 
-    def _show_device(self) -> None:
-        if not self.device.isVisible():
-            return
-        try:
-            from core.system_status import audio_outputs
-            active = next((output.name for output in audio_outputs() if output.active), "")
-        except Exception:  # ohne Audiogeräte bleibt die Zeile leer
-            active = ""
-        self.device.setText(active or i18n.translate("Dieser PC"))
+    def _show_device(self, name: str) -> None:
+        """Nur den gemerkten Namen zeigen; gelesen wird im Hintergrund (AudioDeviceName), nie beim Öffnen."""
+        self.device.setText(name or i18n.translate("Dieser PC"))
 
     def _tick(self) -> None:
         if self.mini:
@@ -676,12 +730,14 @@ class PlayerCard(QWidget):
             system_status.set_audio_output(device)
         except OSError:
             pass
-        QTimer.singleShot(300, self._show_device)
+        QTimer.singleShot(300, lambda: device_name().refresh(force=True))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if self.session:
-            self.set_session(self.session)
+        position, duration, playing, _since = self._position
+        if not self.mini and playing and duration > 0:
+            self._ticker.start()  # Inhalt steht schon, nur die Zeitleiste läuft wieder
+            self._tick()
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
@@ -692,9 +748,11 @@ class PlayerCard(QWidget):
             self.picked.emit(self.session.get("app", ""))
         super().mouseReleaseEvent(event)
 
-    def resizeEvent(self, event) -> None:
-        self._background = QPixmap()
-        super().resizeEvent(event)
+    def prepare(self) -> None:
+        """Den unscharfen Hintergrund schon vor dem Öffnen rechnen, damit das erste Bild ohne Wartezeit kommt."""
+        if self.variant == "waves" and not self.mini and not self._cover.isNull() and not self.size().isEmpty():
+            if self._background.isNull() or self._background.size() != self.size():
+                self._background = blurred(self._cover, self.size())
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -740,8 +798,7 @@ class PlayerPopup(PopupPanel):
 
     def set_sessions(self, sessions: list[dict]) -> None:
         self.sessions = [session for session in sessions if session.get("title")]
-        if self.isVisible():
-            self.rebuild()
+        self.rebuild()  # auch versteckt: beim Öffnen steht die Karte dann schon fertig da
 
     def rebuild(self) -> None:
         options = self.ctx.config.get("player") or {}
@@ -768,6 +825,10 @@ class PlayerPopup(PopupPanel):
         for card, session in zip(self.cards, ordered):
             card.set_session(session)
         self.adjustSize()
+        if not self.isVisible():
+            self.layout().activate()  # Größen der Karten festlegen, damit prepare die richtige Größe kennt
+            for card in self.cards:
+                card.prepare()
 
     def bring_to_front(self, app: str) -> None:
         self.front = app
@@ -776,6 +837,8 @@ class PlayerPopup(PopupPanel):
     def open_at(self, anchor: QWidget) -> None:
         if not self.sessions:
             return
+        if self.ctx.config.get("player.device", True):
+            device_name().refresh()  # im Hintergrund; die Zeile zeigt bis dahin den gemerkten Namen
         self._place(anchor)
         self._grow_to(1.0)
 
@@ -859,17 +922,15 @@ class PlayerPopup(PopupPanel):
         self._after_grow = after
         self._from = self._progress
         self._target = target
-        length = duration_of(self.ctx.config)
-        if not length:
+        open_ms, close_ms = open_close_ms(duration_of(self.ctx.config))
+        if not open_ms:
             self._progress = target
             self._shape(target)
             if after is not None:
                 after()
             return
-        opening = target > self._from
-        # Öffnen mit Nachfedern braucht etwas länger als Schließen, sonst wirkt der Bounce hektisch.
-        base = (length + 200) if opening else (length + 60)
-        animation.setDuration(max(160, round(base * max(0.35, abs(target - self._from)))))
+        base = open_ms if target > self._from else close_ms  # Öffnen etwas länger, damit der Bounce sichtbar bleibt
+        animation.setDuration(max(100, round(base * max(0.4, abs(target - self._from)))))
         animation.setEasingCurve(QEasingCurve.Type.Linear)  # die Kurven stecken in _step
         animation.start()
 
@@ -991,6 +1052,8 @@ class OnePill(QWidget):
         self.play.setText(G.PAUSE if media.get("playing") else G.PLAY)
         self.setToolTip(text)
         self.update()
+        if self.popup is None:
+            QTimer.singleShot(0, self._ensure_popup)  # Karte schon jetzt unsichtbar bauen, nicht erst beim Klick
 
     def _dark(self) -> bool:
         return getattr(self.ctx.theme, "mode", "dark") != "light"
@@ -1001,13 +1064,15 @@ class OnePill(QWidget):
 
     # --- Öffnen ---------------------------------------------------------------------
     def _ensure_popup(self) -> PlayerPopup:
-        if self.popup is None:
+        fresh = self.popup is None
+        if fresh:
             self.popup = PlayerPopup(self.ctx, getattr(self.window(), "theme_name", ""))
             self.window().destroyed.connect(self.popup.deleteLater)
-        sessions = [self.media] if self.media else []
-        self.popup.set_sessions(getattr(self.ctx.media, "last_sessions", None) or sessions)
-        if not self.popup.sessions and self.media:
-            self.popup.set_sessions(sessions)
+        if fresh or not self.popup.sessions:  # danach hält sessions_updated die Karten aktuell
+            sessions = [self.media] if self.media else []
+            self.popup.set_sessions(getattr(self.ctx.media, "last_sessions", None) or sessions)
+            if not self.popup.sessions and self.media:
+                self.popup.set_sessions(sessions)
         return self.popup
 
     def _edge(self) -> str:

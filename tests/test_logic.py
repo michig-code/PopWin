@@ -8622,6 +8622,43 @@ class OnePlayerLogic(unittest.TestCase):
         self.assertEqual([next_repeat(mode) for mode in (0, 2, 1)], [2, 1, 0])
         self.assertEqual(seek_ticks(1.5), 15_000_000)
 
+    def test_card_opens_in_a_quarter_second(self):
+        self.assertEqual(one_player.open_close_ms(220), (253, 176))
+        self.assertEqual(one_player.open_close_ms(0), (0, 0))  # Animationen aus: sofort
+        opening, closing = one_player.open_close_ms(60)
+        self.assertGreaterEqual(opening, 160)  # auch bei kurzer Dauer bleibt der Bounce sichtbar
+        self.assertLess(closing, opening)
+        self.assertLessEqual(one_player.HOVER_MS, 250)
+
+    def test_filling_a_card_never_asks_for_audio_devices(self):
+        """Das Abfragen der Audiogeräte dauert unter Windows spürbar; beim Befüllen und Zeigen der Karte darf es nicht laufen."""
+        session = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        with unittest.mock.patch("core.system_status.audio_outputs", return_value=[]) as outputs:
+            card = one_player.PlayerCard(self.ctx(), "waves")
+            card.set_session(session)
+            card.show()
+            card.set_session(session)
+            card.close()
+        outputs.assert_not_called()
+
+    def test_timeline_keeps_running_when_an_old_state_is_shown_again(self):
+        """Ein Stand von vor 30 s (etwa beim Öffnen der Karte) darf die Zeitleiste nicht auf die alte Stelle zurücksetzen."""
+        from core.media_controller import media_changed, position_now
+        song = {"title": "Song", "playing": True, "position": 60.0, "duration": 200.0, "read_at": 1000.0}
+        self.assertAlmostEqual(position_now(song, now=1030.0), 90.0)
+        self.assertAlmostEqual(position_now(dict(song, playing=False), now=1030.0), 60.0)
+        self.assertAlmostEqual(position_now(song, now=2000.0), 200.0)
+        self.assertFalse(media_changed(song, dict(song, position=61.0, read_at=1001.0), 1.0))  # nur weitergelaufen
+        card = one_player.PlayerCard(self.ctx(), "waves")
+        card.set_session(dict(song, read_at=time.monotonic() - 30))
+        self.assertGreater(card._position[0], 89.0)
+
+    @staticmethod
+    def ctx():
+        ctx = unittest.mock.MagicMock()
+        ctx.config.get = lambda key, default=None: {"player": {"device": True}}.get(key, default)
+        return ctx
+
 
 class WindowRulesLogic(unittest.TestCase):
     def test_rule_beats_last_position(self):
