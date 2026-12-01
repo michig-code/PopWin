@@ -250,6 +250,12 @@ und die Qt-Teile ohne Bildschirm.
 8. Nova ausschalten: Auf der Nova-Seite verschwinden die Kacheln, nur der Schalter bleibt.
 9. Alle Kategorien und Kacheln einmal durchklicken, keine Seite ist leer. In einer anderen Sprache
    (z. B. Englisch) sind alle Kacheln übersetzt.
+10. Die Seite „Einrichtung“ gibt es nicht mehr:
+    - Gemini-API-Key: oben auf Suche, Nova & KI › KI & Modelle. Speichern, dann eine KI-Frage in der Suche stellen.
+    - Windows-Taskleiste ausblenden: Taskbar › Windows-Taskleiste.
+    - Autostart, Updates, Neu starten, Deaktivieren: System › Start & Updates.
+    - „Einrichtung erneut starten“ und „Was ist neu?“ auf der Startseite.
+    - Suche „Einrichtung“ oder „Autostart“ führt zu „Start & Updates“.
 
 ## Änderungsnotizen (Version 4.5.0)
 
