@@ -228,12 +228,13 @@ class Marquee(QWidget):
         self._timer.timeout.connect(self._step)
         self.centered = False
 
-    def set_content(self, text: str, icon: QPixmap = QPixmap()) -> None:
+    def set_content(self, text: str, icon: QPixmap | None = None) -> None:
+        # Kein QPixmap() als Standardwert: Der entstünde schon beim Import, vor der Qt-App, und Qt bricht dann ab.
         if text != self.text:
             self.text = text
             self.offset = 0.0
             self._paused_until = time.monotonic() + MARQUEE_PAUSE
-        self.icon = icon
+        self.icon = icon if icon is not None else QPixmap()
         self._sync_timer()
         self.update()
 

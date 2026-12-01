@@ -8740,6 +8740,30 @@ class BrightnessLogic(unittest.TestCase):
         self.assertEqual(latest_only([("a", 1), ("b", 2), ("a", 3)]), [("b", 2), ("a", 3)])
 
 
+class StartsWithoutCrash(unittest.TestCase):
+    """PopWin lädt seine Module, bevor es die Qt-App gibt. Ein Qt-Objekt, das schon beim Import entsteht
+    (etwa ein QPixmap() als Standardwert), bricht dann den ganzen Start ab."""
+
+    def test_main_imports_without_qt_app(self):
+        result = subprocess.run([sys.executable, "-c", "import main"], cwd=str(ROOT_PATH), capture_output=True, text=True,
+                                timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertNotIn("Must construct", result.stderr)
+
+
+class PlayerSwitchOnce(unittest.TestCase):
+    def test_classic_styles_switch_once(self):
+        from config.config_manager import switch_player_once
+        data = {"monitor_shared": {"media_style": "full"}, "monitors": {"A": {"media_style": "cover"}, "B": {}}, "player": {}}
+        switch_player_once(data)
+        self.assertEqual(data["monitor_shared"]["media_style"], "oneui_pill")
+        self.assertEqual(data["monitors"]["A"]["media_style"], "oneui_pill")
+        self.assertNotIn("media_style", data["monitors"]["B"])
+        data["monitor_shared"]["media_style"] = "compact"  # danach wieder klassisch gewählt: bleibt
+        switch_player_once(data)
+        self.assertEqual(data["monitor_shared"]["media_style"], "compact")
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

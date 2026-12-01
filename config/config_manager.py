@@ -68,7 +68,8 @@ DEFAULTS: dict[str, Any] = {
     # Taskbar-Player im One-UI-Stil (ui/one_player.py). card: waves, color, compact; missing: grey oder hide für Knöpfe,
     # die eine App nicht kann; open_*: wie sich die Karte öffnet
     "player": {"card": "waves", "stacked": True, "open_click": True, "open_hover": True, "open_drag": False,
-               "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey"},
+               "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey",
+               "oneui_switched": False},  # Merker: klassische Player einmal auf One UI umgestellt
     # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
     # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
     "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
@@ -294,6 +295,21 @@ MONITOR_DEFAULTS: dict[str, Any] = {
 STRUCTURAL_FIELDS = ("theme", "topbar_position", "taskbar_position")
 
 
+CLASSIC_PLAYER_STYLES = ("full", "compact", "controls", "cover")
+
+
+def switch_player_once(data: dict) -> None:
+    """Mit 4.6 wird der One-UI-Player Standard. Wer früher einen klassischen Stil gewählt hatte, bekommt einmal die
+    Pille; wer danach wieder „Klassisch“ wählt, behält das, denn der Merker verhindert ein zweites Umstellen."""
+    player = data.setdefault("player", {})
+    if player.get("oneui_switched"):
+        return
+    for profile in (data.get("monitor_shared") or {}, *(data.get("monitors") or {}).values()):
+        if profile.get("media_style") in CLASSIC_PLAYER_STYLES:
+            profile["media_style"] = "oneui_pill"
+    player["oneui_switched"] = True
+
+
 def migrate_clock(profile: dict) -> None:
     """Früher konnten die Uhr rechts und die Uhr in der Mitte gleichzeitig laufen. Jetzt gibt es einen Platz;
     wer beide hatte, behält die rechte."""
@@ -449,6 +465,7 @@ class ConfigManager(QObject):
             data["monitor_mode"] = "sync"
         for profile in (data["monitor_shared"], *data["monitors"].values()):
             migrate_clock(profile)
+        switch_player_once(data)
         return data
 
     @property
