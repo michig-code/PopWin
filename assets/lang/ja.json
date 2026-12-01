@@ -1664,5 +1664,10 @@
   "Log exportieren": "ログをエクスポート",
   "Export nicht möglich": "エクスポートできません",
   "Etwas ist schiefgelaufen": "問題が発生しました",
-  "Details unter Diagnose": "詳細は「診断」で"
+  "Details unter Diagnose": "詳細は「診断」で",
+  "Helligkeit": "明るさ",
+  "Eingebauter Bildschirm": "内蔵ディスプレイ",
+  "Monitor": "モニター",
+  "Helligkeit pro Bildschirm regeln": "画面ごとに明るさを調整",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "ノート PC の内蔵ディスプレイは常に使えます。外部モニターは DDC/CI 経由です。表示されないモニターは、本体メニューで DDC/CI がオフになっていることがよくあります。"
 }

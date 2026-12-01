@@ -1664,5 +1664,10 @@
   "Log exportieren": "导出日志",
   "Export nicht möglich": "无法导出",
   "Etwas ist schiefgelaufen": "出了点问题",
-  "Details unter Diagnose": "详情见“诊断”"
+  "Details unter Diagnose": "详情见“诊断”",
+  "Helligkeit": "亮度",
+  "Eingebauter Bildschirm": "内置显示器",
+  "Monitor": "显示器",
+  "Helligkeit pro Bildschirm regeln": "按屏幕调节亮度",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "笔记本内置显示器始终可用，外接显示器通过 DDC/CI 调节。若缺少某台显示器，通常是其自身菜单中关闭了 DDC/CI。"
 }

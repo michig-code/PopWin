@@ -1664,5 +1664,10 @@
   "Log exportieren": "Eksportuj dziennik",
   "Export nicht möglich": "Eksport niemożliwy",
   "Etwas ist schiefgelaufen": "Coś poszło nie tak",
-  "Details unter Diagnose": "Szczegóły w Diagnostyce"
+  "Details unter Diagnose": "Szczegóły w Diagnostyce",
+  "Helligkeit": "Jasność",
+  "Eingebauter Bildschirm": "Wbudowany ekran",
+  "Monitor": "Monitor",
+  "Helligkeit pro Bildschirm regeln": "Reguluj jasność dla każdego ekranu",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "Wbudowany ekran laptopa działa zawsze, zewnętrzne monitory przez DDC/CI. Jeśli monitora brakuje, DDC/CI jest często wyłączone w jego menu."
 }

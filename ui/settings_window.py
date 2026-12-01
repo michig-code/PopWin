@@ -1014,6 +1014,10 @@ class SettingsWindow(NativeWindow):
     def _topbar_page(self) -> Page:
         page = self.topbar_page = Page()
         self._hardware_group(page)
+        form = page.group("Schnelleinstellungen", full=True)
+        form.addRow(self._check("brightness.enabled", "Helligkeit pro Bildschirm regeln"))
+        page.note("Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, "
+                  "ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.")
         self.topbar_monitors = QWidget()
         ColumnLayout(self.topbar_monitors)
         page.box.add_full(self.topbar_monitors)

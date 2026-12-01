@@ -1664,5 +1664,10 @@
   "Log exportieren": "Esporta log",
   "Export nicht möglich": "Esportazione non riuscita",
   "Etwas ist schiefgelaufen": "Qualcosa è andato storto",
-  "Details unter Diagnose": "Dettagli in Diagnostica"
+  "Details unter Diagnose": "Dettagli in Diagnostica",
+  "Helligkeit": "Luminosità",
+  "Eingebauter Bildschirm": "Schermo integrato",
+  "Monitor": "Monitor",
+  "Helligkeit pro Bildschirm regeln": "Regola la luminosità per schermo",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "Lo schermo integrato del portatile funziona sempre, i monitor esterni tramite DDC/CI. Se un monitor manca, spesso DDC/CI è disattivato nel suo menu."
 }

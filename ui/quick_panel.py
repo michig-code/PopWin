@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton
+from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout
 
 from core import quick_settings as qs
-from core import win_api
+from core import i18n, win_api
+from core.brightness import BrightnessWorker
 from ui.audio_outputs import AudioDevices
 from ui.base import G, IconButton, PopupPanel, glyph_icon
 
@@ -56,6 +57,18 @@ class QuickPanel(PopupPanel):
         self.grid = grid
         self._place_tiles()
         self.body.addLayout(grid)
+
+        # Helligkeit pro Monitor: nur Bildschirme, die sich wirklich regeln lassen; ohne einen bleibt der Abschnitt weg
+        self.brightness_title = QLabel("Helligkeit", objectName="PanelTitle")
+        self.brightness_box = QVBoxLayout()
+        self.brightness_box.setSpacing(4)
+        self.body.addWidget(self.brightness_title)
+        self.body.addLayout(self.brightness_box)
+        self.brightness_title.hide()
+        self._brightness_rows: dict[str, QSlider] = {}
+        self._brightness = BrightnessWorker(self)
+        self._brightness.displays.connect(self._show_brightness)
+        QApplication.instance().aboutToQuit.connect(lambda: self._brightness.wait(3000))
 
         self.outputs_title = QLabel("Audiogeräte", objectName="PanelTitle")
         self.outputs = AudioDevices(OUTPUT_ROWS)  # Leiste: Ausgabe | Eingabe
@@ -117,7 +130,42 @@ class QuickPanel(PopupPanel):
     def show_at(self, anchor) -> None:
         self.outputs_title.setText("Audiogeräte")
         self.outputs.refresh()
+        if self.ctx.config.get("brightness.enabled", True):
+            self._brightness.read()  # kommt nach wenigen hundert Millisekunden, das Fenster wächst dann mit
+        else:
+            self._show_brightness([])
         super().show_at(anchor)
+
+    def _show_brightness(self, displays: list) -> None:
+        while self.brightness_box.count():
+            item = self.brightness_box.takeAt(0)
+            layout = item.layout()
+            if layout is not None:
+                while layout.count():
+                    widget = layout.takeAt(0).widget()
+                    if widget is not None:
+                        widget.deleteLater()
+        self._brightness_rows = {}
+        numbers = win_api.monitor_numbers()
+        for display in displays:
+            row = QHBoxLayout()
+            number = numbers.get(display.monitor) if display.monitor else None
+            name = f"{i18n.translate('Bildschirm')} {number}" if number else i18n.translate(display.name)
+            label = QLabel(name, objectName="Muted")
+            label.setFixedWidth(110)
+            label.setToolTip(display.name)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(display.value)
+            slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            slider.valueChanged.connect(lambda value, key=display.key: self._brightness.set_value(key, value))
+            row.addWidget(label)
+            row.addWidget(slider, 1)
+            self.brightness_box.addLayout(row)
+            self._brightness_rows[display.key] = slider
+        self.brightness_title.setVisible(bool(displays))
+        if self.isVisible():
+            self.adjustSize()
 
     def refresh(self) -> None:
         dark = self.ctx.theme.mode == "dark"

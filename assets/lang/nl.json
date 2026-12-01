@@ -1664,5 +1664,10 @@
   "Log exportieren": "Log exporteren",
   "Export nicht möglich": "Exporteren niet mogelijk",
   "Etwas ist schiefgelaufen": "Er is iets misgegaan",
-  "Details unter Diagnose": "Details onder Diagnose"
+  "Details unter Diagnose": "Details onder Diagnose",
+  "Helligkeit": "Helderheid",
+  "Eingebauter Bildschirm": "Ingebouwd scherm",
+  "Monitor": "Monitor",
+  "Helligkeit pro Bildschirm regeln": "Helderheid per scherm regelen",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "Het ingebouwde laptopscherm werkt altijd, externe monitoren via DDC/CI. Ontbreekt een monitor, dan staat DDC/CI vaak uit in zijn eigen menu."
 }

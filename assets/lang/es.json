@@ -1664,5 +1664,10 @@
   "Log exportieren": "Exportar registro",
   "Export nicht möglich": "No se pudo exportar",
   "Etwas ist schiefgelaufen": "Algo ha salido mal",
-  "Details unter Diagnose": "Detalles en Diagnóstico"
+  "Details unter Diagnose": "Detalles en Diagnóstico",
+  "Helligkeit": "Brillo",
+  "Eingebauter Bildschirm": "Pantalla integrada",
+  "Monitor": "Monitor",
+  "Helligkeit pro Bildschirm regeln": "Ajustar el brillo por pantalla",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "La pantalla integrada del portátil siempre funciona; los monitores externos, mediante DDC/CI. Si falta un monitor, a menudo DDC/CI está desactivado en su propio menú."
 }

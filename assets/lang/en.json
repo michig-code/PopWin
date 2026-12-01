@@ -1664,5 +1664,10 @@
   "Log exportieren": "Export log",
   "Export nicht möglich": "Export not possible",
   "Etwas ist schiefgelaufen": "Something went wrong",
-  "Details unter Diagnose": "Details in Diagnostics"
+  "Details unter Diagnose": "Details in Diagnostics",
+  "Helligkeit": "Brightness",
+  "Eingebauter Bildschirm": "Built-in display",
+  "Monitor": "Monitor",
+  "Helligkeit pro Bildschirm regeln": "Adjust brightness per screen",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "The built-in laptop display always works, external monitors via DDC/CI. If a monitor is missing, DDC/CI is often turned off in its own menu."
 }

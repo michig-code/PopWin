@@ -1664,5 +1664,10 @@
   "Log exportieren": "Exporter le journal",
   "Export nicht möglich": "Export impossible",
   "Etwas ist schiefgelaufen": "Un problème est survenu",
-  "Details unter Diagnose": "Détails dans Diagnostic"
+  "Details unter Diagnose": "Détails dans Diagnostic",
+  "Helligkeit": "Luminosité",
+  "Eingebauter Bildschirm": "Écran intégré",
+  "Monitor": "Moniteur",
+  "Helligkeit pro Bildschirm regeln": "Régler la luminosité par écran",
+  "Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.": "L’écran intégré du portable fonctionne toujours, les moniteurs externes via DDC/CI. Si un moniteur manque, DDC/CI est souvent désactivé dans son propre menu."
 }
