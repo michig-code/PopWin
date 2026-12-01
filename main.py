@@ -362,7 +362,9 @@ class PopWinApp(QObject):
 
     def _own_windows(self) -> list[win_api.WindowInfo]:
         """list_windows lässt PopWin aus, die Einstellungen sollen aber wie eine App in der Taskbar stehen."""
-        windows = [("settings", self.settings), ("widgets", self.widgets.gallery)]
+        # getattr: Seiten der Einstellungen können schon fragen, während das Fenster selbst noch gebaut wird
+        widgets = getattr(self, "widgets", None)
+        windows = [("settings", getattr(self, "settings", None)), ("widgets", getattr(widgets, "gallery", None))]
         # --- [Antigravity Start] Dev-Menü auf der Taskbar anzeigen ---
         dev_menu = open_dev_window()  # None ohne den privaten Dev-Teil
         if dev_menu is not None:

@@ -549,6 +549,8 @@ class SettingsWindow(NativeWindow):
         self.page_category.setText("· " + self.tabs.tabCategory(page_index))
         if self.tabs.widget(page_index) is getattr(self, "diagnostics_page", None):
             QTimer.singleShot(0, self._fill_diagnostics)  # erst sichtbar, dann messen
+        if self.tabs.widget(page_index) is getattr(self, "window_rules_page", None):
+            QTimer.singleShot(0, self._fill_rule_apps)
 
     def _refresh_nav_icons(self) -> None:
         active_color, inactive_color = self._icon_colors()
@@ -1112,7 +1114,7 @@ class SettingsWindow(NativeWindow):
 
     # --- Fenster-Regeln -------------------------------------------------------------
     def _window_rules_page(self) -> Page:
-        page = Page()
+        page = self.window_rules_page = Page()
         form = page.group("Fenster-Regeln", full=True)
         form.addRow(self._check("window_rules.enabled", "Neue Fenster nach Regeln platzieren"))
         form.addRow(self._check("window_rules.remember", "Apps dort öffnen, wo sie zuletzt waren"))
@@ -1173,6 +1175,9 @@ class SettingsWindow(NativeWindow):
         self.rule_monitor.clear()
         for key, name in self._screens_numbered():
             self.rule_monitor.addItem(name, key)
+
+    def _fill_rule_apps(self) -> None:
+        """Offene Programme zur Auswahl. Erst beim Öffnen der Seite: Beim Bau der Einstellungen gibt es sie noch nicht."""
         current = self.rule_app.currentText()
         self.rule_app.clear()
         seen = set()
