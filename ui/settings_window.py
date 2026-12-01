@@ -1174,8 +1174,9 @@ class SettingsWindow(NativeWindow):
             "icon": "Nur Lupe", "pill": "Kleine Pille", "field": "Suchfeld", "wide": "Breites Suchfeld"})
         check("show_media", "Player anzeigen")
         combo("media_style", "Aussehen des Players", {
-            "full": "Cover, Titel und Knöpfe", "compact": "Titel und Knöpfe",
-            "controls": "Nur Knöpfe", "cover": "Cover und Play"})
+            "oneui_pill": "One UI: Pille mit Titel", "oneui_slim": "One UI: nur Cover",
+            "full": "Klassisch: Cover, Titel und Knöpfe", "compact": "Klassisch: Titel und Knöpfe",
+            "controls": "Klassisch: nur Knöpfe", "cover": "Klassisch: Cover und Play"})
         spin("media_width", "Breite des Players", 140, 480)
         check("show_recycle", "Papierkorb anzeigen")
         check("show_nova_button", "Nova-Knopf anzeigen")
@@ -1584,6 +1585,22 @@ class SettingsWindow(NativeWindow):
             "primary": "Jeder Monitor zeigt nur seine eigenen Apps"}))
         form.addRow(self._check("taskbar.preview", "Vorschau beim Draufbleiben auf einem Task"))
         form.addRow(self._check("taskbar.drag_switch", "Beim Ziehen über einem Task hinhalten wechselt zur App"))
+        form = page.group("Player in der Taskbar (One UI)")
+        form.addRow("Aufgeklappte Karte", self._combo("player.card", {
+            "waves": "One UI Wellen", "color": "Farbkarte", "compact": "Kompakt"}))
+        form.addRow(self._check("player.stacked", "Mehrere Apps gestapelt zeigen"))
+        form.addRow(self._check("player.open_click", "Öffnen per Klick"))
+        form.addRow(self._check("player.open_hover", "Öffnen beim Verweilen"))
+        form.addRow(self._check("player.open_drag", "Öffnen durch Hochziehen"))
+        form.addRow(self._check("player.seek", "Spul-Leiste mit Zeiten"))
+        form.addRow(self._check("player.shuffle", "Knopf Zufallswiedergabe"))
+        form.addRow(self._check("player.repeat", "Knopf Wiederholen"))
+        form.addRow(self._check("player.plus", "Knopf „+“ (zur Playlist)"))
+        form.addRow(self._check("player.device", "Audiogerät oben in der Karte"))
+        form.addRow("Knöpfe, die die App nicht kann", self._combo("player.missing", {
+            "grey": "Ausgegraut zeigen", "hide": "Ausblenden"}))
+        page.note("Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, "
+                  "der Knopf ist deshalb immer ausgegraut oder ausgeblendet.")
         take_over = QPushButton("Apps der Windows-Taskleiste übernehmen", objectName="Secondary")
         take_over.clicked.connect(self.ctx.import_windows_pins)
         form.addRow(take_over)

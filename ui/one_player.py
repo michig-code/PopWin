@@ -1,0 +1,928 @@
+"""Taskbar-Player im Stil von Samsung One UI.
+
+Geschlossen steht in der Taskbar eine Pille (Cover, laufender Titel, Zurück/Play/Weiter) oder nur das Cover. Ein Klick,
+kurzes Verweilen oder Hochziehen öffnet die Karte darüber; ein Klick daneben oder ein Fensterwechsel schließt sie.
+Die Karte gibt es als „One UI Wellen“, „Farbkarte“ und „Kompakt“; spielen mehrere Apps, liegen sie gestapelt darunter.
+Knöpfe, die eine App laut Windows nicht kann, werden ausgegraut oder ausgeblendet. Gilt nur für die Taskbar.
+"""
+from __future__ import annotations
+
+import colorsys
+import math
+import time
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QBrush, QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QRadialGradient,
+)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from core import i18n
+from ui.base import G, PopupPanel, icon_for_target, themed_menu
+
+PILL_STYLE, SLIM_STYLE = "oneui_pill", "oneui_slim"
+ONE_STYLES = (PILL_STYLE, SLIM_STYLE)
+CARDS = ("waves", "color", "compact")
+CARD_WIDTH = 380
+CARD_RADIUS = 24
+SLIM_WIDTH = 44
+HOVER_MS = 450  # so lange auf der Pille verweilen, bis die Karte aufgeht
+DRAG_START = 8  # Pixel, ab denen ein Druck auf die Pille als Hochziehen zählt
+DRAG_FULL = 70  # Pixel Hochziehen für eine ganz offene Karte
+DRAG_OPEN = 0.35  # so weit gezogen bleibt die Karte beim Loslassen offen
+WAVE_MS = 33
+MARQUEE_MS = 30
+MARQUEE_PAUSE = 1.5  # Sekunden Stillstand am Anfang, bevor ein langer Titel losläuft
+MAX_STACK = 3  # so viele weitere Apps stehen unter der vorderen Karte
+FALLBACK_ACCENT = "#4FB9C6"
+REPEAT_GLYPHS = {0: "", 1: "", 2: ""}  # RepeatAll, RepeatOne, RepeatAll
+SHUFFLE_GLYPH, PLUS_GLYPH, DEVICE_GLYPH = "", "", ""
+
+
+# --- Reine Hilfen ------------------------------------------------------------------
+def format_time(seconds: float) -> str:
+    """2:05, ab einer Stunde 1:02:05."""
+    total = max(0, int(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
+
+
+def button_state(wanted: bool, available: bool, missing: str) -> str:
+    """„show“, „grey“ oder „hide“: abgeschaltet heißt weg; kann die App es nicht, entscheidet die Einstellung."""
+    if not wanted:
+        return "hide"
+    if available:
+        return "show"
+    return "grey" if missing == "grey" else "hide"
+
+
+def drag_progress(start: QPoint, now: QPoint, edge: str) -> float:
+    """Wie weit die Karte herausgezogen ist (0 bis 1): weg von der Leiste, also bei unten liegender Taskbar nach oben."""
+    distance = {"bottom": start.y() - now.y(), "top": now.y() - start.y(),
+                "left": now.x() - start.x(), "right": start.x() - now.x()}.get(edge, start.y() - now.y())
+    return max(0.0, min(1.0, distance / DRAG_FULL))
+
+
+def song_now(position: float, duration: float, playing: bool, elapsed: float) -> float:
+    if playing:
+        position += max(0.0, elapsed)
+    return max(0.0, min(position, duration)) if duration > 0 else 0.0
+
+
+def accent_from_image(image: QImage) -> QColor:
+    """Die kräftigste Farbe des Covers, hell genug für eine leuchtende Leiste auf dunklem Grund."""
+    if image.isNull():
+        return QColor(FALLBACK_ACCENT)
+    small = image.scaled(24, 24, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    best, best_score = None, 0.0
+    for y in range(small.height()):
+        for x in range(small.width()):
+            color = small.pixelColor(x, y)
+            h, s, v = color.hsvHueF(), color.hsvSaturationF(), color.valueF()
+            score = s * s * v
+            if h >= 0 and score > best_score:
+                best, best_score = color, score
+    if best is None or best_score < 0.04:  # fast grau: die Leiste bleibt in PopWin-Türkis
+        return QColor(FALLBACK_ACCENT)
+    h, s, v = best.hsvHueF(), best.hsvSaturationF(), best.valueF()
+    return QColor.fromHsvF(h, min(1.0, max(0.55, s)), max(0.85, v))
+
+
+def shifted(color: QColor, hue: float) -> QColor:
+    """Dieselbe Farbe, im Farbkreis um `hue` (0 bis 1) gedreht, für die mehrfarbigen Wellen."""
+    r, g, b = color.redF(), color.greenF(), color.blueF()
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb((h + hue) % 1.0, l, s)
+    return QColor.fromRgbF(r, g, b)
+
+
+def card_background(color: QColor) -> QColor:
+    """Die Farbkarte: Cover-Farbe, dunkel genug für weiße Schrift."""
+    h, s, v = color.hsvHueF(), color.hsvSaturationF(), color.valueF()
+    return QColor.fromHsvF(max(0.0, h), min(1.0, s * 0.8), min(v, 0.42))
+
+
+def stack_order(sessions: list[dict], front: str) -> list[dict]:
+    """Die gewählte App vorn, danach die übrigen in der Reihenfolge von Windows."""
+    return sorted(sessions, key=lambda session: session.get("app") != front)
+
+
+def round_pen(color: QColor, width: float) -> QPen:
+    pen = QPen(color, width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    return pen
+
+
+def cover_pixmap(data: bytes) -> QPixmap:
+    pixmap = QPixmap()
+    if data:
+        pixmap.loadFromData(data)
+    return pixmap
+
+
+def square(pixmap: QPixmap, side: int, radius: float) -> QPixmap:
+    """Mittig quadratisch zugeschnitten und abgerundet; viele Streams liefern 16:9."""
+    if pixmap.isNull():
+        return QPixmap()
+    ratio = 2
+    scaled = pixmap.scaled(side * ratio, side * ratio, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                           Qt.TransformationMode.SmoothTransformation)
+    x, y = (scaled.width() - side * ratio) // 2, (scaled.height() - side * ratio) // 2
+    cut = scaled.copy(x, y, side * ratio, side * ratio)
+    result = QPixmap(side * ratio, side * ratio)
+    result.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0, 0, side * ratio, side * ratio), radius * ratio, radius * ratio)
+    painter.setClipPath(path)
+    painter.drawPixmap(0, 0, cut)
+    painter.end()
+    result.setDevicePixelRatio(ratio)
+    return result
+
+
+def blurred(pixmap: QPixmap, size: QSize) -> QPixmap:
+    """Cover als weicher Kartenhintergrund: stark verkleinert und wieder vergrößert."""
+    if pixmap.isNull() or size.isEmpty():
+        return QPixmap()
+    cover = pixmap.scaled(size, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+    x, y = (cover.width() - size.width()) // 2, (cover.height() - size.height()) // 2
+    part = cover.copy(x, y, size.width(), size.height())
+    small = part.scaled(max(1, size.width() // 14), max(1, size.height() // 14), Qt.AspectRatioMode.IgnoreAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+    return small.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+# --- Bausteine -----------------------------------------------------------------------
+class Marquee(QWidget):
+    """Eine Zeile Text mit App-Logo davor; ist sie zu lang, läuft sie langsam durch."""
+
+    def __init__(self, parent=None, size: int = 14, bold: bool = True):
+        super().__init__(parent)
+        self.text = ""
+        self.icon = QPixmap()
+        self.color = QColor("#FFFFFF")
+        self.offset = 0.0
+        self._paused_until = 0.0
+        font = QFont(self.font())
+        font.setPixelSize(size)
+        font.setBold(bold)
+        self.setFont(font)
+        self.setFixedHeight(size + 8)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._timer = QTimer(self, interval=MARQUEE_MS)
+        self._timer.timeout.connect(self._step)
+        self.centered = False
+
+    def set_content(self, text: str, icon: QPixmap = QPixmap()) -> None:
+        if text != self.text:
+            self.text = text
+            self.offset = 0.0
+            self._paused_until = time.monotonic() + MARQUEE_PAUSE
+        self.icon = icon
+        self._sync_timer()
+        self.update()
+
+    def _icon_width(self) -> int:
+        return 0 if self.icon.isNull() else self.height() - 6 + 6
+
+    def _overflow(self) -> bool:
+        return QFontMetrics(self.font()).horizontalAdvance(self.text) > self.width() - self._icon_width()
+
+    def _sync_timer(self) -> None:
+        if self.isVisible() and self._overflow():
+            self._timer.start()
+        else:
+            self._timer.stop()
+            self.offset = 0.0
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_timer()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_timer()
+
+    def _step(self) -> None:
+        if time.monotonic() < self._paused_until:
+            return
+        width = QFontMetrics(self.font()).horizontalAdvance(self.text) + 40
+        self.offset += 0.8
+        if self.offset >= width:
+            self.offset = 0.0
+            self._paused_until = time.monotonic() + MARQUEE_PAUSE
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        metrics = QFontMetrics(self.font())
+        text_width = metrics.horizontalAdvance(self.text)
+        icon_side = self.height() - 6
+        total = (icon_side + 6 if not self.icon.isNull() else 0) + text_width
+        x = (self.width() - total) / 2 if self.centered and total <= self.width() else 0.0
+        if not self.icon.isNull():
+            painter.drawPixmap(QRectF(x, 3, icon_side, icon_side).toRect(), self.icon)
+            x += icon_side + 6
+        painter.setClipRect(QRectF(x, 0, self.width() - x, self.height()))
+        painter.setPen(self.color)
+        baseline = (self.height() + metrics.ascent() - metrics.descent()) / 2
+        if self._overflow():
+            start = x - self.offset
+            painter.drawText(QPointF(start, baseline), self.text)
+            painter.drawText(QPointF(start + text_width + 40, baseline), self.text)
+        else:
+            painter.drawText(QPointF(x, baseline), self.text)
+        painter.end()
+
+
+class WaveBar(QWidget):
+    """Fortschritt wie bei One UI: Gespieltes als bunte, leise wogende Wellen, dahinter eine dünne Linie,
+    ein leuchtender Punkt an der Stelle. Ziehen oder Klicken spult, wenn die App es erlaubt."""
+    seek = Signal(float)  # Anteil 0 bis 1
+
+    def __init__(self, parent=None, height: int = 30):
+        super().__init__(parent)
+        self.setFixedHeight(height)
+        self.value = 0.0
+        self.accent = QColor(FALLBACK_ACCENT)
+        self.playing = False
+        self.seekable = False
+        self.animated = True
+        self.phase = 0.0
+        self._dragging: float | None = None
+        self._timer = QTimer(self, interval=WAVE_MS)
+        self._timer.timeout.connect(self._step)
+
+    def set_state(self, value: float, playing: bool, accent: QColor, seekable: bool) -> None:
+        self.value = max(0.0, min(1.0, value))
+        self.playing = playing
+        self.accent = accent
+        self.seekable = seekable
+        self.setCursor(Qt.CursorShape.PointingHandCursor if seekable else Qt.CursorShape.ArrowCursor)
+        self._sync_timer()
+        self.update()
+
+    def _sync_timer(self) -> None:
+        if self.isVisible() and self.playing and self.animated:
+            self._timer.start()
+        else:
+            self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_timer()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def _step(self) -> None:
+        self.phase = (self.phase + 0.12) % (math.tau * 100)
+        self.update()
+
+    def _ratio(self, x: float) -> float:
+        margin = 9
+        return max(0.0, min(1.0, (x - margin) / max(1.0, self.width() - 2 * margin)))
+
+    def mousePressEvent(self, event) -> None:
+        if self.seekable and event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = self._ratio(event.position().x())
+            self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._dragging is not None:
+            self._dragging = self._ratio(event.position().x())
+            self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._dragging is not None:
+            ratio = self._dragging
+            self._dragging = None
+            self.value = ratio
+            self.seek.emit(ratio)
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        margin = 9.0
+        mid = self.height() * 0.68
+        width = self.width() - 2 * margin
+        value = self._dragging if self._dragging is not None else self.value
+        knob = margin + width * value
+        painter.setPen(round_pen(QColor(255, 255, 255, 80), 2))
+        painter.drawLine(QPointF(knob, mid), QPointF(margin + width, mid))
+        if knob > margin + 1:
+            colours = (shifted(self.accent, -0.12), shifted(self.accent, 0.10), self.accent)
+            height = self.height() * 0.62  # die Wellen ragen deutlich über die Linie, wie bei One UI
+            for layer, colour in enumerate(colours):
+                path = QPainterPath(QPointF(margin, mid))
+                steps = max(8, int((knob - margin) / 3))
+                for step in range(steps + 1):
+                    x = margin + (knob - margin) * step / steps
+                    rise = ((x - margin) / max(1.0, knob - margin)) ** 1.6  # zur Stelle hin höher, wie bei One UI
+                    wave = abs(math.sin(x / (22 + layer * 7) + self.phase * (1 + layer * 0.3) + layer * 1.7))
+                    path.lineTo(QPointF(x, mid - height * rise * (0.35 + 0.65 * wave)))
+                path.lineTo(QPointF(knob, mid))
+                path.closeSubpath()
+                gradient = QLinearGradient(QPointF(margin, 0), QPointF(knob, 0))
+                faded = QColor(colour)
+                faded.setAlpha(50)
+                colour = QColor(colour)
+                colour.setAlpha(205)
+                gradient.setColorAt(0.0, faded)
+                gradient.setColorAt(1.0, colour)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(gradient))
+                painter.drawPath(path)
+            painter.setPen(round_pen(QColor(255, 255, 255, 210), 2))
+            painter.drawLine(QPointF(margin, mid), QPointF(knob, mid))
+        glow = QRadialGradient(QPointF(knob, mid), 14)
+        halo = QColor(self.accent)
+        halo.setAlpha(140)
+        glow.setColorAt(0.0, halo)
+        halo.setAlpha(0)
+        glow.setColorAt(1.0, halo)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(glow))
+        painter.drawEllipse(QPointF(knob, mid), 14, 14)
+        painter.setPen(QPen(QColor("#FFFFFF"), 2))
+        painter.setBrush(self.accent)
+        painter.drawEllipse(QPointF(knob, mid), 7, 7)
+        painter.end()
+
+
+class CardButton(QPushButton):
+    """Runder Knopf mit Symbol; ausgegraut bleibt er sichtbar, nimmt aber keine Klicks an."""
+
+    def __init__(self, glyph: str, tip: str, parent=None, size: int = 40, filled: bool = False):
+        super().__init__(glyph, parent)
+        self.setToolTip(tip)
+        self.setFixedSize(size, size)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        background = "rgba(255, 255, 255, 0.14)" if filled else "transparent"
+        self.setStyleSheet(
+            f"QPushButton {{ font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; font-size: {size // 2 - 2}px;"
+            f" color: #FFFFFF; background: {background}; border: none; border-radius: {size // 2}px; }}"
+            " QPushButton:hover { background: rgba(255, 255, 255, 0.22); }"
+            " QPushButton:disabled { color: rgba(255, 255, 255, 0.32); background: transparent; }"
+            " QPushButton[active=\"true\"] { color: #FFFFFF; background: rgba(255, 255, 255, 0.26); }")
+
+    def apply(self, state: str) -> None:
+        self.setVisible(state != "hide")
+        self.setEnabled(state == "show")
+
+    def set_active(self, active: bool) -> None:
+        if self.property("active") != active:
+            self.setProperty("active", active)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+
+# --- Karte eines Players -----------------------------------------------------------
+class PlayerCard(QWidget):
+    """Eine App, die gerade Musik oder Video spielt, in der gewählten Variante."""
+    picked = Signal(str)  # die Karte hinten wurde angeklickt: diese App nach vorn
+
+    def __init__(self, ctx, variant: str, mini: bool = False, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.variant = variant if variant in CARDS else "waves"
+        self.mini = mini  # eine Karte hinten im Stapel: nur Cover, Titel und Play
+        self.session: dict = {}
+        self.accent = QColor(FALLBACK_ACCENT)
+        self._cover = QPixmap()
+        self._cover_data = b""
+        self._background = QPixmap()
+        self._position = (0.0, 0.0, False, time.monotonic())
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setFixedWidth(CARD_WIDTH)
+        self._build()
+        self._ticker = QTimer(self, interval=500)
+        self._ticker.timeout.connect(self._tick)
+
+    def _options(self) -> dict:
+        return self.ctx.config.get("player") or {}
+
+    def _build(self) -> None:
+        options = self._options()
+        outer = QVBoxLayout(self)
+        compact = self.variant == "compact"
+        outer.setContentsMargins(18, 10 if self.mini else 14, 18, 10 if self.mini else 12)
+        outer.setSpacing(4)
+        self.device = QLabel(self)
+        self.device.setStyleSheet("color: rgba(255, 255, 255, 0.85); font-size: 12px; font-weight: 600;")
+        self.device_button = CardButton(DEVICE_GLYPH, i18n.translate("Ausgabegerät wählen"), self, 30)
+        self.device_button.clicked.connect(self._device_menu)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.addWidget(self.device, 1)
+        top.addWidget(self.device_button)
+        show_device = bool(options.get("device", True)) and not compact and not self.mini
+        self.device.setVisible(show_device)
+        self.device_button.setVisible(show_device)
+        if show_device:
+            outer.addLayout(top)
+
+        self.cover = QLabel(self)
+        side = 40 if self.mini else 64
+        self.cover.setFixedSize(side, side)
+        self.title = Marquee(self, 15 if not self.mini else 13)
+        self.title.centered = self.variant == "waves" and not self.mini
+        self.artist = QLabel(self)
+        self.artist.setStyleSheet("color: rgba(255, 255, 255, 0.72); font-size: 13px;")
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(12)
+        with_cover = self.mini or self.variant == "color"
+        self.cover.setVisible(with_cover)
+        if with_cover:
+            head.addWidget(self.cover)
+        texts = QVBoxLayout()
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(0)
+        texts.addStretch(1)
+        texts.addWidget(self.title)
+        texts.addWidget(self.artist)
+        texts.addStretch(1)
+        self.artist.setVisible(self.variant == "color" or self.mini)
+        head.addLayout(texts, 1)
+        self.mini_play = CardButton(G.PLAY, i18n.translate("Wiedergabe/Pause"), self, 36, filled=True)
+        self.mini_play.setVisible(self.mini)
+        self.mini_play.clicked.connect(lambda: self.ctx.media.play_pause(self.session.get("app", "")))
+        if self.mini:
+            head.addWidget(self.mini_play)
+        outer.addLayout(head)
+        if self.mini:
+            return
+
+        self.wave = WaveBar(self, 26 if compact else 30)
+        self.wave.seek.connect(self._seek)
+        self.wave.animated = self.ctx.config.get("performance.level", "balanced") != "saver"
+        outer.addWidget(self.wave)
+        self.times = QHBoxLayout()
+        self.elapsed = QLabel(self)
+        self.total = QLabel(self)
+        for label in (self.elapsed, self.total):
+            label.setStyleSheet("color: rgba(255, 255, 255, 0.7); font-size: 11px;")
+        self.times.setContentsMargins(4, 0, 4, 0)
+        self.times.addWidget(self.elapsed)
+        self.times.addStretch(1)
+        self.times.addWidget(self.total)
+        if not compact:
+            outer.addLayout(self.times)
+        self.elapsed.setVisible(not compact)
+        self.total.setVisible(not compact)
+
+        size = 38 if compact else 44
+        self.shuffle = CardButton(SHUFFLE_GLYPH, i18n.translate("Zufallswiedergabe"), self, size)
+        self.prev = CardButton(G.PREV, i18n.translate("Zurück"), self, size, filled=True)
+        self.play = CardButton(G.PLAY, i18n.translate("Wiedergabe/Pause"), self, size + 8, filled=True)
+        self.next = CardButton(G.NEXT, i18n.translate("Weiter"), self, size, filled=True)
+        self.repeat = CardButton(REPEAT_GLYPHS[0], i18n.translate("Wiederholen"), self, size)
+        self.plus = CardButton(PLUS_GLYPH, i18n.translate("Zur Playlist hinzufügen (bietet Windows nicht an)"), self, size)
+        app = lambda: self.session.get("app", "")  # noqa: E731 - die App kann wechseln, also erst beim Klick lesen
+        self.shuffle.clicked.connect(lambda: self.ctx.media.set_shuffle(not self.session.get("shuffle"), app()))
+        self.prev.clicked.connect(lambda: self.ctx.media.previous(app()))
+        self.play.clicked.connect(lambda: self.ctx.media.play_pause(app()))
+        self.next.clicked.connect(lambda: self.ctx.media.next(app()))
+        self.repeat.clicked.connect(self._cycle_repeat)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 2, 0, 0)
+        buttons.setSpacing(10)
+        buttons.addStretch(1)
+        for button in (self.shuffle, self.prev, self.play, self.next, self.repeat, self.plus):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        outer.addLayout(buttons)
+
+    # --- Inhalt ---------------------------------------------------------------
+    def set_session(self, session: dict) -> None:
+        self.session = session
+        if session.get("thumbnail", b"") != self._cover_data:
+            self._cover_data = session.get("thumbnail", b"")
+            self._cover = cover_pixmap(self._cover_data)
+            self._background = QPixmap()
+            self.accent = accent_from_image(self._cover.toImage()) if not self._cover.isNull() else QColor(FALLBACK_ACCENT)
+            self.cover.setPixmap(square(self._cover, self.cover.width(), 10))
+        icon = icon_for_target(f"shell:AppsFolder\\{session.get('app')}") if session.get("app") else QIcon()
+        logo = icon.pixmap(32, 32) if not icon.isNull() else QPixmap()
+        title, artist = session.get("title", ""), session.get("artist", "")
+        joined = f"{title} - {artist}" if artist and self.variant == "waves" and not self.mini else title
+        self.title.set_content(joined, logo if self.variant == "waves" and not self.mini else QPixmap())
+        self.artist.setText(QFontMetrics(self.artist.font()).elidedText(artist, Qt.TextElideMode.ElideRight, 220))
+        playing = bool(session.get("playing"))
+        self.mini_play.setText(G.PAUSE if playing else G.PLAY)
+        if self.mini:
+            self.update()
+            return
+        options = self._options()
+        caps = session.get("caps") or {}
+        missing = options.get("missing", "grey")
+        self.play.setText(G.PAUSE if playing else G.PLAY)
+        self.play.apply(button_state(True, caps.get("play", True), missing))
+        self.prev.apply(button_state(True, caps.get("previous", True), missing))
+        self.next.apply(button_state(True, caps.get("next", True), missing))
+        self.shuffle.apply(button_state(options.get("shuffle", True), caps.get("shuffle", False), missing))
+        self.shuffle.set_active(bool(session.get("shuffle")))
+        self.repeat.setText(REPEAT_GLYPHS.get(int(session.get("repeat") or 0), REPEAT_GLYPHS[0]))
+        self.repeat.apply(button_state(options.get("repeat", True), caps.get("repeat", False), missing))
+        self.repeat.set_active(bool(session.get("repeat")))
+        self.plus.apply(button_state(options.get("plus", True), False, missing))  # Windows kennt kein „Zur Playlist“
+        duration = float(session.get("duration") or 0)
+        show_seek = bool(options.get("seek", True)) and duration > 0
+        self.wave.setVisible(show_seek)
+        self.elapsed.setVisible(show_seek and self.variant != "compact")
+        self.total.setVisible(show_seek and self.variant != "compact")
+        self._position = (float(session.get("position") or 0), duration, playing, time.monotonic())
+        self._tick()
+        if playing and duration > 0 and self.isVisible():
+            self._ticker.start()
+        else:
+            self._ticker.stop()
+        self._show_device()
+        self.update()
+
+    def _show_device(self) -> None:
+        if not self.device.isVisible():
+            return
+        try:
+            from core.system_status import audio_outputs
+            active = next((output.name for output in audio_outputs() if output.active), "")
+        except Exception:  # ohne Audiogeräte bleibt die Zeile leer
+            active = ""
+        self.device.setText(active or i18n.translate("Dieser PC"))
+
+    def _tick(self) -> None:
+        if self.mini:
+            return
+        position, duration, playing, since = self._position
+        now = song_now(position, duration, playing, time.monotonic() - since)
+        caps = self.session.get("caps") or {}
+        self.wave.set_state(now / duration if duration else 0.0, playing, self.accent, bool(caps.get("seek")))
+        self.elapsed.setText(format_time(now))
+        self.total.setText(format_time(duration))
+
+    def _seek(self, ratio: float) -> None:
+        duration = self._position[1]
+        if duration > 0:
+            self.ctx.media.seek(ratio * duration, self.session.get("app", ""))
+            self._position = (ratio * duration, duration, self._position[2], time.monotonic())
+
+    def _cycle_repeat(self) -> None:
+        from core.media_controller import next_repeat
+        self.ctx.media.set_repeat(next_repeat(self.session.get("repeat")), self.session.get("app", ""))
+
+    def _device_menu(self) -> None:
+        from core import system_status
+        menu = themed_menu(self.ctx, self)
+        try:
+            outputs = system_status.audio_outputs()
+        except Exception:
+            outputs = []
+        for output in outputs:
+            action = menu.addAction(output.name)
+            action.setCheckable(True)
+            action.setChecked(output.active)
+            action.triggered.connect(lambda _checked=False, device=output.id: self._switch_device(device))
+        if not outputs:
+            menu.addAction(i18n.translate("Keine Audiogeräte gefunden")).setEnabled(False)
+        menu.popup(self.device_button.mapToGlobal(QPoint(0, self.device_button.height())))
+
+    def _switch_device(self, device: str) -> None:
+        from core import system_status
+        try:
+            system_status.set_audio_output(device)
+        except OSError:
+            pass
+        QTimer.singleShot(300, self._show_device)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.session:
+            self.set_session(self.session)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._ticker.stop()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self.mini and event.button() == Qt.MouseButton.LeftButton:
+            self.picked.emit(self.session.get("app", ""))
+        super().mouseReleaseEvent(event)
+
+    def resizeEvent(self, event) -> None:
+        self._background = QPixmap()
+        super().resizeEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        radius = CARD_RADIUS if not self.mini else 18
+        path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        painter.setClipPath(path)
+        if self.variant == "color" or (self.mini and self.variant != "compact"):
+            painter.fillRect(self.rect(), card_background(self.accent))
+        elif self.variant == "waves" and not self._cover.isNull():
+            if self._background.isNull() or self._background.size() != self.size():
+                self._background = blurred(self._cover, self.size())
+            painter.drawPixmap(0, 0, self._background)
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 120))
+        else:
+            painter.fillRect(self.rect(), QColor(24, 26, 32, 240))
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
+# --- Die aufgeklappte Karte über der Taskbar ---------------------------------------------
+class PlayerPopup(PopupPanel):
+    """Die vordere Karte, darunter die übrigen Apps als schmale Karten. Geht zu bei Klick daneben oder Fensterwechsel."""
+
+    def __init__(self, ctx, theme_name: str = ""):
+        super().__init__(ctx, theme_name)
+        self.panel.setStyleSheet("#Panel { background: transparent; border: none; }")
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(6)
+        self.front = ""  # App der vorderen Karte
+        self.sessions: list[dict] = []
+        self.cards: list[PlayerCard] = []
+        self._shape: tuple = ()
+
+    def native_backdrop(self) -> bool:
+        return False  # die Karten malen ihren Hintergrund selbst, ein Windows-Blur gäbe ein eckiges Rechteck dahinter
+
+    def set_sessions(self, sessions: list[dict]) -> None:
+        self.sessions = [session for session in sessions if session.get("title")]
+        if self.isVisible():
+            self.rebuild()
+
+    def rebuild(self) -> None:
+        options = self.ctx.config.get("player") or {}
+        variant = options.get("card", "waves")
+        ordered = stack_order(self.sessions, self.front)
+        if not options.get("stacked", True):
+            ordered = ordered[:1]
+        ordered = ordered[:1 + MAX_STACK]
+        shape = (variant, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())))
+        if shape != self._shape:
+            self._shape = shape
+            for card in self.cards:
+                self.body.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+            self.cards = []
+            for index, session in enumerate(ordered):
+                card = PlayerCard(self.ctx, variant, mini=index > 0, parent=self.panel)
+                if index:
+                    card.setFixedWidth(CARD_WIDTH - 24 * index)  # weiter hinten etwas schmaler, wie ein Stapel
+                    card.picked.connect(self.bring_to_front)
+                self.body.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+                self.cards.append(card)
+        for card, session in zip(self.cards, ordered):
+            card.set_session(session)
+        self.adjustSize()
+
+    def bring_to_front(self, app: str) -> None:
+        self.front = app
+        self.rebuild()
+
+    def open_at(self, anchor: QWidget) -> None:
+        if not self.sessions:
+            return
+        self.rebuild()
+        self.show_at(anchor, bar_gap=8)
+
+    def wheelEvent(self, event) -> None:
+        """Mausrad blättert durch die Apps im Stapel."""
+        apps = [session.get("app") for session in stack_order(self.sessions, self.front)]
+        if len(apps) > 1:
+            step = 1 if event.angleDelta().y() < 0 else -1
+            self.bring_to_front(apps[step % len(apps)])
+        event.accept()
+
+    # --- Hochziehen -------------------------------------------------------------------
+    def follow_drag(self, anchor: QWidget, progress: float, edge: str) -> None:
+        """Während des Ziehens: Die Karte kommt mit der Maus heraus statt mit einer festen Animation."""
+        if not self.isVisible() or self.animator.closing:
+            if not self.sessions:
+                return
+            self.rebuild()
+            self.show_at(anchor, bar_gap=8)
+            self._drag_base = self.pos()
+        self.animator._animation.stop()
+        self.setWindowOpacity(max(0.05, progress))
+        rest = round((1 - progress) * 24)
+        shift = {"bottom": QPoint(0, rest), "top": QPoint(0, -rest), "left": QPoint(-rest, 0), "right": QPoint(rest, 0)}
+        self.move(self._drag_base + shift.get(edge, QPoint(0, rest)))
+
+    def finish_drag(self, progress: float) -> None:
+        if not self.isVisible():
+            return
+        if progress >= DRAG_OPEN:
+            self.move(self._drag_base)
+            self.setWindowOpacity(1.0)
+        else:
+            self.dismiss()
+
+
+# --- Die Pille in der Taskbar ------------------------------------------------------------
+class OnePill(QWidget):
+    """Geschlossener Player in der Taskbar. Lebt in der Now-Playing-Box, damit Reihenfolge und Symbolleiste gleich bleiben."""
+
+    def __init__(self, ctx, box: QWidget):
+        super().__init__(box)
+        self.ctx = ctx
+        self.box = box
+        self.style_name = PILL_STYLE
+        self.media: dict | None = None
+        self.accent = QColor(FALLBACK_ACCENT)
+        self._cover = QPixmap()
+        self._cover_data = b""
+        self._press: QPoint | None = None
+        self._progress = 0.0
+        self._dragging = False
+        self.popup: PlayerPopup | None = None
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMouseTracking(True)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 3, 6, 3)
+        row.setSpacing(6)
+        self.cover = QLabel(self)
+        self.cover.setFixedSize(26, 26)
+        self.cover.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.title = Marquee(self, 12, bold=False)
+        self.prev = CardButton(G.PREV, i18n.translate("Zurück"), self, 26)
+        self.play = CardButton(G.PLAY, i18n.translate("Wiedergabe/Pause"), self, 28)
+        self.next = CardButton(G.NEXT, i18n.translate("Weiter"), self, 26)
+        self.prev.clicked.connect(lambda: ctx.media.previous())
+        self.play.clicked.connect(lambda: ctx.media.play_pause())
+        self.next.clicked.connect(lambda: ctx.media.next())
+        row.addWidget(self.cover)
+        row.addWidget(self.title, 1)
+        for button in (self.prev, self.play, self.next):
+            row.addWidget(button)
+        self._hover = QTimer(self, singleShot=True, interval=HOVER_MS)
+        self._hover.timeout.connect(self._hover_open)
+        ctx.media.sessions_updated.connect(self._sessions)
+
+    def _options(self) -> dict:
+        return self.ctx.config.get("player") or {}
+
+    def set_style(self, style: str) -> None:
+        self.style_name = style
+        slim = style == SLIM_STYLE
+        for widget in (self.cover, self.title, self.prev, self.next, self.play):
+            widget.setVisible(not slim)  # schmal malt die Pille Cover und Play selbst
+        self.update_media(self.media)
+
+    def width_for(self, full_width: int) -> int:
+        return SLIM_WIDTH if self.style_name == SLIM_STYLE else full_width
+
+    def update_media(self, media: dict | None) -> None:
+        self.media = media
+        if not media:
+            return
+        data = media.get("thumbnail", b"")
+        if data != self._cover_data:
+            self._cover_data = data
+            self._cover = cover_pixmap(data)
+            self.accent = accent_from_image(self._cover.toImage()) if not self._cover.isNull() else QColor(FALLBACK_ACCENT)
+            side = self.cover.width()
+            self.cover.setPixmap(square(self._cover, side, side / 2))
+        text = f"{media.get('title', '')} · {media.get('artist', '')}".strip(" ·")
+        self.title.color = QColor("#FFFFFF") if self._dark() else QColor("#1B1F27")
+        self.title.set_content(text)
+        self.play.setText(G.PAUSE if media.get("playing") else G.PLAY)
+        self.setToolTip(text)
+        self.update()
+
+    def _dark(self) -> bool:
+        return getattr(self.ctx.theme, "mode", "dark") != "light"
+
+    def _sessions(self, sessions) -> None:
+        if self.popup is not None:
+            self.popup.set_sessions(sessions)
+
+    # --- Öffnen ---------------------------------------------------------------------
+    def _ensure_popup(self) -> PlayerPopup:
+        if self.popup is None:
+            self.popup = PlayerPopup(self.ctx, getattr(self.window(), "theme_name", ""))
+            self.window().destroyed.connect(self.popup.deleteLater)
+        sessions = [self.media] if self.media else []
+        self.popup.set_sessions(getattr(self.ctx.media, "last_sessions", None) or sessions)
+        if not self.popup.sessions and self.media:
+            self.popup.set_sessions(sessions)
+        return self.popup
+
+    def _edge(self) -> str:
+        return getattr(self.window(), "edge", "bottom")
+
+    def toggle(self) -> None:
+        popup = self._ensure_popup()
+        if popup.isVisible() and not popup.animator.closing:
+            popup.dismiss()
+        else:
+            popup.front = (self.media or {}).get("app", "")
+            popup.open_at(self)
+
+    def _hover_open(self) -> None:
+        popup = self._ensure_popup()
+        if self.underMouse() and not (popup.isVisible() and not popup.animator.closing):
+            popup.front = (self.media or {}).get("app", "")
+            popup.open_at(self)
+
+    def enterEvent(self, event) -> None:
+        if self._options().get("open_hover", True):
+            self._hover.start()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hover.stop()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.globalPosition().toPoint()
+            self._dragging = False
+            self._progress = 0.0
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton and self._options().get("open_drag", False):
+            point = event.globalPosition().toPoint()
+            progress = drag_progress(self._press, point, self._edge())
+            if not self._dragging and progress * DRAG_FULL >= DRAG_START:
+                self._dragging = True
+                self._hover.stop()
+            if self._dragging:
+                self._progress = progress
+                popup = self._ensure_popup()
+                popup.front = (self.media or {}).get("app", "")
+                popup.follow_drag(self, progress, self._edge())
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._dragging:
+            self._dragging = False
+            self._press = None
+            if self.popup is not None:
+                self.popup.finish_drag(self._progress)
+            event.accept()
+            return
+        clicked = self._press is not None and self.rect().contains(event.position().toPoint())
+        self._press = None
+        if clicked and event.button() == Qt.MouseButton.LeftButton:
+            self._hover.stop()
+            if self._options().get("open_click", True):
+                self.toggle()
+            elif self.style_name == SLIM_STYLE:
+                self.ctx.media.play_pause()  # schmal und ohne Klick zum Öffnen: der Klick spielt oder pausiert
+        super().mouseReleaseEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(1, 2, -1, -2)
+        radius = rect.height() / 2
+        base = card_background(self.accent) if self._dark() else QColor(255, 255, 255, 220)
+        base.setAlpha(235 if self._dark() else 220)
+        painter.setPen(QPen(QColor(255, 255, 255, 36) if self._dark() else QColor(0, 0, 0, 30), 1))
+        painter.setBrush(base)
+        painter.drawRoundedRect(rect, radius, radius)
+        if self.style_name == SLIM_STYLE and self.media:
+            side = min(rect.height() - 4, 32)
+            centre = QRectF(rect.center().x() - side / 2, rect.center().y() - side / 2, side, side)
+            if not self._cover.isNull():
+                painter.drawPixmap(centre.toRect(), square(self._cover, int(side), side / 2))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 110))
+            painter.drawEllipse(centre)
+            font = QFont("Segoe Fluent Icons")
+            font.setFamilies(["Segoe Fluent Icons", "Segoe MDL2 Assets"])
+            font.setPixelSize(12)
+            painter.setFont(font)
+            painter.setPen(QColor("#FFFFFF"))
+            painter.drawText(centre, Qt.AlignmentFlag.AlignCenter, G.PAUSE if self.media.get("playing") else G.PLAY)
+        painter.end()
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.Hide and self.popup is not None and self.popup.isVisible():
+            self.popup.dismiss()
+        return super().event(event)

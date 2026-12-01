@@ -26,6 +26,27 @@ def media_changed(old, new, elapsed: float) -> bool:
     return abs(new.get("position", 0.0) - expected) > SEEK_JUMP
 
 
+# Was ein Player kann, so wie Windows es meldet (playback_info.controls). Fehlt die Angabe, gilt „kann es nicht“.
+CAPABILITIES = {"play": "is_play_pause_toggle_enabled", "next": "is_next_enabled", "previous": "is_previous_enabled",
+                "shuffle": "is_shuffle_enabled", "repeat": "is_repeat_enabled", "seek": "is_playback_position_enabled"}
+REPEAT_NONE, REPEAT_TRACK, REPEAT_LIST = 0, 1, 2  # MediaPlaybackAutoRepeatMode
+
+
+def next_repeat(mode: int | None) -> int:
+    """Wie bei Spotify: aus → alle wiederholen → diesen Song wiederholen → aus."""
+    return {REPEAT_NONE: REPEAT_LIST, REPEAT_LIST: REPEAT_TRACK}.get(mode or REPEAT_NONE, REPEAT_NONE)
+
+
+def capabilities(controls) -> dict[str, bool]:
+    result = {}
+    for name, attribute in CAPABILITIES.items():
+        try:
+            result[name] = bool(getattr(controls, attribute))
+        except Exception:  # manche Player liefern gar keine Angaben
+            result[name] = False
+    return result
+
+
 def song_position(position: float, duration: float, playing: bool, updated, now) -> float:
     """Windows liefert die Stelle vom Zeitpunkt der letzten Meldung des Players; bis jetzt ist sie weitergelaufen."""
     if playing and updated is not None and now is not None:
@@ -38,6 +59,7 @@ def song_position(position: float, duration: float, playing: bool, updated, now)
 
 class MediaController(QThread):
     updated = Signal(object)  # dict oder None, wenn nichts läuft
+    sessions_updated = Signal(object)  # Liste aller Player (dicts wie bei updated), der aktuelle zuerst
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -49,6 +71,10 @@ class MediaController(QThread):
         self._last_state = object()
         self._sent_at = 0.0
         self._idle = 0
+        self._thumbnails: dict[str, tuple[tuple, bytes]] = {}  # App -> (Titel, Künstler), Cover
+        self._last_sessions: list = []
+        self._sessions_sent = 0.0
+        self.want_sessions = False  # alle Player nur lesen, solange der Taskbar-Player sie braucht
 
     def run(self) -> None:
         self._loop = asyncio.new_event_loop()
@@ -79,7 +105,37 @@ class MediaController(QThread):
                 self._last_state = state
                 self._sent_at = now
                 self.updated.emit(state)
+            if self.want_sessions:
+                sessions = await self._all_sessions()
+                if len(sessions) != len(self._last_sessions) or any(
+                        media_changed(old, new, now - self._sessions_sent) for old, new in zip(self._last_sessions, sessions)):
+                    self._last_sessions = sessions
+                    self._sessions_sent = now
+                    self.sessions_updated.emit(sessions)
             await asyncio.sleep(1)
+
+    async def _all_sessions(self) -> list[dict]:
+        """Alle Player, die Windows kennt; der aktuelle steht vorn. Ein hängender Player fällt nur selbst heraus."""
+        if not self._manager:
+            return []
+        try:
+            current = self._manager.get_current_session()
+            current_id = current.source_app_user_model_id if current else ""
+            sessions = list(self._manager.get_sessions())
+        except Exception as exc:
+            log.debug("Player-Liste: %s", exc)
+            return []
+        result = []
+        for session in sessions:
+            try:
+                state = await asyncio.wait_for(self._describe(session), READ_TIMEOUT)
+            except Exception as exc:
+                log.debug("Player übersprungen: %s", exc)
+                continue
+            if state["title"]:
+                result.append(state)
+        result.sort(key=lambda state: state["app"] != current_id)
+        return result
 
     async def _next_state(self) -> dict | None:
         """Ein hängender Player darf die Anzeige nicht für immer anhalten: Windows antwortet dann schlicht nie."""
@@ -102,22 +158,34 @@ class MediaController(QThread):
         session = self._manager.get_current_session() if self._manager else None
         if session is None:
             return None
+        return await self._describe(session)
+
+    async def _describe(self, session) -> dict:
         props = await session.try_get_media_properties_async()
         info = session.get_playback_info()
         playing = info.playback_status == _PLAYING
         position, duration = self._timeline(session, playing)
+        app = session.source_app_user_model_id or ""
         key = (props.title, props.artist)
-        if key != self._last_key:
-            self._last_key = key
-            self._thumbnail = await self._read_thumbnail(props.thumbnail)
+        cached = self._thumbnails.get(app)
+        if cached is None or cached[0] != key:
+            cached = self._thumbnails[app] = (key, await self._read_thumbnail(props.thumbnail))
+        try:
+            shuffle = bool(info.is_shuffle_active)
+            repeat = int(info.auto_repeat_mode) if info.auto_repeat_mode is not None else REPEAT_NONE
+        except Exception:  # Player ohne diese Angaben
+            shuffle, repeat = False, REPEAT_NONE
         return {
             "title": props.title or "",
             "artist": props.artist or "",
-            "app": session.source_app_user_model_id or "",
+            "app": app,
             "playing": playing,
-            "thumbnail": self._thumbnail,
+            "thumbnail": cached[1],
             "position": position,
             "duration": duration,
+            "shuffle": shuffle,
+            "repeat": repeat,
+            "caps": capabilities(info.controls),
         }
 
     @staticmethod
@@ -149,19 +217,61 @@ class MediaController(QThread):
             log.debug("Thumbnail nicht lesbar: %s", exc)
             return b""
 
-    def _command(self, name: str) -> None:
+    @property
+    def last_sessions(self) -> list:
+        """Zuletzt gemeldete Player-Liste; leer, solange niemand sie angefordert hat."""
+        return list(self._last_sessions)
+
+    def _session(self, app: str = ""):
+        """Der Player mit dieser App-Kennung, ohne Angabe der aktuelle."""
+        if not self._manager:
+            return None
+        if app:
+            for session in self._manager.get_sessions():
+                if session.source_app_user_model_id == app:
+                    return session
+        return self._manager.get_current_session()
+
+    def _command(self, name: str, *arguments, app: str = "") -> None:
         async def run():
-            session = self._manager.get_current_session() if self._manager else None
+            session = self._session(app)
             if session is not None:
-                await getattr(session, name)()
+                await getattr(session, name)(*arguments)
         if self._loop and self._loop.is_running():
             asyncio.run_coroutine_threadsafe(run(), self._loop)
 
-    def play_pause(self) -> None:
-        self._command("try_toggle_play_pause_async")
+    def play_pause(self, app: str = "") -> None:
+        self._command("try_toggle_play_pause_async", app=app)
 
-    def next(self) -> None:
-        self._command("try_skip_next_async")
+    def next(self, app: str = "") -> None:
+        self._command("try_skip_next_async", app=app)
 
-    def previous(self) -> None:
-        self._command("try_skip_previous_async")
+    def previous(self, app: str = "") -> None:
+        self._command("try_skip_previous_async", app=app)
+
+    def set_shuffle(self, active: bool, app: str = "") -> None:
+        self._command("try_change_shuffle_active_async", bool(active), app=app)
+
+    def set_repeat(self, mode: int, app: str = "") -> None:
+        async def run():
+            from winsdk.windows.media import MediaPlaybackAutoRepeatMode
+            session = self._session(app)
+            if session is not None:
+                await session.try_change_auto_repeat_mode_async(MediaPlaybackAutoRepeatMode(mode))
+        if self._loop and self._loop.is_running():
+            asyncio.run_coroutine_threadsafe(run(), self._loop)
+
+    def seek(self, seconds: float, app: str = "") -> None:
+        """Springt an diese Stelle im Song. Windows rechnet in 100-Nanosekunden-Schritten ab dem Anfang der Zeitleiste."""
+        async def run():
+            session = self._session(app)
+            if session is None:
+                return
+            start = session.get_timeline_properties().start_time.total_seconds()
+            await session.try_change_playback_position_async(seek_ticks(start + max(0.0, seconds)))
+        if self._loop and self._loop.is_running():
+            asyncio.run_coroutine_threadsafe(run(), self._loop)
+
+
+def seek_ticks(seconds: float) -> int:
+    return int(round(seconds * 10_000_000))

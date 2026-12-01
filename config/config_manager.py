@@ -65,6 +65,10 @@ DEFAULTS: dict[str, Any] = {
                   "pause_on_battery": True, "rotate_minutes": 0, "rotate_shuffle": False},
     # Hell und Dunkel nach Uhrzeit; ab Werk aus, dann gilt die Einstellung von Windows
     "auto_mode": {"enabled": False, "light_from": "07:00", "dark_from": "19:00"},
+    # Taskbar-Player im One-UI-Stil (ui/one_player.py). card: waves, color, compact; missing: grey oder hide für Knöpfe,
+    # die eine App nicht kann; open_*: wie sich die Karte öffnet
+    "player": {"card": "waves", "stacked": True, "open_click": True, "open_hover": True, "open_drag": False,
+               "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey"},
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
@@ -260,7 +264,7 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "show_desktop": False,
     "start_style": "home",  # home, windows, logo
     "search_style": "icon",  # icon, pill, field, wide
-    "media_style": "full",  # full, compact, controls, cover
+    "media_style": "oneui_pill",  # oneui_pill, oneui_slim (ui/one_player.py), full, compact, controls, cover
     "media_width": 250,
     "task_indicator": "bar",  # bar, dot, none
     "task_labels": False,

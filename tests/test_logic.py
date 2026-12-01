@@ -51,6 +51,7 @@ from explorer.app import (
 from core.nova_controller import LiveSpeech, SentenceCutter
 from core.shell_hooks import KBDLLHOOKSTRUCT, MOD_ALT, MOD_CONTROL, ShellHooks, parse_hotkey
 from core.win_api import _abgr, covers_monitor
+from ui import one_player
 from ui.context_menu import ContextMenu, trim_separators, unique_path
 from ui.search_launcher import is_run_target, parse_mode_command, split_ai_prefix
 from ui.animation import WindowAnimator, animation_duration
@@ -5783,6 +5784,15 @@ class TaskbarOptions(unittest.TestCase):
         self.assertFalse(media.card)
         self.assertTrue(media.artist.isHidden())
         self.assertFalse(media.title.isHidden())
+        self.set("media_style", "oneui_pill")  # One UI: die Pille ersetzt alles in der Box
+        self.assertFalse(media.one.isHidden())
+        self.assertTrue(media.title.isHidden() and media.play.isHidden())
+        self.assertEqual(media.maximumWidth(), 300)
+        self.set("media_style", "oneui_slim")
+        self.assertEqual(media.maximumWidth(), one_player.SLIM_WIDTH)
+        self.set("media_style", "controls")  # zurück zum klassischen Player: alles wieder da
+        self.assertTrue(media.one.isHidden())
+        self.assertFalse(media.play.isHidden())
 
     def test_home_button_styles(self):
         self.set("start_style", "windows")

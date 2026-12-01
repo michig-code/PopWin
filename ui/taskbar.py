@@ -25,6 +25,7 @@ from ui.animation import animation_duration
 from ui.clock_place import ClockFace, ClockPill
 from ui.dock_tools import TOOL_ITEMS, ToolRow
 from ui.drag_switch import DragHover
+from ui.one_player import ONE_STYLES, OnePill
 from ui import sidebar  # [Antigravity]
 from ui.base import BarWindow, G, IconButton, NovaButton, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
 from ui.calendar_panel import OpensCalendar
@@ -178,6 +179,7 @@ def cover_crop(width: int, height: int, box_width: int, box_height: int) -> tupl
 
 
 CARD_STYLE = """
+#MediaBox[oneui="true"] { background: transparent; border: none; }
 #MediaBox[card="true"] #IconButton { font-size: 10px; padding: 0px 4px; background: transparent; border: none; }
 #MediaBox[card="true"][tall="true"] #IconButton { font-size: 15px; padding: 2px 8px; }
 #MediaBox[card="true"] #MediaTitle { font-size: 11px; }
@@ -266,6 +268,8 @@ class MediaBox(QWidget):
         self.allowed = True
         self.style_name = "full"
         self.full_width = width
+        self.one = OnePill(ctx, self)  # One-UI-Player, nur in der Taskbar (Stile oneui_pill und oneui_slim)
+        self.one.hide()
         self.set_compact(compact)
         ctx.media.updated.connect(self.update_media)
         self.update_media(ctx.last_media)
@@ -341,6 +345,19 @@ class MediaBox(QWidget):
 
     def _apply_style(self) -> None:
         style = self.style_name
+        one = style in ONE_STYLES and not self.tall
+        self.one.setVisible(one)
+        set_prop(self, "oneui", one)  # die Pille malt ihren Hintergrund selbst, ohne Kasten des Themes dahinter
+        self.ctx.media.want_sessions = self.ctx.media.want_sessions or one
+        if one:  # die Pille ersetzt alles andere in der Box
+            self._arrange(False)
+            for widget in (self.thumb, self.title, self.artist, self.progress, self.prev, self.play, self.next):
+                widget.setVisible(False)
+            self.one.set_style(style)
+            self.setFixedWidth(self.one.width_for(self.full_width))
+            self.one.setGeometry(self.rect())
+            set_prop(self, "card", False)
+            return
         self.compact = self.theme_compact or style == "compact"
         card = style == "full" and (self.tall or not self.theme_compact)
         self._arrange(card)
@@ -352,6 +369,7 @@ class MediaBox(QWidget):
         self.progress.setVisible(card)
         self.prev.setVisible(style != "cover")
         self.next.setVisible(style != "cover")
+        self.play.setVisible(True)  # die One-UI-Pille hatte ihn versteckt
         self.setFixedWidth(MEDIA_WIDTHS.get(style, self.full_width))
         self._thumb_data = None  # das Cover wird in der neuen Größe neu zugeschnitten
         self._background = QPixmap()
@@ -364,6 +382,9 @@ class MediaBox(QWidget):
         self.setVisible(self.allowed and bool(media and media["title"]))
         if not media:
             self._ticker.stop()
+            return
+        if self.one.isVisibleTo(self):
+            self.one.update_media(media)
             return
         width = self.width() - 16 - (CARD_COVER + 10 if self.tall else 0) if self.card else max(60, self.width() - (100 if self.compact else 150))
         metrics = self.title.fontMetrics()
@@ -407,6 +428,7 @@ class MediaBox(QWidget):
 
     def resizeEvent(self, event) -> None:
         self._background = QPixmap()
+        self.one.setGeometry(self.rect())
         super().resizeEvent(event)
 
     def _card_background(self) -> QPixmap:
