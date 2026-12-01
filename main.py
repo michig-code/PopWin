@@ -39,6 +39,7 @@ from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E4
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
+from core import shortcuts  # noqa: E402
 from core.diagnostics import SESSION_MARK, DiagnosticHub  # noqa: E402
 from ui.error_hint import ErrorHint  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
@@ -113,6 +114,8 @@ class PopWinApp(QObject):
         self._started = False
         self._taskbar_hidden = False
         self._windows_cache: list[win_api.WindowInfo] = []
+        self.shortcut_problems: dict[str, str] = {}  # Kürzel -> warum es nicht geht (für die Einstellungsseite)
+        self._shortcut_entries: list[tuple[str, str, str]] = []
         self._windows_time = 0.0
         self._fullscreen_cache: dict[tuple, tuple[float, bool]] = {}
 
@@ -369,16 +372,24 @@ class PopWinApp(QObject):
             self.rebuild_bars()
             self._apply_native_taskbar()
         elif key in ("launcher.hotkey", "launcher.override_win_s", "context_menu.enabled", "start_menu.win_key",
-                     "nova.hotkey", "nova.enabled"):
+                     "nova.hotkey", "nova.enabled") or key.startswith("shortcuts"):
             self._hook_timer.start()
 
     def _restart_hooks(self) -> None:
         if self.hooks:
             self.hooks.stop()
+        settings = self.config.get("shortcuts") or {}
+        found = shortcuts.entries(settings)
+        self.shortcut_problems = shortcuts.conflicts(found, self.reserved_hotkeys())
+        self._shortcut_entries = shortcuts.without_conflicts(found, self.shortcut_problems)
         self.hooks = ShellHooks(self.config.get("launcher.hotkey"), self.config.get("context_menu.enabled"),
                                 self.config.get("launcher.override_win_s"),
                                 self.config.get("start_menu.win_key") != "windows",
-                                self.config.get("nova.hotkey") if self.nova_enabled() else "", self)
+                                self.config.get("nova.hotkey") if self.nova_enabled() else "", self,
+                                extra_hotkeys=[keys for keys, _kind, _target in self._shortcut_entries])
+        self.hooks.shortcut.connect(lambda index: self.run_shortcut(*self._shortcut_entries[index][1:])
+                                    if index < len(self._shortcut_entries) else None)
+        self.hooks.shortcuts_failed.connect(self._shortcuts_failed)
         self.hooks.launcher_requested.connect(self.launcher.toggle)
         self.hooks.win_key_tapped.connect(self._on_win_key)
         self.hooks.nova_requested.connect(self.nova.toggle)
@@ -387,6 +398,95 @@ class PopWinApp(QObject):
         self.hooks.hotkey_active.connect(self.settings.show_active_hotkey)
         self.hooks.pause_mouse(self._game_focused)
         self.hooks.start()
+
+    # --- Frei belegte Tastenkürzel ------------------------------------------------------
+    def reserved_hotkeys(self) -> dict[str, str]:
+        """Kürzel, die PopWin selbst schon nutzt; die Einstellungsseite meldet Treffer darauf als Konflikt."""
+        reserved = {self.config.get("launcher.hotkey") or "": "Suche", "ctrl+alt+shift+k": "Notfall-Beenden"}
+        if self.nova_enabled():
+            reserved[self.config.get("nova.hotkey") or ""] = "Nova"
+        tts = self.config.get("extensions.tts_for_windows.hotkey")
+        if tts:
+            reserved[tts] = "TexttoSpeech for Windows"
+        return {keys: label for keys, label in reserved.items() if keys}
+
+    def _shortcuts_failed(self, failed: list) -> None:
+        for keys in failed:
+            self.shortcut_problems.setdefault(shortcuts.normalize(keys), "von Windows oder einem anderen Programm belegt")
+        page = getattr(self.settings, "show_shortcut_problems", None)
+        if page is not None:
+            page()
+
+    def run_shortcut(self, kind: str, target: str) -> None:
+        """Führt ein frei belegtes Kürzel aus. Fehler landen im Log und in der Diagnose, nie als Absturz."""
+        try:
+            if kind == "app":
+                from core.replacements import launch
+                launch(self, target)
+            elif kind == "text":
+                self._type_when_released(target, 0)
+            else:
+                self._shortcut_action(target)
+        except Exception:
+            log.exception("Tastenkürzel %s nicht ausgeführt", target)
+
+    def _type_when_released(self, text: str, waited: int) -> None:
+        """Erst tippen, wenn Strg/Alt/Win losgelassen sind; sonst würde aus dem Text ein Kürzel nach dem anderen."""
+        if win_api.modifiers_down() and waited < 1500:
+            QTimer.singleShot(30, lambda: self._type_when_released(text, waited + 30))
+            return
+        win_api.type_text(text)
+
+    def _target_window(self) -> int:
+        hwnd = win_api.foreground_window()
+        return 0 if not hwnd or win_api.own_window(hwnd) else hwnd
+
+    def _shortcut_action(self, action: str) -> None:
+        from core import quick_settings, system_status
+        if action.startswith("tile_"):
+            hwnd = self._target_window()
+            if hwnd:
+                win_api.tile_window(hwnd, action.removeprefix("tile_"))
+            return
+        if action.startswith("desktop_") and action[8:].isdigit():
+            count, current = win_api.virtual_desktops()
+            wanted = int(action[8:]) - 1
+            if wanted < count:
+                win_api.switch_virtual_desktop(wanted - current)
+            return
+        if action == "next_monitor":
+            hwnd = self._target_window()
+            if hwnd:
+                self.placer.move_to_next_monitor(hwnd)
+        elif action == "audio_next":
+            outputs = system_status.audio_outputs()
+            if len(outputs) > 1:
+                current = next((index for index, output in enumerate(outputs) if output.active), 0)
+                system_status.set_audio_output(outputs[(current + 1) % len(outputs)].id)
+        elif action == "mic_mute":
+            state = system_status.read_mic_volume()
+            if state is not None:
+                system_status.set_mic_muted(not state[1])
+        else:
+            simple = {
+                "search": self.launcher.toggle, "nova": self.nova.toggle, "settings": self.open_settings,
+                "home": lambda: self.toggle_start_menu(None),
+                "dark": lambda: self.set_dark_mode("light" if self.theme.mode == "dark" else "dark"),
+                "widgets": lambda: self.widgets.set_visible(not self.config.get("widgets_visible")),
+                "quiet": lambda: quick_settings.set_do_not_disturb(not quick_settings.do_not_disturb()),
+                "profile_next": lambda: getattr(self, "profiles", None) and self.profiles.next_profile(),
+                "play_pause": self.media.play_pause, "media_next": self.media.next, "media_previous": self.media.previous,
+                "volume_up": lambda: win_api.send_internal_keys(0xAF), "volume_down": lambda: win_api.send_internal_keys(0xAE),
+                "desktop_next": lambda: win_api.switch_virtual_desktop(1),
+                "desktop_previous": lambda: win_api.switch_virtual_desktop(-1),
+                "screenshot": win_api.open_snipping, "project": win_api.open_projection,
+                "record": lambda: win_api.send_internal_keys(0x5B, 0x10, ord("R")),  # Win+Umschalt+R: Aufnahme im Snipping Tool
+                "lock": win_api.lock_workstation, "sleep": win_api.sleep_system,
+                "taskmgr": lambda: win_api.shell_open("taskmgr.exe"), "empty_trash": lambda: win_api.empty_recycle_bin(0),
+            }
+            run = simple.get(action)
+            if run is not None:
+                run()
 
     def _on_foreground(self, hwnd: int) -> None:
         """Hat ein Vollbild-Spiel den Fokus, läuft keine einzige Mausbewegung mehr durch PopWin."""

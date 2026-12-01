@@ -14,7 +14,10 @@ from PySide6.QtGui import QGuiApplication
 
 from core import win_api
 from core.monitor_manager import native_rect, screen_key
-from core.window_rules import exe_key, out_of_bars, outer_from_frame, placement_for, remember_entry, target_rect
+from core.window_rules import (
+    exe_key, from_fraction, keep_inside, out_of_bars, outer_from_frame, placement_for, remember_entry, target_rect,
+    to_fraction,
+)
 
 log = logging.getLogger(__name__)
 PLACE_DELAY_MS = 220  # viele Apps verschieben sich nach dem Erscheinen noch selbst; erst danach eingreifen
@@ -154,6 +157,27 @@ class WindowPlacer(QObject):
         if last.get(exe) != entry:
             last[exe] = entry
             self.ctx.config.set("window_rules.last", last, notify=False, record=False)
+
+    def move_to_next_monitor(self, hwnd: int) -> None:
+        """Schiebt ein Fenster an dieselbe Stelle des nächsten Bildschirms, im Verhältnis zu dessen Arbeitsbereich."""
+        screens = QGuiApplication.screens()
+        current = self._screen_of(hwnd)
+        if len(screens) < 2 or current is None:
+            return
+        target = screens[(screens.index(current) + 1) % len(screens)]
+        source_area = win_api.work_area_of(native_rect(current))
+        target_area = win_api.work_area_of(native_rect(target))
+        if not source_area or not target_area:
+            return
+        maximized = win_api.is_maximized(hwnd)
+        if maximized:
+            win_api.restore_window(hwnd)
+        frame, outer = win_api.visible_rect(hwnd), win_api.window_rect(hwnd)
+        wanted = from_fraction(to_fraction(frame, source_area), target_area)
+        left, top, right, bottom = outer_from_frame(frame, keep_inside(wanted, target_area), outer)
+        win_api.place_window(hwnd, left, top, right - left, bottom - top)
+        if maximized:
+            win_api.tile_window(hwnd, "max")
 
     # --- Für das Kontextmenü ------------------------------------------------------------
     def rule_from_window(self, hwnd: int) -> dict | None:

@@ -28,6 +28,7 @@ from core.process_trim import CANDIDATES
 from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
 from ui.theme_page import ThemePage
+from ui.shortcut_page import ShortcutPage
 from extensions import USER_FOLDER
 from ui import desktop_groups
 from ui.animation import animation_duration
@@ -440,6 +441,7 @@ class SettingsWindow(NativeWindow):
         self.overview_tab = self.tabs.addTab(self._overview_page(), "Übersicht", G.WINDOWS)
         self.design_tab = self.tabs.addTab(self._design_page(), "Design", G.PERSONALIZE)
         self.tabs.addTab(self._themes_page(), "Themes", G.DARK)
+        self.tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK)
         self.tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER)
 
         self.tabs.addSection("Leisten & Monitore")
@@ -1091,6 +1093,15 @@ class SettingsWindow(NativeWindow):
 
     def _open_dev_menu(self) -> None:
         open_dev_menu(self.ctx)
+
+    def _shortcuts_page(self) -> Page:
+        page = Page()
+        self.shortcut_page = ShortcutPage(self.ctx, page)
+        return page
+
+    def show_shortcut_problems(self) -> None:
+        if getattr(self, "shortcut_page", None) is not None:
+            self.shortcut_page.show_problems()
 
     # --- Fenster-Regeln -------------------------------------------------------------
     def _window_rules_page(self) -> Page:

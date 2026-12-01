@@ -73,7 +73,9 @@ DEFAULTS: dict[str, Any] = {
     # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
     "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
     "diagnostics": {"hints": True},
-    "brightness": {"enabled": True},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
+    "brightness": {"enabled": True},
+    # Frei belegte Tastenkürzel (core/shortcuts.py): bindings Aktion -> Kürzel, apps und snippets je {keys, target/text}
+    "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
@@ -773,7 +775,7 @@ PRESETS_DIR = DATA_DIR / "presets"
 # Was nur auf diesen PC passt oder privat ist, wandert nie in eine geteilte Datei
 PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widgets", "monitor_mode")
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
-                 "window_rules.last",
+                 "window_rules.last", "shortcuts.snippets",
                  "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
 
 

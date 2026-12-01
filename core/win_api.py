@@ -1709,6 +1709,36 @@ def _key_input(key: int, flags: int = 0) -> _Input:
     return _Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(key, 0, flags, 0, POPWIN_SYNTH_EXTRA_INFO)))
 
 
+KEYEVENTF_UNICODE = 0x0004
+
+
+def type_text(text: str) -> None:
+    """Tippt Text in das Fenster im Vordergrund, Zeichen für Zeichen als Unicode, so wie eine Tastatur.
+    Markiert wie send_internal_keys, damit PopWins eigener Tastatur-Hook die Eingabe durchlässt."""
+    events = []
+    for char in text.replace("\r\n", "\n"):
+        if char == "\n":
+            events += [_key_input(0x0D), _key_input(0x0D, KEYEVENTF_KEYUP)]
+            continue
+        for unit in _utf16_units(char):
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                events.append(_Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(0, unit, flags, 0, POPWIN_SYNTH_EXTRA_INFO))))
+    if events:
+        array = (_Input * len(events))(*events)
+        user32.SendInput(len(events), array, ctypes.sizeof(_Input))
+
+
+def _utf16_units(char: str) -> list[int]:
+    """Zeichen außerhalb der Grundebene (Emoji) brauchen zwei UTF-16-Einheiten."""
+    data = char.encode("utf-16-le")
+    return [int.from_bytes(data[index:index + 2], "little") for index in range(0, len(data), 2)]
+
+
+def modifiers_down() -> bool:
+    """Hält jemand noch Strg, Alt, Umschalt oder Windows gedrückt? Dann würde getippter Text zu Kürzeln."""
+    return any(user32.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+
 def send_internal_keys(*keys: int) -> None:
     """Sendet interne Tastenkürzel per SendInput mit Markierung, damit ShellHooks sie durchlässt."""
     if not keys:

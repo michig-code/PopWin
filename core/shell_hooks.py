@@ -32,6 +32,7 @@ VK_SHIFT, VK_CONTROL, VK_ALT = 0x10, 0x11, 0x12
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 UIA_LIST_ITEM = 50007
 HOTKEY_LAUNCHER, HOTKEY_KILL, HOTKEY_NOVA = 1, 2, 3
+FIRST_EXTRA = 100  # ab hier die frei belegten Kürzel (core.shortcuts.FIRST_ID)
 FALLBACK_HOTKEYS = ("alt+shift+space", "ctrl+shift+space")
 
 user32.SetWindowsHookExW.argtypes = (ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD)
@@ -46,7 +47,10 @@ kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
 kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
 _MODIFIERS = {"alt": MOD_ALT, "ctrl": MOD_CONTROL, "shift": MOD_SHIFT, "win": MOD_WIN}
-_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, **{f"f{i}": 0x6F + i for i in range(1, 13)}}
+_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, **{f"f{i}": 0x6F + i for i in range(1, 13)},
+         "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "pageup": 0x21, "pagedown": 0x22, "end": 0x23,
+         "home": 0x24, "insert": 0x2D, "delete": 0x2E, "plus": 0xBB, "minus": 0xBD, "comma": 0xBC, "period": 0xBE,
+         "backspace": 0x08}
 
 
 def parse_hotkey(text: str) -> tuple[int, int] | None:
@@ -81,10 +85,13 @@ class ShellHooks(QThread):
     win_key_tapped = Signal()
     nova_requested = Signal()
     hotkey_active = Signal(str)  # die tatsächlich belegte Kombination, leer wenn keine frei war
+    shortcut = Signal(int)  # Index in `extra_hotkeys`: ein frei belegtes Kürzel wurde gedrückt
+    shortcuts_failed = Signal(list)  # Kürzel, die Windows oder ein anderes Programm schon belegt hat
 
     def __init__(self, hotkey: str, desktop_menu: bool, override_win_s: bool, remap_win_key: bool,
-                 nova_hotkey: str = "", parent=None):
+                 nova_hotkey: str = "", parent=None, extra_hotkeys: list[str] | None = None):
         super().__init__(parent)
+        self.extra_hotkeys = list(extra_hotkeys or [])
         self.hotkey = hotkey
         self.desktop_menu = desktop_menu
         self.override_win_s = override_win_s
@@ -133,8 +140,11 @@ class ShellHooks(QThread):
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
-                {HOTKEY_LAUNCHER: self.launcher_requested, HOTKEY_KILL: self.kill_requested,
-                 HOTKEY_NOVA: self.nova_requested}[msg.wParam].emit()
+                if msg.wParam >= FIRST_EXTRA:
+                    self.shortcut.emit(int(msg.wParam) - FIRST_EXTRA)
+                else:
+                    {HOTKEY_LAUNCHER: self.launcher_requested, HOTKEY_KILL: self.kill_requested,
+                     HOTKEY_NOVA: self.nova_requested}[msg.wParam].emit()
             elif msg.message == WM_PAUSE_MOUSE and self.desktop_menu:
                 self._set_mouse_hook(not self.mouse_paused)  # der neueste Stand zählt, nicht die Reihenfolge der Meldungen
 
@@ -185,6 +195,16 @@ class ShellHooks(QThread):
         mods, key = parse_hotkey("ctrl+alt+shift+k")
         if user32.RegisterHotKey(None, HOTKEY_KILL, mods | MOD_NOREPEAT, key):
             registered.append(HOTKEY_KILL)
+        failed = []
+        for index, text in enumerate(self.extra_hotkeys):  # frei belegte Kürzel aus core/shortcuts.py
+            parsed = parse_hotkey(text)
+            if parsed and user32.RegisterHotKey(None, FIRST_EXTRA + index, parsed[0] | MOD_NOREPEAT, parsed[1]):
+                registered.append(FIRST_EXTRA + index)
+            else:
+                failed.append(text)
+        if failed:
+            log.info("Tastenkürzel belegt oder ungültig: %s", ", ".join(failed))
+        self.shortcuts_failed.emit(failed)
         return registered
 
     def _init_uia(self) -> None:
