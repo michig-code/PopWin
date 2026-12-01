@@ -780,6 +780,32 @@ def is_harmless_qt(message: str) -> bool:
     return any(part.lower() in message.lower() for part in HARMLESS_QT)
 
 
+def describe_widget(widget) -> str:
+    """Kurz, welches Widget das ist: Klasse und objectName bis zu drei Ebenen nach oben, dazu der Fenstertitel."""
+    if widget is None or not shiboken6.isValid(widget):
+        return "-"
+    parts, current = [], widget
+    while current is not None and len(parts) < 4:
+        parts.append(type(current).__name__ + (f"#{current.objectName()}" if current.objectName() else ""))
+        current = current.parentWidget()
+    title = widget.window().windowTitle()
+    return " < ".join(parts) + (f" [{title}]" if title else "")
+
+
+def qt_scene() -> str:
+    """Was in der Oberfläche gerade los ist. Meldungen aus Qts eigener Verarbeitung (etwa beim Zeichnen) haben keine
+    Python-Stelle; aktives Fenster, offenes Menü, Fokus und das Widget unter der Maus zeigen dann, wo sie entstehen."""
+    app = QApplication.instance()
+    if app is None:
+        return ""
+    try:
+        return "; ".join(f"{label}: {describe_widget(widget)}" for label, widget in (
+            ("Aktives Fenster", app.activeWindow()), ("Menü/Popup", app.activePopupWidget()),
+            ("Fokus", app.focusWidget()), ("Unter der Maus", app.widgetAt(QCursor.pos()))))
+    except Exception:  # eine Beschreibung darf nie selbst einen Fehler auslösen
+        return ""
+
+
 def _qt_message(kind, _context, message: str) -> None:
     """Qt-Warnungen ins Log statt in die Konsole, jede nur einmal; beim ersten Mal mit der Python-Stelle, die sie
     ausgelöst hat. So lässt sich etwa „QFont::setPointSize: Point size <= 0“ später einer Zeile im Code zuordnen."""
@@ -792,7 +818,9 @@ def _qt_message(kind, _context, message: str) -> None:
         return
     where = "".join(traceback.format_stack(limit=6)[:-1]).strip()
     level = logging.WARNING if kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg) else logging.INFO
-    _qt_log.log(level, "%s\n%s", message, where or "(aus Qt selbst, ohne Python-Stelle)")
+    scene = qt_scene()
+    _qt_log.log(level, "%s\n%s%s", message, where or "(aus Qt selbst, ohne Python-Stelle)",
+                f"\nGerade: {scene}" if scene else "")
 
 
 def create_application(argv: list[str]) -> QApplication:

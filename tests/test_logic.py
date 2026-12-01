@@ -8710,6 +8710,15 @@ class DesktopRaisedAndQuietLog(unittest.TestCase):
             self.assertFalse(win_api.desktop_raised(0))
             self.assertTrue(win_api.desktop_raised())  # ohne Angabe: das Vordergrundfenster
 
+    def test_qt_warnings_say_where_in_the_ui(self):
+        window = QWidget()
+        window.setWindowTitle("Probe")
+        child = QLabel("x", window, objectName="Inner")
+        self.assertEqual(popwin_main.describe_widget(child), "QLabel#Inner < QWidget [Probe]")
+        self.assertEqual(popwin_main.describe_widget(None), "-")
+        self.assertIn("Aktives Fenster", popwin_main.qt_scene())
+        window.deleteLater()
+
     def test_colour_profile_warnings_stay_out_of_diagnostics(self):
         self.assertTrue(popwin_main.is_harmless_qt("fromIccProfile: Invalid rTRC"))
         self.assertTrue(popwin_main.is_harmless_qt("Invalid curv table"))
