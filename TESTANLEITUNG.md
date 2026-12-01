@@ -231,6 +231,10 @@ und die Qt-Teile ohne Bildschirm.
    schrumpft die Karte zurück, und die Pille ist wieder da.
 7. Zwanzigmal schnell auf- und zuklappen: Danach stehen keine Bildreste in oder über der Taskbar.
 8. Bei offener Karte auf die leere Pillen-Stelle klicken: Die Karte geht zu.
+9. Aufgeklappt stehen die nicht gewählten Apps als kleine Karten oben, die gewählte groß unten. Eine kleine anklicken:
+   Die Karten tauschen animiert die Plätze.
+10. Spotify wählen und zuklappen: Die Pille zeigt Spotify, ihre Knöpfe steuern Spotify. Spotify pausieren, während
+    Crunchyroll spielt: Die Pille zeigt Crunchyroll.
 
 ## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
 
