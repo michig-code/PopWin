@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from config import config_manager
 from config.config_manager import MONITOR_DEFAULTS
-from core import hardware, i18n, wallpapers, win_api, nova_brain  # [Antigravity]
+from core import hardware, holidays, i18n, wallpapers, win_api, nova_brain  # [Antigravity]
 from core.ai_actions import settings_catalog
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
@@ -1082,6 +1082,13 @@ class SettingsWindow(NativeWindow):
 
     def _clock_page(self) -> Page:
         page = self.clock_page = Page()
+        form = page.group("Kalender", full=True)
+        form.addRow(self._check("calendar.enabled", "Klick auf die Uhr öffnet den Kalender"))
+        form.addRow(self._check("calendar.appointments", "Termine aus dem Windows-Kalender anzeigen"))
+        form.addRow("Feiertage", self._combo("calendar.state", {"": "Nur bundesweite Feiertage",
+                                                                **{key: name for key, name in holidays.STATES.items()}}))
+        page.note("Die Termine liest PopWin nur auf diesem PC aus dem Windows-Kalender, dazu gehören in Windows eingebundene "
+                  "Outlook-, Google- und Microsoft-Konten. Beim ersten Mal fragt Windows nach der Erlaubnis.")
         self.clock_monitors = QWidget()
         ColumnLayout(self.clock_monitors)
         page.box.add_full(self.clock_monitors)

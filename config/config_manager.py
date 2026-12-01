@@ -65,6 +65,8 @@ DEFAULTS: dict[str, Any] = {
                   "pause_on_battery": True, "rotate_minutes": 0, "rotate_shuffle": False},
     # Hell und Dunkel nach Uhrzeit; ab Werk aus, dann gilt die Einstellung von Windows
     "auto_mode": {"enabled": False, "light_from": "07:00", "dark_from": "19:00"},
+    # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
+    "calendar": {"enabled": True, "appointments": True, "state": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,

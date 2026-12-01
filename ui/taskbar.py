@@ -27,6 +27,7 @@ from ui.dock_tools import TOOL_ITEMS, ToolRow
 from ui.drag_switch import DragHover
 from ui import sidebar  # [Antigravity]
 from ui.base import BarWindow, G, IconButton, NovaButton, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
+from ui.calendar_panel import OpensCalendar
 
 
 NOVA_ICON = 24
@@ -877,6 +878,7 @@ class Dock(BarWindow):
         row.addWidget(self.pad_end)
         self.clock = ClockFace(lambda: ctx.config.monitor(self.screen_id))
         self.clock.hide()
+        OpensCalendar(ctx, self.clock)
         self.pill: ClockPill | None = None
         self._pill_timer = QTimer(self, interval=200)
         self._pill_timer.timeout.connect(self._follow_pill)

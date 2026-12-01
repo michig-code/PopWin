@@ -74,3 +74,12 @@ QComboBox QAbstractItemView { min-width: 180px; padding: 4px; outline: none; }
 QComboBox QAbstractItemView::item { padding: 5px 10px; min-height: 22px; }
 #Desklet QPushButton#Primary, #Desklet QPushButton#Secondary { padding: 5px 8px; }
 
+/* Kalender an der Uhr */
+#CalDay { background: transparent; border: none; border-radius: 8px; font-size: 13px; padding: 0; }
+#CalDay:hover { background: rgba(128, 128, 128, 0.18); }
+#CalDay:checked { background: rgba(79, 185, 198, 0.28); }
+#CalDay[other="true"] { color: rgba(128, 128, 128, 0.55); }
+#CalDay[holiday="true"] { color: #E5484D; }
+#CalDay[today="true"] { border: 2px solid #4FB9C6; font-weight: 700; }
+#CalWeek { color: rgba(128, 128, 128, 0.75); font-size: 11px; }
+#CalEvent { padding: 4px 6px; border-radius: 6px; background: rgba(128, 128, 128, 0.12); }

@@ -61,6 +61,7 @@ from ui.search_launcher import SearchLauncher  # noqa: E402
 from core.notifications import NotificationWatcher  # noqa: E402
 from extensions import ExtensionManager  # noqa: E402
 from ui.notification_panel import NotificationPanel  # noqa: E402
+from ui.calendar_panel import CalendarPanel  # noqa: E402
 from ui.settings_window import SettingsWindow  # noqa: E402
 from ui.update_dialog import UpdateDialog  # noqa: E402
 from core.updater import UpdateChecker  # noqa: E402
@@ -126,6 +127,7 @@ class PopWinApp(QObject):
         self.launcher = SearchLauncher(self)
         self.notifications = NotificationWatcher(self)
         self.notification_panel = NotificationPanel(self)
+        self.calendar = CalendarPanel(self)
         self.nova_panel = NovaPanel(self)
         self.start_menu = StartMenu(self)
         self.context_menu = ContextMenu(self)

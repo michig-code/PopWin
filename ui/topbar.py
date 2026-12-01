@@ -22,6 +22,7 @@ from ui.audio_outputs import AudioDevices, AudioOutputs
 from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, set_prop, themed_menu
 from ui.quick_panel import QuickPanel
 from ui.window_panel import WindowPanel
+from ui.calendar_panel import OpensCalendar
 
 
 NOVA_ICON = 20
@@ -399,6 +400,7 @@ class TopBar(BarWindow):
         self.clock_box.addWidget(self.time_label)
         self.clock_box.addWidget(self.date_label)
         row.addWidget(self.clock)
+        OpensCalendar(ctx, self.clock)  # Klick auf die Uhr zeigt den Kalender
 
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self._tick)
