@@ -3,17 +3,21 @@ Die Entscheidung selbst trifft core/profiles.py; hier steht nur, was jeder Berei
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
+from config import config_manager
 from core import profiles
 from core.monitor_manager import screen_key
 from core.window_rules import exe_key
 
 log = logging.getLogger(__name__)
+PROFILE_FORMAT = "popwin-profile"
 CHECK_MS = 60_000  # Uhrzeit-Auslöser: jede Minute nachsehen; Apps und Bildschirme melden sich selbst
 
 
@@ -41,6 +45,7 @@ class ProfileManager(QObject):
         return self._settings().get("active", "")
 
     def start(self) -> None:
+        self.adopt_presets()
         self._timer.start()
         self._evaluate_soon.start()
 
@@ -82,8 +87,70 @@ class ProfileManager(QObject):
         """Die jetzigen Werte der Bereiche, für ein neues Profil „aus den aktuellen Einstellungen“."""
         return {area: copy.deepcopy(self._current(area)) for area in areas if area in profiles.AREAS}
 
+    # --- Frühere Presets, Dauerhaft übernehmen, Dateien ------------------------------------
+    def adopt_presets(self, folder: Path = config_manager.PRESETS_DIR) -> int:
+        """Einmalig: gespeicherte Presets werden Profile „Alle Einstellungen“. Die Preset-Dateien bleiben liegen."""
+        if self.ctx.config.get("profiles.presets_moved"):
+            return 0
+        found = []
+        for name in config_manager.list_presets(folder):
+            try:
+                found.append(config_manager.read_document(config_manager.preset_file(name, folder).read_text(encoding="utf-8")))
+            except (OSError, ValueError) as exc:
+                log.warning("Preset %s nicht übernommen: %s", name, exc)
+        before = self.profiles()
+        merged = profiles.presets_to_profiles(before, [(name or "Preset", settings) for name, settings in found])
+        if len(merged) != len(before):
+            self.ctx.config.set("profiles.list", merged, record=False)
+        self.ctx.config.set("profiles.presets_moved", True, notify=False, record=False)
+        return len(merged) - len(before)
+
+    def apply_permanently(self, name: str) -> None:
+        """Die Werte des Profils fest übernehmen, wie früher ein Preset laden: Es schaltet nichts zurück."""
+        profile = next((item for item in self.profiles() if item["name"] == name), None)
+        if profile is None:
+            return
+        if self.active == name:
+            self._switch("")  # erst den Ausgangsstand zurück, sonst stellte ihn das nächste Profil wieder her
+        for area in profile.get("areas") or []:
+            if area in profiles.AREAS and area in (profile.get("values") or {}):
+                try:
+                    self._write(area, profile["values"][area])
+                except Exception:
+                    log.exception("Profil-Bereich %s nicht übernommen", area)
+
+    def export(self, name: str, target: Path) -> None:
+        profile = next((item for item in self.profiles() if item["name"] == name), None)
+        if profile is None:
+            raise ValueError("Dieses Profil gibt es nicht mehr.")
+        document = {"format": PROFILE_FORMAT, "version": 1, "profile": profile}
+        Path(target).write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def import_file(self, source: Path) -> str:
+        """Ein exportiertes Profil, ein früheres Preset oder eine geteilte Einstellungsdatei als neues Profil."""
+        text = Path(source).read_text(encoding="utf-8")
+        try:
+            document = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Die Datei ist kein gültiges JSON.") from exc
+        items = self.profiles()
+        if isinstance(document, dict) and document.get("format") == PROFILE_FORMAT and isinstance(document.get("profile"), dict):
+            profile = copy.deepcopy(document["profile"])
+            profile["areas"] = [area for area in profile.get("areas") or [] if area in profiles.AREAS]
+            profile.setdefault("values", {})
+            profile.setdefault("triggers", {})
+        else:
+            name, settings = config_manager.read_document(text)
+            profile = {"name": name or Path(source).stem, "enabled": True, "areas": ["all"],
+                       "values": {"all": profiles.without_profiles(settings)}, "triggers": {}}
+        profile["name"] = profiles.unique_name(profile.get("name", "") or Path(source).stem, items)
+        self.ctx.config.set("profiles.list", items + [profile])
+        return profile["name"]
+
     # --- Bereiche ----------------------------------------------------------------------
     def _current(self, area: str):
+        if area == "all":
+            return profiles.without_profiles(config_manager.shareable(self.ctx.config.data))
         paths = profiles.AREAS[area][1]
         if paths:
             return {path: copy.deepcopy(self.ctx.config.get(path)) for path in paths}
@@ -100,6 +167,16 @@ class ProfileManager(QObject):
 
     def _write(self, area: str, value) -> None:
         if value is None:
+            return
+        if area == "all":
+            config = self.ctx.config
+            own_profiles = copy.deepcopy(config.data.get("profiles"))
+            config.data = config_manager.apply_shared(config.data, profiles.without_profiles(value))
+            config.data["profiles"] = own_profiles  # die Profile selbst bleiben, wie sie gerade sind
+            config.save()
+            config.changed.emit("monitors")
+            config.changed.emit("profile")
+            self.ctx.theme.changed.emit()
             return
         paths = profiles.AREAS[area][1]
         if paths:

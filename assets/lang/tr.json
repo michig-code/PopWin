@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API anahtarı",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Kendi anahtarı yoksa Nova bu sayfanın üstündeki Gemini anahtarını kullanır. Komutlardan ve dosya değişikliklerinden önce her zaman sorar. Yazdıklarınız ve baktığı şeyler Google'a gider. Hafızası ve sohbet bu bilgisayarda kalır.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "YZ için bir API anahtarı gerekir (YZ ve modeller)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Bu kurulumu her zaman Ayarlar → Başlangıç altında bulabilirsiniz."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Bu kurulumu her zaman Ayarlar → Başlangıç altında bulabilirsiniz.",
+  "Alle Einstellungen": "Tüm ayarlar",
+  "Dauerhaft übernehmen": "Kalıcı olarak uygula",
+  "Importieren …": "İçe aktar …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Tetikleyicisi olmayan bir profil yalnızca siz seçtiğinizde geçerlidir. “Tüm ayarlar” ile eski hazır ayarların yerini alır. “Kalıcı olarak uygula” değerlerini sabitler, sonra geri dönmez.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "“{}” değerleri kalıcı olarak uygulansın mı? Bu alanlardaki mevcut ayarlarınız değiştirilecek.",
+  "Profil exportieren": "Profili dışa aktar",
+  "Profil importieren": "Profili içe aktar",
+  "Gespeicherte Einstellungen": "Kaydedilmiş ayarlar",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Eskiden hazır ayar olan şey artık “Tüm ayarlar” içeren bir profil. Orada kalıcı olarak uygulanabilir, dışa ve içe aktarılabilir.",
+  "Zu den Profilen": "Profillere git",
+  "Teilen & Sicherungen": "Paylaşım ve yedekler",
+  "Einstellungen weitergeben und automatische Sicherungen": "Ayarları paylaş ve otomatik yedekler",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Ayarları kaydet ve uygulamaya, saate veya ekranlara göre değiştir",
+  "Dieses Profil gibt es nicht mehr.": "Bu profil artık yok."
 }

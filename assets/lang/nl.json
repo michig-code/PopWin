@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API-sleutel",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Zonder eigen sleutel gebruikt Nova de Gemini-sleutel bovenaan deze pagina. Ze vraagt altijd eerst bij opdrachten en bestandswijzigingen. Wat je schrijft en wat ze bekijkt, gaat naar Google. Haar geheugen en de chat blijven op deze pc.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "De AI heeft een API-sleutel nodig (AI & modellen)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Je vindt deze instelling altijd terug onder Instellingen → Start."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Je vindt deze instelling altijd terug onder Instellingen → Start.",
+  "Alle Einstellungen": "Alle instellingen",
+  "Dauerhaft übernehmen": "Blijvend toepassen",
+  "Importieren …": "Importeren …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Een profiel zonder triggers geldt alleen als je het kiest. Met ‘Alle instellingen’ vervangt het de vroegere presets. ‘Blijvend toepassen’ zet de waarden vast, zonder later terug te schakelen.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "De waarden van ‘{}’ blijvend toepassen? Je huidige instellingen in deze onderdelen worden vervangen.",
+  "Profil exportieren": "Profiel exporteren",
+  "Profil importieren": "Profiel importeren",
+  "Gespeicherte Einstellungen": "Opgeslagen instellingen",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Wat vroeger een preset was, is nu een profiel met ‘Alle instellingen’. Daar kun je het ook blijvend toepassen, exporteren en importeren.",
+  "Zu den Profilen": "Naar de profielen",
+  "Teilen & Sicherungen": "Delen & back-ups",
+  "Einstellungen weitergeben und automatische Sicherungen": "Instellingen delen en automatische back-ups",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Instellingen opslaan en wisselen per app, tijd of schermen",
+  "Dieses Profil gibt es nicht mehr.": "Dit profiel bestaat niet meer."
 }

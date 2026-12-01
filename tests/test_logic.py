@@ -7094,7 +7094,7 @@ class FriendIdeas(unittest.TestCase):
         window = self.ctx.settings
         labels = [window.tabs.tabText(i) for i in range(window.tabs.count())]
         self.assertNotIn("Monitore", labels)
-        self.assertIn("Teilen & Presets", labels)
+        self.assertIn("Teilen & Sicherungen", labels)
         for host in (window.topbar_monitors, window.taskbar_monitors):
             titles = [box.title() for box in host.findChildren(QGroupBox)]
             self.assertTrue(any(t.startswith("Bildschirm") for t in titles), titles)
@@ -8853,6 +8853,50 @@ class ProfileLogic(unittest.TestCase):
         self.assertEqual((writes, baseline), ([("mode", "light")], {"mode": "dark"}))
         writes, baseline = plan_switch(None, baseline, {"mode": "light"}.get)
         self.assertEqual((writes, baseline), ([("mode", "dark")], {}))
+
+
+class PresetsAreProfiles(unittest.TestCase):
+    """Presets und Profile sind eins: ein Profil „Alle Einstellungen“ ohne Auslöser ist das frühere Preset."""
+
+    def test_presets_become_manual_profiles(self):
+        from core import profiles
+        existing = [{"name": "Gaming", "areas": ["mode"], "values": {"mode": "dark"}, "triggers": {}}]
+        merged = profiles.presets_to_profiles(existing, [("gaming", {"mode": "light"}),
+                                                         ("Abend", {"mode": "dark", "profiles": {"list": []}})])
+        self.assertEqual([item["name"] for item in merged], ["Gaming", "Abend"])  # gleichnamig: nicht doppelt
+        self.assertEqual(merged[1]["areas"], ["all"])
+        self.assertEqual(merged[1]["triggers"], {})  # nur von Hand
+        self.assertNotIn("profiles", merged[1]["values"]["all"])  # nie die Profil-Liste selbst
+
+    def test_adopt_apply_export_import(self):
+        from config import config_manager as cm
+        ctx = ResetContext()
+        folder = Path(tempfile.mkdtemp())
+        ctx.config.set("launcher.width", 999)
+        cm.save_preset(ctx.config, "Breit", folder)
+        ctx.config.set("launcher.width", 600)
+        self.assertEqual(ctx.profiles.adopt_presets(folder), 1)
+        self.assertEqual(ctx.profiles.adopt_presets(folder), 0)  # nur einmal
+        ctx.profiles.apply_permanently("Breit")
+        self.assertEqual(ctx.config.get("launcher.width"), 999)  # wie früher „Preset laden“
+        self.assertEqual([item["name"] for item in ctx.config.get("profiles.list")], ["Breit"])  # Liste bleibt
+        target = folder / "breit.json"
+        ctx.profiles.export("Breit", target)
+        self.assertEqual(ctx.profiles.import_file(target), "Breit 2")
+        self.assertEqual(ctx.profiles.import_file(cm.preset_file("Breit", folder)), "Breit 3")  # alte Preset-Datei
+
+    def test_profile_with_all_settings_switches_and_restores(self):
+        ctx = ResetContext()
+        ctx.config.set("launcher.width", 600)
+        snapshot = ctx.profiles.capture(["all"])
+        snapshot["all"]["launcher"]["width"] = 1200
+        ctx.config.set("profiles.list", [{"name": "Groß", "enabled": True, "areas": ["all"], "values": snapshot,
+                                          "triggers": {}}])
+        ctx.profiles.choose("Groß")
+        self.assertEqual(ctx.config.get("launcher.width"), 1200)
+        ctx.profiles.choose("")
+        self.assertEqual(ctx.config.get("launcher.width"), 600)  # zurück auf den Ausgangsstand
+        self.assertEqual(len(ctx.config.get("profiles.list")), 1)
 
 
 class ExplorerTools(unittest.TestCase):

@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API キー",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "専用のキーがない場合、Nova はこのページ上部の Gemini キーを使います。コマンドやファイルの変更の前には必ず確認します。あなたが書いた内容と Nova が見たものは Google に送られます。記憶とチャットはこの PC に残ります。",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "AI には API キーが必要です（AI とモデル）",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "このセットアップはいつでも［設定］→［スタート］から開けます。"
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "このセットアップはいつでも［設定］→［スタート］から開けます。",
+  "Alle Einstellungen": "すべての設定",
+  "Dauerhaft übernehmen": "恒久的に適用",
+  "Importieren …": "インポート …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "トリガーのないプロファイルは、選んだときだけ適用されます。「すべての設定」を使うと、以前のプリセットの代わりになります。「恒久的に適用」は値を固定し、あとで元に戻しません。",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "「{}」の値を固定で適用しますか？これらの項目の現在の設定は置き換えられます。",
+  "Profil exportieren": "プロファイルをエクスポート",
+  "Profil importieren": "プロファイルをインポート",
+  "Gespeicherte Einstellungen": "保存した設定",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "以前のプリセットは、「すべての設定」を含むプロファイルになりました。そこで恒久的な適用、エクスポート、インポートもできます。",
+  "Zu den Profilen": "プロファイルへ",
+  "Teilen & Sicherungen": "共有とバックアップ",
+  "Einstellungen weitergeben und automatische Sicherungen": "設定の共有と自動バックアップ",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "設定を保存し、アプリ、時刻、画面に応じて切り替え",
+  "Dieses Profil gibt es nicht mehr.": "このプロファイルはもう存在しません。"
 }

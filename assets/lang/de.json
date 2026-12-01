@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API-Key",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "Für die KI braucht es einen API-Key (KI & Modelle)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.",
+  "Alle Einstellungen": "Alle Einstellungen",
+  "Dauerhaft übernehmen": "Dauerhaft übernehmen",
+  "Importieren …": "Importieren …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.",
+  "Profil exportieren": "Profil exportieren",
+  "Profil importieren": "Profil importieren",
+  "Gespeicherte Einstellungen": "Gespeicherte Einstellungen",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.",
+  "Zu den Profilen": "Zu den Profilen",
+  "Teilen & Sicherungen": "Teilen & Sicherungen",
+  "Einstellungen weitergeben und automatische Sicherungen": "Einstellungen weitergeben und automatische Sicherungen",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln",
+  "Dieses Profil gibt es nicht mehr.": "Dieses Profil gibt es nicht mehr."
 }

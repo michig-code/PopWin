@@ -12,6 +12,7 @@ from core.schedule import parse_clock
 
 # Bereich -> Config-Pfade; Bereiche ohne Pfade sind Zustände von Windows (siehe profile_manager.SYSTEM_AREAS)
 AREAS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "all": ("Alle Einstellungen", ()),  # was früher ein Preset war: alles Teilbare, außer den Profilen selbst
     "theme": ("Design und Theme", ("theme", "tile_shape", "icon_tiles")),
     "mode": ("Hell oder Dunkel", ()),
     "wallpaper": ("Hintergrund", ("wallpaper",)),
@@ -102,6 +103,25 @@ def next_name(profiles: list[dict], active: str) -> str:
     """Reihum: Profil für Profil, danach „kein Profil“ und wieder von vorn."""
     names = [profile["name"] for profile in profiles if profile.get("enabled", True)] + [""]
     return names[(names.index(active) + 1) % len(names)] if active in names else names[0]
+
+
+def without_profiles(settings: dict) -> dict:
+    """„Alle Einstellungen“ umfasst nie die Profile selbst; sonst überschriebe ein Profil die Liste, in der es steht."""
+    return {key: copy.deepcopy(value) for key, value in (settings or {}).items() if key != "profiles"}
+
+
+def presets_to_profiles(existing: list[dict], presets: list[tuple[str, dict]]) -> list[dict]:
+    """Frühere Presets als Profile „Alle Einstellungen“ ohne Auslöser, also nur von Hand. Gleichnamige bleiben, wie sie
+    sind; ein Preset mit demselben Namen wie ein Profil kommt nicht doppelt hinzu."""
+    result = copy.deepcopy(existing)
+    taken = {profile["name"].lower() for profile in result}
+    for name, settings in presets:
+        if not name.strip() or name.strip().lower() in taken:
+            continue
+        result.append({"name": name.strip(), "enabled": True, "areas": ["all"],
+                       "values": {"all": without_profiles(settings)}, "triggers": {}})
+        taken.add(name.strip().lower())
+    return result
 
 
 def unique_name(name: str, profiles: list[dict]) -> str:

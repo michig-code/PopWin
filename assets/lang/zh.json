@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API 密钥",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "没有自己的密钥时，Nova 使用本页顶部的 Gemini 密钥。执行命令和修改文件前她总会先询问。你写的内容和她查看的内容会发送给 Google。她的记忆和聊天留在这台电脑上。",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "AI 需要 API 密钥（AI 与模型）",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "随时可在 设置 → 开始 中再次找到此设置。"
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "随时可在 设置 → 开始 中再次找到此设置。",
+  "Alle Einstellungen": "全部设置",
+  "Dauerhaft übernehmen": "永久应用",
+  "Importieren …": "导入 …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "没有触发条件的配置文件只在你选择时生效。勾选“全部设置”后，它取代以前的预设。“永久应用”会固定其数值，之后不再切换回去。",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "要永久应用“{}”的数值吗？这些方面的当前设置将被替换。",
+  "Profil exportieren": "导出配置文件",
+  "Profil importieren": "导入配置文件",
+  "Gespeicherte Einstellungen": "已保存的设置",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "以前的预设现在是勾选了“全部设置”的配置文件。在那里也可以永久应用、导出和导入。",
+  "Zu den Profilen": "前往配置文件",
+  "Teilen & Sicherungen": "分享与备份",
+  "Einstellungen weitergeben und automatische Sicherungen": "分享设置和自动备份",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "保存设置，并按应用、时间或屏幕切换",
+  "Dieses Profil gibt es nicht mehr.": "此配置文件已不存在。"
 }

@@ -35,6 +35,7 @@
 55. **Explorer:** doppelte Dateien finden, mehrere Dateien auf einmal umbenennen.
 56. **Taskbar-Player im One-UI-Stil:** Pille, aufklappende Karte mit Wellen in Cover-Farben, gestapelte Apps.
 57. **Einstellungen wie in Windows 11:** neun Kategorien, Kacheln zu Unterseiten, klickbarer Pfad, nichts mehr doppelt.
+58. **Presets und Profile vereint:** Profile mit „Alle Einstellungen“, dauerhaft übernehmen, Export und Import.
 
 ## Ideen für später
 

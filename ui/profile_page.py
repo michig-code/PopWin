@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QAbstractItemView, QCheckBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMessageBox, QPushButton, QWidget,
 )
 
@@ -38,8 +39,17 @@ class ProfilePage(QWidget):
             button.clicked.connect(handler)
             row.addWidget(button)
         form.addRow(row)
+        row = QHBoxLayout()
+        for label, handler in (("Dauerhaft übernehmen", self._apply_permanently), ("Exportieren …", self._export),
+                               ("Importieren …", self._import)):
+            button = QPushButton(i18n.translate(label), objectName="Secondary")
+            button.clicked.connect(handler)
+            row.addWidget(button)
+        form.addRow(row)
         page.note("Die Reihenfolge zählt: Treffen mehrere Profile zu, gilt das oberste. Ziehen ändert sie. Ein Wechsel von Hand "
                   "hält, bis sich bei einem Auslöser etwas ändert. Ohne passendes Profil stellt PopWin den Ausgangsstand wieder her.")
+        page.note("Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren "
+                  "Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.")
 
         form = page.group("Ausgewähltes Profil", full=True)
         self.area_boxes: dict[str, QCheckBox] = {}
@@ -150,7 +160,7 @@ class ProfilePage(QWidget):
         items = self._list()
         areas = ["theme", "mode", "wallpaper"]
         profile = {"name": profiles.unique_name(name, items), "enabled": True, "areas": areas,
-                   "values": self.ctx.profiles.capture(list(profiles.AREAS)), "triggers": {}}
+                   "values": self.ctx.profiles.capture(areas), "triggers": {}}  # weitere Bereiche merkt es beim Ankreuzen
         self._store(items + [profile])
         self.fill()
         self.listing.setCurrentRow(len(items))
@@ -160,7 +170,7 @@ class ProfilePage(QWidget):
         if profile is None:
             return
         items = self._list()
-        items[row]["values"] = self.ctx.profiles.capture(list(profiles.AREAS))
+        items[row]["values"] = self.ctx.profiles.capture(list(items[row].get("areas") or []))
         self._store(items)
         QMessageBox.information(self, "PopWin", i18n.translate("Das Profil merkt sich jetzt die aktuellen Einstellungen."))
 
@@ -202,6 +212,42 @@ class ProfilePage(QWidget):
         _row, profile = self._selected()
         if profile is not None:
             self.ctx.profiles.choose(profile["name"])
+
+    def _apply_permanently(self) -> None:
+        _row, profile = self._selected()
+        if profile is None:
+            return
+        if QMessageBox.question(self, "PopWin", i18n.translate("Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen "
+                                                               "in diesen Bereichen werden dabei ersetzt.").replace("{}", profile["name"])) \
+                != QMessageBox.StandardButton.Yes:
+            return
+        self.ctx.profiles.apply_permanently(profile["name"])
+
+    def _export(self) -> None:
+        _row, profile = self._selected()
+        if profile is None:
+            return
+        target, _ = QFileDialog.getSaveFileName(self, i18n.translate("Profil exportieren"),
+                                                str(Path.home() / f"PopWin {profile['name']}.json"), "PopWin (*.json)")
+        if target:
+            try:
+                self.ctx.profiles.export(profile["name"], Path(target))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "PopWin", str(exc))
+
+    def _import(self) -> None:
+        source, _ = QFileDialog.getOpenFileName(self, i18n.translate("Profil importieren"), str(Path.home()), "PopWin (*.json)")
+        if not source:
+            return
+        try:
+            name = self.ctx.profiles.import_file(Path(source))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "PopWin", str(exc))
+            return
+        self.fill()
+        names = [item["name"] for item in self._list()]
+        if name in names:
+            self.listing.setCurrentRow(names.index(name))
 
     def _delete(self) -> None:
         row, profile = self._selected()

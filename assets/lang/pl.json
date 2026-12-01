@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Klucz API Gemini",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Bez własnego klucza Nova używa klucza Gemini u góry tej strony. Przed poleceniami i zmianami w plikach zawsze pyta. To, co piszesz i co ogląda, trafia do Google. Jej pamięć i czat zostają na tym komputerze.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "AI potrzebuje klucza API (AI i modele)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tę konfigurację znajdziesz zawsze w Ustawienia → Start."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tę konfigurację znajdziesz zawsze w Ustawienia → Start.",
+  "Alle Einstellungen": "Wszystkie ustawienia",
+  "Dauerhaft übernehmen": "Zastosuj na stałe",
+  "Importieren …": "Importuj …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Profil bez wyzwalaczy działa tylko, gdy go wybierzesz. Z opcją „Wszystkie ustawienia” zastępuje dawne presety. „Zastosuj na stałe” ustala jego wartości bez późniejszego cofania.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "Zastosować na stałe wartości „{}”? Twoje obecne ustawienia w tych obszarach zostaną zastąpione.",
+  "Profil exportieren": "Eksportuj profil",
+  "Profil importieren": "Importuj profil",
+  "Gespeicherte Einstellungen": "Zapisane ustawienia",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Dawny preset to teraz profil z opcją „Wszystkie ustawienia”. Tam można go też zastosować na stałe, eksportować i importować.",
+  "Zu den Profilen": "Przejdź do profili",
+  "Teilen & Sicherungen": "Udostępnianie i kopie",
+  "Einstellungen weitergeben und automatische Sicherungen": "Udostępnianie ustawień i automatyczne kopie",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Zapisuj ustawienia i przełączaj je zależnie od aplikacji, godziny lub ekranów",
+  "Dieses Profil gibt es nicht mehr.": "Ten profil już nie istnieje."
 }

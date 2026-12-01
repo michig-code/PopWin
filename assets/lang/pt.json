@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Chave de API do Gemini",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Sem chave própria, a Nova usa a chave do Gemini no topo desta página. Ela sempre pergunta antes de comandos e alterações em arquivos. O que você escreve e o que ela vê vai para o Google. A memória e o chat ficam neste PC.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "A IA precisa de uma chave de API (IA e modelos)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Você encontra esta configuração a qualquer momento em Configurações → Início."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Você encontra esta configuração a qualquer momento em Configurações → Início.",
+  "Alle Einstellungen": "Todas as configurações",
+  "Dauerhaft übernehmen": "Aplicar permanentemente",
+  "Importieren …": "Importar …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Um perfil sem gatilhos só vale quando você o escolhe. Com “Todas as configurações” ele substitui as antigas predefinições. “Aplicar permanentemente” fixa os valores sem voltar atrás depois.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "Aplicar de forma fixa os valores de “{}”? Suas configurações atuais nessas áreas serão substituídas.",
+  "Profil exportieren": "Exportar perfil",
+  "Profil importieren": "Importar perfil",
+  "Gespeicherte Einstellungen": "Configurações salvas",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "O que antes era uma predefinição agora é um perfil com “Todas as configurações”. Lá também dá para aplicá-lo de forma fixa, exportar e importar.",
+  "Zu den Profilen": "Ir para os perfis",
+  "Teilen & Sicherungen": "Compartilhar e backups",
+  "Einstellungen weitergeben und automatische Sicherungen": "Compartilhar configurações e backups automáticos",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Salvar configurações e trocá-las por app, hora ou telas",
+  "Dieses Profil gibt es nicht mehr.": "Este perfil não existe mais."
 }

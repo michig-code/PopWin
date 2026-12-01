@@ -256,6 +256,13 @@ und die Qt-Teile ohne Bildschirm.
     - Autostart, Updates, Neu starten, Deaktivieren: System › Start & Updates.
     - „Einrichtung erneut starten“ und „Was ist neu?“ auf der Startseite.
     - Suche „Einrichtung“ oder „Autostart“ führt zu „Start & Updates“.
+11. Presets sind jetzt Profile:
+    - Wer vorher Presets hatte, findet sie nach dem ersten Start unter System › Profile, mit „Alle Einstellungen“ und
+      ohne Auslöser. Die Dateien unter `presets` bleiben liegen.
+    - Ein solches Profil wählen, dann „Kein Profil“: Alles springt auf den Stand davor zurück.
+    - „Dauerhaft übernehmen“: Die Werte bleiben, auch nach „Kein Profil“ und nach einem Neustart.
+    - Ein Profil exportieren, löschen, wieder importieren. Eine alte Preset- oder Teilen-Datei importieren.
+    - „Teilen & Sicherungen“ hat keinen Presets-Block mehr, der Knopf „Zu den Profilen“ springt dorthin.
 
 ## Änderungsnotizen (Version 4.5.0)
 

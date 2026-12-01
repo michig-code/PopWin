@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Clé API Gemini",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Sans clé à elle, Nova utilise la clé Gemini en haut de cette page. Elle demande toujours avant les commandes et les modifications de fichiers. Ce que tu écris et ce qu'elle regarde part chez Google. Sa mémoire et le chat restent sur ce PC.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "L'IA a besoin d'une clé API (IA et modèles)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tu retrouves cette configuration à tout moment dans Paramètres → Accueil."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Tu retrouves cette configuration à tout moment dans Paramètres → Accueil.",
+  "Alle Einstellungen": "Tous les réglages",
+  "Dauerhaft übernehmen": "Appliquer définitivement",
+  "Importieren …": "Importer …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Un profil sans déclencheur ne s'applique que si tu le choisis. Avec « Tous les réglages », il remplace les anciens préréglages. « Appliquer définitivement » fixe ses valeurs sans revenir en arrière ensuite.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "Appliquer définitivement les valeurs de « {} » ? Tes réglages actuels dans ces domaines seront remplacés.",
+  "Profil exportieren": "Exporter le profil",
+  "Profil importieren": "Importer un profil",
+  "Gespeicherte Einstellungen": "Réglages enregistrés",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Ce qui était un préréglage est désormais un profil avec « Tous les réglages ». Tu peux aussi l'y appliquer définitivement, l'exporter et l'importer.",
+  "Zu den Profilen": "Aller aux profils",
+  "Teilen & Sicherungen": "Partage et sauvegardes",
+  "Einstellungen weitergeben und automatische Sicherungen": "Partager les réglages et sauvegardes automatiques",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Enregistrer des réglages et les changer selon l'appli, l'heure ou les écrans",
+  "Dieses Profil gibt es nicht mehr.": "Ce profil n'existe plus."
 }

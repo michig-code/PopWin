@@ -77,14 +77,14 @@ PAGE_ALIASES: dict[str, str] = {
     "overview": "Übersicht",
     "start": "Übersicht",
     "allgemein": "Design",
-    "teilen": "Teilen & Presets",
-    "teilen & presets": "Teilen & Presets",
-    "presets": "Teilen & Presets",
-    "preset": "Teilen & Presets",
-    "backup": "Teilen & Presets",
-    "backups": "Teilen & Presets",
-    "export": "Teilen & Presets",
-    "import": "Teilen & Presets",
+    "teilen": "Teilen & Sicherungen",
+    "teilen & presets": "Teilen & Sicherungen",
+    "presets": "Profile",
+    "preset": "Profile",
+    "backup": "Teilen & Sicherungen",
+    "backups": "Teilen & Sicherungen",
+    "export": "Teilen & Sicherungen",
+    "import": "Teilen & Sicherungen",
     "rechtsklick-menü": "Kontextmenü",
     "suche mit ki": "KI & Modelle",
     "spielmodus": "Performance",
@@ -177,6 +177,8 @@ PAGE_ALIASES: dict[str, str] = {
     "deaktivieren": "Start & Updates",
     "neu starten": "Start & Updates",
     "gemini-key": "KI & Modelle",
+    "teilen & sicherungen": "Teilen & Sicherungen",
+    "sicherungen": "Teilen & Sicherungen",
 }
 
 THEME_PALETTES: dict[str, dict[str, tuple[str, str, str, str, str]]] = {
@@ -649,7 +651,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
         tabs.addTab(self._performance_page(), "Performance", G.CPU, "Leistungsstufe, Spielmodus, Windows entlasten")
         tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK, "Alle Kürzel an einem Ort, auch für Suche und Nova")
-        tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen je nach App, Uhrzeit oder Bildschirmen")
+        tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln")
         tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS, "Wo neue Fenster aufgehen")
         self.setup_tab = tabs.addTab(self._start_updates_page(), "Start & Updates", G.SETTINGS,
                                      "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren")
@@ -659,7 +661,7 @@ class SettingsWindow(NativeWindow):
         self.extensions_page = Page()
         tabs.addTab(self.extensions_page, "Erweiterungen", G.ADD, "Erweiterungen ein- und ausschalten")
         self._fill_extensions()
-        tabs.addTab(self._share_page(), "Teilen & Presets", G.SEND, "Presets, Teilen und automatische Sicherungen")
+        tabs.addTab(self._share_page(), "Teilen & Sicherungen", G.SEND, "Einstellungen weitergeben und automatische Sicherungen")
         tabs.addTab(self._diagnostics_page(), "Diagnose", G.LIST, "Fehler, Last und bereinigtes Log")
         tabs.addTab(self._beta_page(), "Beta", G.DEV, "Neue Funktionen zum Ausprobieren")
         self._refresh_setup()
@@ -2512,7 +2514,7 @@ class SettingsWindow(NativeWindow):
         form = page.group("Häufig gebraucht", full=True)
         jumps = QGridLayout()
         jumps.setSpacing(8)
-        for number, label in enumerate(("Themes", "Topbar", "Taskbar", "Hintergrund", "Teilen & Presets", "Nova")):
+        for number, label in enumerate(("Themes", "Topbar", "Taskbar", "Hintergrund", "Profile", "Nova")):
             button = QPushButton(i18n.translate(label).replace("&", "&&"), objectName="Secondary")  # „&“ sonst Kürzel
             button.setMinimumHeight(40)
             button.clicked.connect(lambda _=False, name=label: self.open_named(name))
@@ -2532,27 +2534,14 @@ class SettingsWindow(NativeWindow):
         return page
 
     def _share_page(self) -> Page:
-        """Eigene Einstellungen als Preset merken oder als Datei an Freunde weitergeben."""
+        """Einstellungen als Datei weitergeben und automatische Sicherungen. Gespeicherte Stände sind jetzt Profile."""
         page = Page()
-        form = page.group("Presets")
-        self.preset_name = QLineEdit()
-        self.preset_name.setPlaceholderText("Name, z. B. „Gaming“ oder „Arbeit“")
-        save = QPushButton("Aktuelle Einstellungen als Preset speichern", objectName="Primary")
-        save.clicked.connect(self._save_preset)
-        form.addRow("Name", self.preset_name)
-        form.addRow(save)
-        self.preset_list = QListWidget()
-        self.preset_list.setFixedHeight(150)
-        self.preset_list.itemDoubleClicked.connect(lambda _item: self._load_preset())
-        form.addRow(self.preset_list)
-        row = QHBoxLayout()
-        for label, handler in (("Laden", self._load_preset), ("Exportieren …", self._export_preset),
-                               ("Löschen", self._delete_preset)):
-            button = QPushButton(label, objectName="Secondary")
-            button.clicked.connect(handler)
-            row.addWidget(button)
-        form.addRow(row)
-        self._fill_presets()
+        form = page.group("Gespeicherte Einstellungen")
+        form.addRow(page.text("Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich "
+                              "auch fest übernehmen, exportieren und importieren."))
+        profiles_button = QPushButton("Zu den Profilen", objectName="Secondary")
+        profiles_button.clicked.connect(lambda: self.open_named("Profile"))
+        form.addRow(profiles_button)
 
         form = page.group("Mit anderen teilen")
         export = QPushButton("Einstellungen exportieren …", objectName="Secondary")
@@ -2595,35 +2584,9 @@ class SettingsWindow(NativeWindow):
             return
         self.ctx.restart_ui()
 
-    def _fill_presets(self) -> None:
-        self.preset_list.clear()
-        for name in config_manager.list_presets():
-            self.preset_list.addItem(name)
-
-    def _picked_preset(self) -> str:
-        item = self.preset_list.currentItem()
-        if item is None:
-            QMessageBox.information(self, "PopWin", "Bitte wähle zuerst ein Preset aus der Liste.")
-            return ""
-        return item.text()
-
-    def _save_preset(self) -> None:
-        name = self.preset_name.text()
-        try:
-            path = config_manager.preset_file(name)
-        except ValueError as exc:
-            QMessageBox.information(self, "PopWin", str(exc))
-            return
-        if path.exists() and QMessageBox.question(
-                self, "PopWin", f"Das Preset „{path.stem}“ gibt es schon. Überschreiben?") != QMessageBox.StandardButton.Yes:
-            return
-        config_manager.save_preset(self.ctx.config, name)
-        self.preset_name.clear()
-        self._fill_presets()
-
     def _apply_file(self, path: Path, what: str) -> None:
         if QMessageBox.question(self, "PopWin", f"{what} übernehmen? Deine jetzigen Einstellungen werden dabei ersetzt. "
-                                "Tipp: Speichere sie vorher als Preset.") != QMessageBox.StandardButton.Yes:
+                                "Tipp: Leg vorher ein Profil mit „Alle Einstellungen“ an.") != QMessageBox.StandardButton.Yes:
             return
         try:
             config_manager.import_settings(self.ctx.config, path)
@@ -2634,26 +2597,6 @@ class SettingsWindow(NativeWindow):
         self._refresh_monitor_pages()
         if QMessageBox.question(self, "PopWin", "Übernommen. PopWin jetzt neu starten, damit wirklich alles passt?")                 == QMessageBox.StandardButton.Yes:
             self.ctx.restart_ui()
-
-    def _load_preset(self) -> None:
-        name = self._picked_preset()
-        if name:
-            self._apply_file(config_manager.preset_file(name), f"Preset „{name}“")
-
-    def _delete_preset(self) -> None:
-        name = self._picked_preset()
-        if name and QMessageBox.question(self, "PopWin", f"Preset „{name}“ löschen?") == QMessageBox.StandardButton.Yes:
-            config_manager.delete_preset(name)
-            self._fill_presets()
-
-    def _export_preset(self) -> None:
-        name = self._picked_preset()
-        if not name:
-            return
-        target, _ = QFileDialog.getSaveFileName(self, "Preset exportieren", str(Path.home() / f"PopWin {name}.json"),
-                                                "PopWin-Einstellungen (*.json)")
-        if target:
-            Path(target).write_bytes(config_manager.preset_file(name).read_bytes())
 
     def _export_settings(self) -> None:
         target, _ = QFileDialog.getSaveFileName(self, "Einstellungen exportieren", str(Path.home() / "PopWin Einstellungen.json"),

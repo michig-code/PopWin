@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Gemini API key",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Without her own key, Nova uses the Gemini key at the top of this page. She always asks before commands and file changes. What you write and what she looks at goes to Google. Her memory and the chat stay on this PC.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "The AI needs an API key (AI & models)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "You can find this setup again anytime under Settings → Start."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "You can find this setup again anytime under Settings → Start.",
+  "Alle Einstellungen": "All settings",
+  "Dauerhaft übernehmen": "Apply permanently",
+  "Importieren …": "Import …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "A profile without triggers only applies when you choose it. With “All settings” it replaces the former presets. “Apply permanently” sets its values for good, without switching back later.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "Apply the values of “{}” permanently? Your current settings in these areas will be replaced.",
+  "Profil exportieren": "Export profile",
+  "Profil importieren": "Import profile",
+  "Gespeicherte Einstellungen": "Saved settings",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "What used to be a preset is now a profile with “All settings”. There you can also apply it permanently, export and import it.",
+  "Zu den Profilen": "Go to profiles",
+  "Teilen & Sicherungen": "Sharing & backups",
+  "Einstellungen weitergeben und automatische Sicherungen": "Share settings and automatic backups",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Save settings and switch them by app, time or screens",
+  "Dieses Profil gibt es nicht mehr.": "This profile no longer exists."
 }

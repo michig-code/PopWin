@@ -1807,5 +1807,19 @@
   "Gemini API-Key": "Clave de API de Gemini",
   "Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Sin clave propia, Nova usa la clave de Gemini de arriba en esta página. Siempre pregunta antes de comandos y cambios en archivos. Lo que escribes y lo que mira va a Google. Su memoria y el chat se quedan en este PC.",
   "Für die KI braucht es einen API-Key (KI & Modelle)": "La IA necesita una clave de API (IA y modelos)",
-  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Encontrarás esta configuración en cualquier momento en Ajustes → Inicio."
+  "Diese Einrichtung findest du jederzeit wieder unter Einstellungen → Start.": "Encontrarás esta configuración en cualquier momento en Ajustes → Inicio.",
+  "Alle Einstellungen": "Todos los ajustes",
+  "Dauerhaft übernehmen": "Aplicar de forma permanente",
+  "Importieren …": "Importar …",
+  "Ein Profil ohne Auslöser gilt nur, wenn du es wählst. Mit „Alle Einstellungen“ ersetzt es die früheren Presets. „Dauerhaft übernehmen“ setzt seine Werte fest, ohne später zurückzuschalten.": "Un perfil sin disparadores solo se aplica cuando lo eliges. Con «Todos los ajustes» sustituye a los antiguos preajustes. «Aplicar de forma permanente» fija sus valores sin volver atrás después.",
+  "Die Werte von „{}“ fest übernehmen? Deine jetzigen Einstellungen in diesen Bereichen werden dabei ersetzt.": "¿Aplicar de forma fija los valores de «{}»? Tus ajustes actuales en estas áreas se sustituirán.",
+  "Profil exportieren": "Exportar perfil",
+  "Profil importieren": "Importar perfil",
+  "Gespeicherte Einstellungen": "Ajustes guardados",
+  "Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich auch fest übernehmen, exportieren und importieren.": "Lo que antes era un preajuste ahora es un perfil con «Todos los ajustes». Allí también se puede aplicar de forma fija, exportar e importar.",
+  "Zu den Profilen": "Ir a los perfiles",
+  "Teilen & Sicherungen": "Compartir y copias",
+  "Einstellungen weitergeben und automatische Sicherungen": "Compartir ajustes y copias automáticas",
+  "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln": "Guardar ajustes y cambiarlos según la app, la hora o las pantallas",
+  "Dieses Profil gibt es nicht mehr.": "Este perfil ya no existe."
 }
