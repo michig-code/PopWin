@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "{} 件のファイルの名前を変更",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "{} グループが見つかりました。重複分は合計 {} です。",
   "{} in den Papierkorb": "{} 件をごみ箱へ",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "各グループに少なくとも 1 つのファイルを残す必要があります。"
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "各グループに少なくとも 1 つのファイルを残す必要があります。",
+  "Diagnose": "診断",
+  "Fehler und Warnungen": "エラーと警告",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "エラー時に短い通知を表示",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "上が今回のセッション、下が前回のセッションのメッセージです。ダブルクリックでコピーします。",
+  "Last von PopWin": "PopWin の負荷",
+  "Log exportieren (bereinigt) …": "ログをエクスポート（匿名化）…",
+  "Log-Ordner öffnen": "ログフォルダーを開く",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "エクスポート時、PopWin はユーザー名、ユーザーフォルダー内のパス、メールアドレスをプレースホルダーに置き換えます。キー、メモ、Nova の接続は含まれません。",
+  "Diese Sitzung": "今回のセッション",
+  "Letzte Sitzung": "前回のセッション",
+  "Keine PopWin-Prozesse gefunden": "PopWin のプロセスが見つかりません",
+  "Log exportieren": "ログをエクスポート",
+  "Export nicht möglich": "エクスポートできません",
+  "Etwas ist schiefgelaufen": "問題が発生しました",
+  "Details unter Diagnose": "詳細は「診断」で"
 }

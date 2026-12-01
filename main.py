@@ -39,6 +39,8 @@ from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E4
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
+from core.diagnostics import SESSION_MARK, DiagnosticHub  # noqa: E402
+from ui.error_hint import ErrorHint  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
 from config import config_manager  # noqa: E402
 from core.version import VERSION  # noqa: E402
@@ -155,6 +157,11 @@ class PopWinApp(QObject):
 
         self.wallpaper = wallpapers.WallpaperPlayer(self)
         self.placer = WindowPlacer(self)  # Fenster-Regeln und „nicht unter die Leisten“
+        # Fehler nicht still verschlucken: sammeln für die Diagnose-Seite und kurz darauf hinweisen
+        self.diagnostics = DiagnosticHub(self)
+        logging.getLogger().addHandler(self.diagnostics.handler)
+        self.error_hint = ErrorHint(self)
+        self.diagnostics.error.connect(self.error_hint.show_error)
         self._scheduled_mode = ""  # was die Uhr zuletzt verlangt hat; nur ein Wechsel davon schaltet um
         self._mode_timer = QTimer(self, interval=60_000)
         self._mode_timer.timeout.connect(self._follow_clock)
@@ -614,6 +621,7 @@ class PopWinApp(QObject):
         QApplication.quit()
 
     def shutdown(self) -> None:
+        logging.getLogger().removeHandler(self.diagnostics.handler)
         self.wallpaper.stop()
         self.desktop_groups.stop()
         if self._closed:
@@ -662,6 +670,7 @@ def create_application(argv: list[str]) -> QApplication:
 def main() -> int:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     _setup_logging()
+    log.info(SESSION_MARK)  # die Diagnose-Seite trennt daran diese von der letzten Sitzung
     if os.environ.get("POPWIN_SMOKE"):  # Build-Test: Alles lädt, ohne Leisten und ohne das laufende PopWin zu stören.
         app = create_application(sys.argv)
         PopWinApp()

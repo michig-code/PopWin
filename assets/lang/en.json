@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "Rename {} files",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "Found {} groups, {} taken up twice in total.",
   "{} in den Papierkorb": "{} to the Recycle Bin",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "At least one file must remain in every group."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "At least one file must remain in every group.",
+  "Diagnose": "Diagnostics",
+  "Fehler und Warnungen": "Errors and warnings",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Show a short notice when something goes wrong",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "This session’s messages are at the top, the last session’s below. Double-click copies a message.",
+  "Last von PopWin": "PopWin load",
+  "Log exportieren (bereinigt) …": "Export log (cleaned) …",
+  "Log-Ordner öffnen": "Open log folder",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "When exporting, PopWin replaces your user name, paths in your user folder and e-mail addresses with placeholders. Keys, notes and Nova connections are never included.",
+  "Diese Sitzung": "This session",
+  "Letzte Sitzung": "Last session",
+  "Keine PopWin-Prozesse gefunden": "No PopWin processes found",
+  "Log exportieren": "Export log",
+  "Export nicht möglich": "Export not possible",
+  "Etwas ist schiefgelaufen": "Something went wrong",
+  "Details unter Diagnose": "Details in Diagnostics"
 }

@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "重命名 {} 个文件",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "找到 {} 组，共有 {} 重复占用。",
   "{} in den Papierkorb": "{} 个移到回收站",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "每组至少要保留一个文件。"
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "每组至少要保留一个文件。",
+  "Diagnose": "诊断",
+  "Fehler und Warnungen": "错误和警告",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "出错时显示简短提示",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "上方是本次会话的消息，下方是上次会话的。双击可复制消息。",
+  "Last von PopWin": "PopWin 负载",
+  "Log exportieren (bereinigt) …": "导出日志（已清理）…",
+  "Log-Ordner öffnen": "打开日志文件夹",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "导出时，PopWin 会用占位符替换你的用户名、用户文件夹中的路径和电子邮件地址。密钥、笔记和 Nova 连接永远不会包含在内。",
+  "Diese Sitzung": "本次会话",
+  "Letzte Sitzung": "上次会话",
+  "Keine PopWin-Prozesse gefunden": "未找到 PopWin 进程",
+  "Log exportieren": "导出日志",
+  "Export nicht möglich": "无法导出",
+  "Etwas ist schiefgelaufen": "出了点问题",
+  "Details unter Diagnose": "详情见“诊断”"
 }

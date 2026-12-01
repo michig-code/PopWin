@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "{} Dateien umbenennen",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "{} Gruppen gefunden, zusammen {} doppelt belegt.",
   "{} in den Papierkorb": "{} in den Papierkorb",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In jeder Gruppe muss mindestens eine Datei übrig bleiben."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In jeder Gruppe muss mindestens eine Datei übrig bleiben.",
+  "Diagnose": "Diagnose",
+  "Fehler und Warnungen": "Fehler und Warnungen",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Bei Fehlern einen kurzen Hinweis zeigen",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.",
+  "Last von PopWin": "Last von PopWin",
+  "Log exportieren (bereinigt) …": "Log exportieren (bereinigt) …",
+  "Log-Ordner öffnen": "Log-Ordner öffnen",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.",
+  "Diese Sitzung": "Diese Sitzung",
+  "Letzte Sitzung": "Letzte Sitzung",
+  "Keine PopWin-Prozesse gefunden": "Keine PopWin-Prozesse gefunden",
+  "Log exportieren": "Log exportieren",
+  "Export nicht möglich": "Export nicht möglich",
+  "Etwas ist schiefgelaufen": "Etwas ist schiefgelaufen",
+  "Details unter Diagnose": "Details unter Diagnose"
 }

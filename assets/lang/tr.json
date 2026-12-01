@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "{} dosyayı yeniden adlandır",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "{} grup bulundu, toplam {} yinelenmiş.",
   "{} in den Papierkorb": "{} Geri Dönüşüm Kutusu’na",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "Her grupta en az bir dosya kalmalı."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "Her grupta en az bir dosya kalmalı.",
+  "Diagnose": "Tanılama",
+  "Fehler und Warnungen": "Hatalar ve uyarılar",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Hata olduğunda kısa bir bildirim göster",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "Üstte bu oturumun, altında önceki oturumun iletileri var. Çift tıklama iletiyi kopyalar.",
+  "Last von PopWin": "PopWin yükü",
+  "Log exportieren (bereinigt) …": "Günlüğü dışa aktar (temizlenmiş) …",
+  "Log-Ordner öffnen": "Günlük klasörünü aç",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Dışa aktarırken PopWin kullanıcı adını, kullanıcı klasöründeki yolları ve e-posta adreslerini yer tutucularla değiştirir. Anahtarlar, notlar ve Nova bağlantıları asla dahil edilmez.",
+  "Diese Sitzung": "Bu oturum",
+  "Letzte Sitzung": "Önceki oturum",
+  "Keine PopWin-Prozesse gefunden": "PopWin işlemi bulunamadı",
+  "Log exportieren": "Günlüğü dışa aktar",
+  "Export nicht möglich": "Dışa aktarılamadı",
+  "Etwas ist schiefgelaufen": "Bir şeyler ters gitti",
+  "Details unter Diagnose": "Ayrıntılar Tanılama’da"
 }

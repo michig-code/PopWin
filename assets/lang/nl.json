@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "{} bestanden hernoemen",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "{} groepen gevonden, samen {} dubbel bezet.",
   "{} in den Papierkorb": "{} naar de prullenbak",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In elke groep moet minstens één bestand overblijven."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In elke groep moet minstens één bestand overblijven.",
+  "Diagnose": "Diagnose",
+  "Fehler und Warnungen": "Fouten en waarschuwingen",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Bij fouten een korte melding tonen",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "Bovenaan staan de meldingen van deze sessie, daaronder die van de vorige. Dubbelklik kopieert een melding.",
+  "Last von PopWin": "Belasting door PopWin",
+  "Log exportieren (bereinigt) …": "Log exporteren (opgeschoond) …",
+  "Log-Ordner öffnen": "Logmap openen",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Bij het exporteren vervangt PopWin je gebruikersnaam, paden in je gebruikersmap en e-mailadressen door tijdelijke aanduidingen. Sleutels, notities en Nova-verbindingen worden nooit meegenomen.",
+  "Diese Sitzung": "Deze sessie",
+  "Letzte Sitzung": "Vorige sessie",
+  "Keine PopWin-Prozesse gefunden": "Geen PopWin-processen gevonden",
+  "Log exportieren": "Log exporteren",
+  "Export nicht möglich": "Exporteren niet mogelijk",
+  "Etwas ist schiefgelaufen": "Er is iets misgegaan",
+  "Details unter Diagnose": "Details onder Diagnose"
 }

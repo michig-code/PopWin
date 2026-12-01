@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "Zmień nazwy {} plików",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "Znaleziono {} grup, łącznie {} zajętych podwójnie.",
   "{} in den Papierkorb": "{} do Kosza",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "W każdej grupie musi pozostać co najmniej jeden plik."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "W każdej grupie musi pozostać co najmniej jeden plik.",
+  "Diagnose": "Diagnostyka",
+  "Fehler und Warnungen": "Błędy i ostrzeżenia",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Pokazuj krótką informację przy błędach",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "U góry komunikaty tej sesji, poniżej poprzedniej. Dwuklik kopiuje komunikat.",
+  "Last von PopWin": "Obciążenie PopWin",
+  "Log exportieren (bereinigt) …": "Eksportuj dziennik (oczyszczony) …",
+  "Log-Ordner öffnen": "Otwórz folder dziennika",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Podczas eksportu PopWin zastępuje nazwę użytkownika, ścieżki w folderze użytkownika i adresy e-mail symbolami zastępczymi. Klucze, notatki i połączenia Nova nigdy nie są dołączane.",
+  "Diese Sitzung": "Ta sesja",
+  "Letzte Sitzung": "Poprzednia sesja",
+  "Keine PopWin-Prozesse gefunden": "Nie znaleziono procesów PopWin",
+  "Log exportieren": "Eksportuj dziennik",
+  "Export nicht möglich": "Eksport niemożliwy",
+  "Etwas ist schiefgelaufen": "Coś poszło nie tak",
+  "Details unter Diagnose": "Szczegóły w Diagnostyce"
 }

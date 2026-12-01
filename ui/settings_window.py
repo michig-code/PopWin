@@ -22,7 +22,8 @@ from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
 from core.nova_controller import NOVA_KEY
 from core.nova_voice import VOICES
-from core.paths import DATA_DIR, app_shortcut
+from core.paths import DATA_DIR, LOG_DIR, app_shortcut
+from core import diagnostics
 from core.process_trim import CANDIDATES
 from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
@@ -464,6 +465,7 @@ class SettingsWindow(NativeWindow):
         self.tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL)
         self.tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET)
         self.tabs.addTab(self._performance_page(), "Performance", G.CPU)
+        self.tabs.addTab(self._diagnostics_page(), "Diagnose", G.LIST)
 
         self.tabs.addSection("Datenschutz & Erweitert")
         self.tabs.addTab(self._privacy_page(), "Datenschutz", G.LOCK)
@@ -541,6 +543,8 @@ class SettingsWindow(NativeWindow):
         self.page_icon.setPixmap(glyph_icon(glyph, 20, active_color).pixmap(20, 20) if glyph else QPixmap())
         self.page_title.setText(self.tabs.tabLabel(page_index))
         self.page_category.setText("· " + self.tabs.tabCategory(page_index))
+        if self.tabs.widget(page_index) is getattr(self, "diagnostics_page", None):
+            QTimer.singleShot(0, self._fill_diagnostics)  # erst sichtbar, dann messen
 
     def _refresh_nav_icons(self) -> None:
         active_color, inactive_color = self._icon_colors()
@@ -1540,6 +1544,97 @@ class SettingsWindow(NativeWindow):
         form.addRow(NetworkStats(self.ctx))
         page.note("Der Test lädt bis zu 50 MB von Cloudflare und sendet 8 MB dorthin. Die Ergebnisse bleiben auf diesem PC.")
         return page
+
+    # --- Diagnose ---------------------------------------------------------------------
+    def _diagnostics_page(self) -> Page:
+        page = self.diagnostics_page = Page()
+        form = page.group("Fehler und Warnungen", full=True)
+        form.addRow(self._check("diagnostics.hints", "Bei Fehlern einen kurzen Hinweis zeigen"))
+        self.problem_list = QListWidget()
+        self.problem_list.setFixedHeight(190)
+        self.problem_list.setWordWrap(True)
+        form.addRow(self.problem_list)
+        page.note("Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.")
+        self.problem_list.itemDoubleClicked.connect(lambda item: QGuiApplication.clipboard().setText(item.toolTip()))
+        form = page.group("Last von PopWin", full=True)
+        self.load_list = QListWidget()
+        self.load_list.setFixedHeight(130)
+        form.addRow(self.load_list)
+        form = page.group("System", full=True)
+        self.system_label = QLabel(objectName="Muted", wordWrap=True)
+        self.system_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        form.addRow(self.system_label)
+        row = QHBoxLayout()
+        export = QPushButton("Log exportieren (bereinigt) …", objectName="Primary")
+        export.clicked.connect(self._export_diagnostics)
+        folder = QPushButton("Log-Ordner öffnen", objectName="Secondary")
+        folder.clicked.connect(lambda: win_api.shell_open(str(LOG_DIR)))
+        refresh = QPushButton("Aktualisieren", objectName="Secondary")
+        refresh.clicked.connect(self._fill_diagnostics)
+        for button in (export, folder, refresh):
+            row.addWidget(button)
+        form.addRow(row)
+        page.note("Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch "
+                  "Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.")
+        self._processes: dict[int, object] = {}
+        self._load_timer = QTimer(self, interval=2000)
+        self._load_timer.timeout.connect(self._fill_load)
+        return page
+
+    def _diagnostic_info(self) -> dict:
+        screens = [(screen.name(), screen.size().width(), screen.size().height(), screen.devicePixelRatio())
+                   for screen in QGuiApplication.screens()]
+        return diagnostics.system_info(VERSION, screens, is_dev())
+
+    def _fill_diagnostics(self) -> None:
+        self.problem_list.clear()
+        hub = getattr(self.ctx, "diagnostics", None)
+        now = list(hub.records) if hub is not None else []
+        before = diagnostics.last_session_problems(LOG_DIR)
+        for title, entries in (("Diese Sitzung", now), ("Letzte Sitzung", before)):
+            header = QListWidgetItem(i18n.translate(title) + f" · {len(entries)}")
+            header.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.problem_list.addItem(header)
+            for entry in reversed(entries[-60:]):
+                text = diagnostics.format_entry(entry)
+                item = QListWidgetItem(text.splitlines()[0][:180])
+                item.setToolTip(diagnostics.sanitize(text))
+                self.problem_list.addItem(item)
+        info = self._diagnostic_info()
+        self.system_label.setText("\n".join(f"{key}: {', '.join(value) if isinstance(value, list) else value}"
+                                             for key, value in info.items()))
+        self._fill_load()
+
+    def _fill_load(self) -> None:
+        """RAM und CPU der PopWin-Prozesse. CPU braucht zwei Messungen, deshalb bleiben die Prozesse gemerkt."""
+        import psutil
+        if not self.diagnostics_page.isVisible():
+            self._load_timer.stop()
+            return
+        self._load_timer.start()
+        for process in psutil.process_iter():
+            if process.pid not in self._processes:
+                self._processes[process.pid] = process
+        self._processes = {pid: process for pid, process in self._processes.items() if process.is_running()}
+        rows = diagnostics.popwin_processes(self._processes.values())
+        self.load_list.clear()
+        for part, memory, cpu in rows:
+            self.load_list.addItem(f"{part}: {memory:.0f} MB · CPU {cpu:.0f} %")
+        if not rows:
+            self.load_list.addItem(i18n.translate("Keine PopWin-Prozesse gefunden"))
+
+    def _export_diagnostics(self) -> None:
+        target, _filter = QFileDialog.getSaveFileName(self, i18n.translate("Log exportieren"),
+                                                      str(Path.home() / "Desktop" / diagnostics.default_export_name()),
+                                                      "ZIP (*.zip)")
+        if not target:
+            return
+        try:
+            diagnostics.export_zip(Path(target), LOG_DIR, self._diagnostic_info(), config_manager.shareable(self.ctx.config.data))
+        except OSError as exc:
+            QMessageBox.warning(self, "PopWin", f"{i18n.translate('Export nicht möglich')}: {exc}")
+            return
+        win_api.shell_open("explorer.exe", f'/select,"{target}"')
 
     def _performance_page(self) -> Page:
         page = Page()

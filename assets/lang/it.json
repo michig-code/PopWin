@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "Rinomina {} file",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "Trovati {} gruppi, {} occupati in doppio in totale.",
   "{} in den Papierkorb": "{} nel Cestino",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In ogni gruppo deve restare almeno un file."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "In ogni gruppo deve restare almeno un file.",
+  "Diagnose": "Diagnostica",
+  "Fehler und Warnungen": "Errori e avvisi",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Mostra un breve avviso in caso di errore",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "In alto i messaggi di questa sessione, sotto quelli della precedente. Un doppio clic copia il messaggio.",
+  "Last von PopWin": "Carico di PopWin",
+  "Log exportieren (bereinigt) …": "Esporta log (ripulito) …",
+  "Log-Ordner öffnen": "Apri cartella log",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Durante l’esportazione PopWin sostituisce il nome utente, i percorsi della cartella utente e gli indirizzi e-mail con segnaposto. Chiavi, note e connessioni di Nova non sono mai incluse.",
+  "Diese Sitzung": "Questa sessione",
+  "Letzte Sitzung": "Sessione precedente",
+  "Keine PopWin-Prozesse gefunden": "Nessun processo PopWin trovato",
+  "Log exportieren": "Esporta log",
+  "Export nicht möglich": "Esportazione non riuscita",
+  "Etwas ist schiefgelaufen": "Qualcosa è andato storto",
+  "Details unter Diagnose": "Dettagli in Diagnostica"
 }

@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "Renombrar {} archivos",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "Se encontraron {} grupos, {} ocupados por duplicado en total.",
   "{} in den Papierkorb": "{} a la papelera",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "En cada grupo debe quedar al menos un archivo."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "En cada grupo debe quedar al menos un archivo.",
+  "Diagnose": "Diagnóstico",
+  "Fehler und Warnungen": "Errores y advertencias",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Mostrar un aviso breve cuando algo falle",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "Arriba están los mensajes de esta sesión y debajo los de la anterior. Un doble clic copia el mensaje.",
+  "Last von PopWin": "Carga de PopWin",
+  "Log exportieren (bereinigt) …": "Exportar registro (limpio) …",
+  "Log-Ordner öffnen": "Abrir carpeta de registros",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "Al exportar, PopWin sustituye tu nombre de usuario, las rutas de tu carpeta de usuario y las direcciones de correo por marcadores. Las claves, notas y conexiones de Nova nunca se incluyen.",
+  "Diese Sitzung": "Esta sesión",
+  "Letzte Sitzung": "Sesión anterior",
+  "Keine PopWin-Prozesse gefunden": "No se encontraron procesos de PopWin",
+  "Log exportieren": "Exportar registro",
+  "Export nicht möglich": "No se pudo exportar",
+  "Etwas ist schiefgelaufen": "Algo ha salido mal",
+  "Details unter Diagnose": "Detalles en Diagnóstico"
 }

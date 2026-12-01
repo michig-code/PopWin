@@ -1649,5 +1649,20 @@
   "{} Dateien umbenennen": "Renommer {} fichiers",
   "{} Gruppen gefunden, zusammen {} doppelt belegt.": "{} groupes trouvés, {} occupés en double au total.",
   "{} in den Papierkorb": "{} vers la corbeille",
-  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "Au moins un fichier doit rester dans chaque groupe."
+  "In jeder Gruppe muss mindestens eine Datei übrig bleiben.": "Au moins un fichier doit rester dans chaque groupe.",
+  "Diagnose": "Diagnostic",
+  "Fehler und Warnungen": "Erreurs et avertissements",
+  "Bei Fehlern einen kurzen Hinweis zeigen": "Afficher une courte notification en cas d’erreur",
+  "Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.": "En haut les messages de cette session, en dessous ceux de la précédente. Un double-clic copie le message.",
+  "Last von PopWin": "Charge de PopWin",
+  "Log exportieren (bereinigt) …": "Exporter le journal (nettoyé) …",
+  "Log-Ordner öffnen": "Ouvrir le dossier des journaux",
+  "Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.": "À l’export, PopWin remplace ton nom d’utilisateur, les chemins de ton dossier utilisateur et les adresses e-mail par des espaces réservés. Les clés, notes et connexions Nova ne sont jamais incluses.",
+  "Diese Sitzung": "Cette session",
+  "Letzte Sitzung": "Session précédente",
+  "Keine PopWin-Prozesse gefunden": "Aucun processus PopWin trouvé",
+  "Log exportieren": "Exporter le journal",
+  "Export nicht möglich": "Export impossible",
+  "Etwas ist schiefgelaufen": "Un problème est survenu",
+  "Details unter Diagnose": "Détails dans Diagnostic"
 }
