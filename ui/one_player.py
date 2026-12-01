@@ -11,14 +11,15 @@ import colorsys
 import math
 import time
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-    QRadialGradient,
+    QRadialGradient, QRegion,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core import i18n
+from ui.animation import duration_of
 from ui.base import G, PopupPanel, icon_for_target, themed_menu
 
 PILL_STYLE, SLIM_STYLE = "oneui_pill", "oneui_slim"
@@ -722,6 +723,7 @@ class PlayerPopup(PopupPanel):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(6)
         self.front = ""  # App der vorderen Karte
+        self._after_grow = None  # was nach dem Wachsen oder Schrumpfen passiert (etwa verstecken)
         self.sessions: list[dict] = []
         self.cards: list[PlayerCard] = []
         self._shape: tuple = ()
@@ -767,8 +769,18 @@ class PlayerPopup(PopupPanel):
     def open_at(self, anchor: QWidget) -> None:
         if not self.sessions:
             return
+        self._place(anchor)
+        self._grow_to(1.0)
+
+    def _place(self, anchor: QWidget) -> None:
+        """Karte an ihren Platz über der Pille stellen, noch ganz in die Pille zusammengezogen."""
         self.rebuild()
         self.show_at(anchor, bar_gap=8)
+        self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _reveal
+        self.setWindowOpacity(1.0)
+        self._anchor = anchor
+        self._progress = 0.0
+        self._reveal(0.0)
 
     def wheelEvent(self, event) -> None:
         """Mausrad blättert durch die Apps im Stapel."""
@@ -778,27 +790,94 @@ class PlayerPopup(PopupPanel):
             self.bring_to_front(apps[step % len(apps)])
         event.accept()
 
+    # --- Aus der Pille wachsen ------------------------------------------------------------
+    def _pill_rect(self) -> QRectF:
+        """Die Pille in Koordinaten der Karte; liegt sie außerhalb, ein schmaler Streifen am Rand zur Leiste hin."""
+        anchor = getattr(self, "_anchor", None)
+        full = QRectF(self.rect())
+        if anchor is None:
+            return QRectF(full.center().x() - 40, full.bottom() - 30, 80, 30)
+        top_left = self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))
+        pill = QRectF(top_left.x(), top_left.y(), anchor.width(), anchor.height())
+        left = max(full.left(), min(pill.left(), full.right() - pill.width()))
+        height = min(pill.height(), full.height())
+        top = full.bottom() - height if pill.top() >= full.center().y() else full.top()
+        return QRectF(left, top, min(pill.width(), full.width()), height)
+
+    def _reveal(self, progress: float) -> None:
+        """Zeigt die Karte so weit gewachsen, wie `progress` (0 = Pille, 1 = ganz offen) sagt."""
+        self._progress = max(0.0, min(1.0, progress))
+        if self._progress >= 1.0:
+            self.clearMask()
+            self.setWindowOpacity(1.0)
+            return
+        eased = 1 - (1 - self._progress) ** 3  # schnell heraus, weich ankommen
+        start, end = self._pill_rect(), QRectF(self.rect())
+        rect = QRectF(start.left() + (end.left() - start.left()) * eased, start.top() + (end.top() - start.top()) * eased,
+                      start.width() + (end.width() - start.width()) * eased,
+                      start.height() + (end.height() - start.height()) * eased)
+        radius = start.height() / 2 + (CARD_RADIUS - start.height() / 2) * eased
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        self.setWindowOpacity(0.35 + 0.65 * eased)
+
+    def _grow_to(self, target: float, after=None) -> None:
+        """Weich von der jetzigen Größe zu `target`; ohne Animationen sofort."""
+        animation = getattr(self, "_grow", None)
+        if animation is None:
+            animation = self._grow = QVariantAnimation(self)
+            animation.setEasingCurve(QEasingCurve.Type.Linear)  # die Kurve steckt in _reveal
+            animation.valueChanged.connect(lambda value: self._reveal(float(value)))
+            animation.finished.connect(lambda: self._after_grow() if self._after_grow else None)
+        animation.stop()
+        self._after_grow = after
+        length = duration_of(self.ctx.config)
+        if not length:
+            self._reveal(target)
+            if after is not None:
+                after()
+            return
+        animation.setDuration(max(120, round((length + 80) * abs(target - self._progress))))
+        animation.setStartValue(self._progress)
+        animation.setEndValue(target)
+        animation.start()
+
+    def dismiss(self) -> None:
+        """Zurück in die Pille schrumpfen und dann verschwinden."""
+        if not self.isVisible() or getattr(self, "_closing", False):
+            return
+        self._closing = True
+
+        def gone() -> None:
+            self._closing = False
+            self.hide()
+            self.clearMask()
+            self.setWindowOpacity(1.0)
+            self._progress = 0.0
+
+        self._grow_to(0.0, gone)
+
+    def is_open(self) -> bool:
+        return self.isVisible() and not getattr(self, "_closing", False)
+
     # --- Hochziehen -------------------------------------------------------------------
     def follow_drag(self, anchor: QWidget, progress: float, edge: str) -> None:
-        """Während des Ziehens: Die Karte kommt mit der Maus heraus statt mit einer festen Animation."""
-        if not self.isVisible() or self.animator.closing:
+        """Während des Ziehens wächst die Karte mit der Maus aus der Pille, statt mit einer festen Animation."""
+        if not self.is_open():
             if not self.sessions:
                 return
-            self.rebuild()
-            self.show_at(anchor, bar_gap=8)
-            self._drag_base = self.pos()
-        self.animator._animation.stop()
-        self.setWindowOpacity(max(0.05, progress))
-        rest = round((1 - progress) * 24)
-        shift = {"bottom": QPoint(0, rest), "top": QPoint(0, -rest), "left": QPoint(-rest, 0), "right": QPoint(rest, 0)}
-        self.move(self._drag_base + shift.get(edge, QPoint(0, rest)))
+            self._place(anchor)
+        animation = getattr(self, "_grow", None)
+        if animation is not None:
+            animation.stop()
+        self._reveal(progress)
 
     def finish_drag(self, progress: float) -> None:
         if not self.isVisible():
             return
         if progress >= DRAG_OPEN:
-            self.move(self._drag_base)
-            self.setWindowOpacity(1.0)
+            self._grow_to(1.0)
         else:
             self.dismiss()
 
@@ -897,7 +976,7 @@ class OnePill(QWidget):
 
     def toggle(self) -> None:
         popup = self._ensure_popup()
-        if popup.isVisible() and not popup.animator.closing:
+        if popup.is_open():
             popup.dismiss()
         else:
             popup.front = (self.media or {}).get("app", "")
@@ -905,7 +984,7 @@ class OnePill(QWidget):
 
     def _hover_open(self) -> None:
         popup = self._ensure_popup()
-        if self.underMouse() and not (popup.isVisible() and not popup.animator.closing):
+        if self.underMouse() and not popup.is_open():
             popup.front = (self.media or {}).get("app", "")
             popup.open_at(self)
 
