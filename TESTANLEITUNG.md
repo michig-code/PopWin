@@ -220,6 +220,14 @@ und die Qt-Teile ohne Bildschirm.
 - PopWin Explorer: Rechtsklick auf die Ordnerfläche → Doppelte Dateien finden; mehrere Dateien markieren → F2.
   Löschen und Umbenennen jeweils mit Strg + Z zurücknehmen.
 
+### 10.x Player-Stapel tauschen
+
+1. Spotify und Crunchyroll (oder YouTube) gleichzeitig laufen lassen, die Karte über der Pille öffnen.
+2. Die hintere Karte anklicken: Sie wächst nach oben nach vorn, die vordere rutscht kleiner nach hinten (etwa 0,3 s).
+3. Mit dem Mausrad schnell hin und her blättern: Nichts bleibt hängen oder doppelt stehen.
+4. Mitten im Tausch daneben klicken: Die Karte geht zu, beim nächsten Öffnen ist alles normal.
+5. Crunchyroll zeigt als Titel den Namen der Serie statt „assetMetadata.fullTitle.episodeOnly“.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**
