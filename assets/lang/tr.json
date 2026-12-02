@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "Diğer satırları bulanıklaştır",
   "Songtext verschieben": "Şarkı sözünü kaydır",
   "Gemerkte Songtexte löschen": "Kayıtlı şarkı sözlerini sil",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Şarkı sözleri yalnızca müzikte medya widget'ında, “Şarkı sözü” widget'ında ve oynatıcı kartında görünür. Bunun için başlık ve sanatçı LRCLIB'e (lrclib.net) gönderilir; bulunan sözler bu bilgisayarda kalır. Artı, geride kalan sözleri öne alır. Bir satıra tıklamak oraya atlar."
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Şarkı sözleri yalnızca müzikte medya widget'ında, “Şarkı sözü” widget'ında ve oynatıcı kartında görünür. Bunun için başlık ve sanatçı LRCLIB'e (lrclib.net) gönderilir; bulunan sözler bu bilgisayarda kalır. Artı, geride kalan sözleri öne alır. Bir satıra tıklamak oraya atlar.",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Bir uygulamayı açınca bildirimlerini kaldır"
 }

@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "模糊其他行",
   "Songtext verschieben": "调整歌词时间",
   "Gemerkte Songtexte löschen": "删除已保存的歌词",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌词只在播放音乐时显示在媒体小组件、“歌词”小组件和播放器卡片中。为此会把标题和艺人发送到 LRCLIB (lrclib.net)；找到的歌词保存在这台电脑上。正值会让落后的歌词提前。点击某一行会跳到那里。"
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌词只在播放音乐时显示在媒体小组件、“歌词”小组件和播放器卡片中。为此会把标题和艺人发送到 LRCLIB (lrclib.net)；找到的歌词保存在这台电脑上。正值会让落后的歌词提前。点击某一行会跳到那里。",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "打开应用时移除其通知"
 }

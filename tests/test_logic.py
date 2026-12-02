@@ -9483,6 +9483,17 @@ class ThemeColorButtonStylesheet(unittest.TestCase):
         self.assertTrue(button.styleSheet().rstrip().endswith("}"))
 
 
+class NoticesClearOnOpen(unittest.TestCase):
+    def test_opening_an_app_hides_its_notices(self):
+        from core.notifications import Notice, hide_ids, notices_of
+        now = datetime(2026, 12, 1, 9, 0)
+        notices = [Notice(1, "com.squirrel.Discord.Discord", "a", "", now), Notice(2, "Microsoft.Outlook_x!App", "b", "", now),
+                   Notice(3, "com.squirrel.Discord.Discord", "c", "", now)]
+        found = notices_of(notices, "Discord.exe", "", "Discord", {})
+        self.assertEqual([n.id for n in found], [1, 3])
+        self.assertEqual(hide_ids([9, 1], {1, 2, 3}, [1, 3]), [1, 3])  # 9 hat Windows gelöscht, nichts doppelt
+
+
 class SongLyrics(unittest.TestCase):
     def test_lrc_with_offset_repeats_and_pauses(self):
         from core.lyrics import parse_lrc

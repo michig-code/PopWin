@@ -131,7 +131,7 @@ DEFAULTS: dict[str, Any] = {
     },
     # Beta: Die PopWin-Apps ersetzen ihre Windows-Gegenstücke erst, wenn man sie einzeln einschaltet.
     "replacements": {"explorer": False, "editor": False, "terminal": False, "studio": False},
-    "notifications": {"side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
+    "notifications": {"clear_on_open": True, "side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
     "taskbar": {
         "windows_pins_imported": False,
         "window_filter": "smart",
@@ -358,7 +358,7 @@ _SEP = "\x1f"
 UNDO_LIMIT = 50
 UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
 # Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
-UNDO_SKIPPED = ("taskbar.order", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+UNDO_SKIPPED = ("taskbar.order", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
                 "profiles.active", "profiles.baseline", "first_run", "mode")
 
 

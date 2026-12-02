@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "Desfocar as outras linhas",
   "Songtext verschieben": "Deslocar a letra",
   "Gemerkte Songtexte löschen": "Excluir letras salvas",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "As letras aparecem no widget de mídia, no widget “Letra” e no cartão do player, só com música. Para isso, título e artista vão para o LRCLIB (lrclib.net); as letras encontradas ficam neste PC. Mais adianta a letra se ela estiver atrasada. Um clique numa linha pula para lá."
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "As letras aparecem no widget de mídia, no widget “Letra” e no cartão do player, só com música. Para isso, título e artista vão para o LRCLIB (lrclib.net); as letras encontradas ficam neste PC. Mais adianta a letra se ela estiver atrasada. Um clique numa linha pula para lá.",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remover as notificações de um app ao abri-lo"
 }

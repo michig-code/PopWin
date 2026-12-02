@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "Blur the other lines",
   "Songtext verschieben": "Shift lyrics",
   "Gemerkte Songtexte löschen": "Delete saved lyrics",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Lyrics appear in the media widget, the “Lyrics” widget and the player card, for music only. Title and artist are sent to LRCLIB (lrclib.net); lyrics found stay on this PC. Plus moves the lyrics earlier if they lag behind. Clicking a line jumps there."
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Lyrics appear in the media widget, the “Lyrics” widget and the player card, for music only. Title and artist are sent to LRCLIB (lrclib.net); lyrics found stay on this PC. Plus moves the lyrics earlier if they lag behind. Clicking a line jumps there.",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remove an app's notifications when you open it"
 }

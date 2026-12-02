@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "Sfoca le altre righe",
   "Songtext verschieben": "Sposta il testo",
   "Gemerkte Songtexte löschen": "Elimina i testi salvati",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "I testi compaiono nel widget Media, nel widget «Testo» e nella scheda del player, solo per la musica. A LRCLIB (lrclib.net) vengono inviati titolo e artista; i testi trovati restano su questo PC. Più anticipa il testo se è in ritardo. Un clic su una riga salta lì."
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "I testi compaiono nel widget Media, nel widget «Testo» e nella scheda del player, solo per la musica. A LRCLIB (lrclib.net) vengono inviati titolo e artista; i testi trovati restano su questo PC. Più anticipa il testo se è in ritardo. Un clic su una riga salta lì.",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Rimuovi le notifiche di un'app quando la apri"
 }

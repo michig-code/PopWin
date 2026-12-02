@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "ほかの行をぼかす",
   "Songtext verschieben": "歌詞のタイミング調整",
   "Gemerkte Songtexte löschen": "保存した歌詞を削除",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌詞は音楽の再生時のみ、メディアウィジェット、「歌詞」ウィジェット、プレーヤーカードに表示されます。そのためにタイトルとアーティストが LRCLIB (lrclib.net) に送信されます。見つかった歌詞はこの PC に保存されます。プラスにすると、遅れている歌詞を早めます。行をクリックするとその位置へ移動します。"
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌詞は音楽の再生時のみ、メディアウィジェット、「歌詞」ウィジェット、プレーヤーカードに表示されます。そのためにタイトルとアーティストが LRCLIB (lrclib.net) に送信されます。見つかった歌詞はこの PC に保存されます。プラスにすると、遅れている歌詞を早めます。行をクリックするとその位置へ移動します。",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "アプリを開いたらその通知を消す"
 }

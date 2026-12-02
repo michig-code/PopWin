@@ -1892,5 +1892,6 @@
   "Andere Zeilen unscharf": "Flouter les autres lignes",
   "Songtext verschieben": "Décaler les paroles",
   "Gemerkte Songtexte löschen": "Supprimer les paroles enregistrées",
-  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Les paroles apparaissent dans le widget Médias, le widget « Paroles » et la carte du lecteur, uniquement pour la musique. Le titre et l’artiste sont envoyés à LRCLIB (lrclib.net) ; les paroles trouvées restent sur ce PC. Plus avance les paroles si elles sont en retard. Un clic sur une ligne y saute."
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Les paroles apparaissent dans le widget Médias, le widget « Paroles » et la carte du lecteur, uniquement pour la musique. Le titre et l’artiste sont envoyés à LRCLIB (lrclib.net) ; les paroles trouvées restent sur ce PC. Plus avance les paroles si elles sont en retard. Un clic sur une ligne y saute.",
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Supprimer les notifications d’une app à son ouverture"
 }

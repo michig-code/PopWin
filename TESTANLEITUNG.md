@@ -339,6 +339,12 @@ und die Qt-Teile ohne Bildschirm.
 7. Einstellungen › Player › Songtexte: Verschieben (+/− ms) wenn der Text hinterherhinkt; „online suchen“ aus →
    nur schon gemerkte Texte.
 
+## 15. Benachrichtigungen beim Öffnen entfernen
+
+1. Eine Nachricht in Discord/WhatsApp bekommen: Taskbar-Icon zeigt die Zahl. App öffnen (Klick oder Alt+Tab):
+   Zahl verschwindet, auch Glocke/Topbar-Zähler und das Benachrichtigungs-Panel zeigen sie nicht mehr.
+2. Einstellungen › Benachrichtigungen › „Beim Öffnen einer App ihre Benachrichtigungen entfernen“ aus: Zahl bleibt.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

@@ -18,7 +18,7 @@ from core import win_api
 from core.monitor_manager import native_rect
 from core.media_controller import position_now
 from ui.animation import duration_of
-from core.notifications import badge_count, badge_text, notice_labels, visible_notices
+from core.notifications import badge_count, badge_text, hide_ids, notice_labels, notices_of, visible_notices
 from core.replacements import launch, taskbar_slot
 from core.window_tiles import MAXIMIZE, TILES, next_window
 from core.dev import dev_label, is_claude_window, is_dev, make_claude_button
@@ -2007,8 +2007,11 @@ class Dock(BarWindow):
         groups = {key: groups[key] for key in ordered_keys(list(groups), self._order)}
 
         foreground = win_api.foreground_window()
-        notices = visible_notices(self.ctx.notifications.notices, self.ctx.config.get("notifications.hidden"))             if self.task_badges else []
-        labels = notice_labels(notices, self.ctx.apps.apps) if notices else {}
+        pending = visible_notices(self.ctx.notifications.notices, self.ctx.config.get("notifications.hidden"))
+        clear_on_open = bool(self.ctx.config.get("notifications.clear_on_open", True))
+        notices = pending if self.task_badges else []
+        labels = notice_labels(pending, self.ctx.apps.apps) if pending and (notices or clear_on_open) else {}
+        seen: list[int] = []  # Benachrichtigungen der App im Vordergrund: gelesen
         signature = (tuple(groups), self._icon_size())
         structure_changed = force or signature != self._signature
         if structure_changed:
@@ -2035,10 +2038,17 @@ class Dock(BarWindow):
             set_prop(button, "running", bool(titles))
             # Bei mehreren Fenstern einer App reicht ein nicht minimiertes.
             set_prop(button, "shown", any(not win_api.is_minimized(w.hwnd) for w in group["windows"]))
-            set_prop(button, "focused", any(w.hwnd == foreground for w in group["windows"]))
+            focused = any(w.hwnd == foreground for w in group["windows"])
+            set_prop(button, "focused", focused)
+            if focused and clear_on_open and pending:
+                seen += [n.id for n in notices_of(pending, key, button.target, button.name or button.display_name(), labels)]
             button.badge = badge_text(badge_count(notices, key, button.target, button.name or button.display_name(),
-                                                  labels)) if notices else ""
+                                                  labels)) if notices and not (focused and clear_on_open) else ""
             button.update()
+        if seen:  # App geöffnet: ihre Benachrichtigungen gelten als gelesen (auch in Topbar und Panel)
+            known = {notice.id for notice in self.ctx.notifications.notices}
+            hidden = hide_ids(self.ctx.config.get("notifications.hidden") or [], known, seen)
+            QTimer.singleShot(0, lambda: self.ctx.config.set("notifications.hidden", hidden))
         self.marks.raise_()
         self.marks.update()
         self._align_icons()

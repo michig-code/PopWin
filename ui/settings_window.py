@@ -2117,6 +2117,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("notifications.width", 280, 700, " px"))
         form.addRow(self._check("notifications.group", "Nach App gruppieren"))
         form.addRow(self._check("notifications.show_count", "Anzahl neben der Glocke anzeigen"))
+        form.addRow(self._check("notifications.clear_on_open", "Beim Öffnen einer App ihre Benachrichtigungen entfernen"))
         restore = QPushButton("Gelöschte wieder anzeigen", objectName="Secondary")
         restore.clicked.connect(lambda: self.ctx.config.set("notifications.hidden", []))
         form.addRow(restore)
