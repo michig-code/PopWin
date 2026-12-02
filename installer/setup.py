@@ -343,12 +343,22 @@ def _folder_prefix(folder: Path) -> str:
 
 
 def _own_processes() -> set[int]:
-    """Das Setup selbst und seine Eltern: Als --onefile-Exe läuft es als zwei Prozesse mit derselben Datei.
-    Liegt der Deinstallierer im Programmordner, darf er seinen eigenen Starter nicht beenden."""
+    """Das Setup selbst und die Eltern, die dieselbe Datei sind: Als --onefile-Exe läuft es als zwei Prozesse, und
+    das Administrator-Setup ist ein Kind des normalen. Liegt der Deinstallierer im Programmordner, darf er seinen
+    eigenen Starter nicht beenden. Andere Eltern zählen nicht: Startet PopWin.exe das Setup (automatisches Update),
+    ist PopWin ein Elternteil und muss trotzdem beendet werden, sonst bleiben seine Dateien gesperrt."""
     import psutil
     pids = {os.getpid()}
     try:
-        pids.update(parent.pid for parent in psutil.Process().parents())
+        mine = os.path.normcase(os.path.abspath(sys.executable))
+        for parent in psutil.Process().parents():
+            try:
+                same = os.path.normcase(os.path.abspath(parent.exe())) == mine
+            except (psutil.Error, OSError):
+                same = False
+            if not same:
+                break
+            pids.add(parent.pid)
     except psutil.Error:
         pass
     return pids
