@@ -8680,6 +8680,31 @@ class OnePlayerLogic(unittest.TestCase):
         self.assertEqual(pick(paused, [paused, spotify], "Spotify")["app"], "Spotify")  # beide pausiert: die gewählte
         self.assertIs(pick(crunchy, [crunchy], "Spotify"), crunchy)  # gewählte App ist weg
 
+    def test_card_grows_centred_out_of_the_pill(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)
+        song = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        for left in (room.center().x() - 125, room.left()):  # mitten auf der Leiste und ganz am linken Rand
+            bar = QWidget()
+            bar.setGeometry(room.left(), room.bottom() - 60, room.width(), 56)
+            pill = one_player.OnePill(ctx, bar)
+            pill.setGeometry(left - room.left(), 8, 250, 40)
+            bar.show()
+            pill.update_media(song)
+            popup = pill._ensure_popup()
+            popup._deactivated = lambda: None
+            pill.toggle()
+            front = popup.cards[0]
+            card_left = front.mapToGlobal(QPoint(0, 0)).x()
+            pill_centre = pill.mapToGlobal(QPoint(0, 0)).x() + pill.width() / 2
+            if left == room.left():
+                self.assertGreaterEqual(card_left, room.left() + 4)  # bleibt ganz im Bild
+            else:
+                self.assertLessEqual(abs(card_left + front.width() / 2 - pill_centre), 1)
+            popup.dismiss()
+            bar.close()
+
     def test_pill_turns_into_the_card(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)  # ohne Animation: sofort auf und zu
