@@ -53,6 +53,7 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
          lambda: ctx.set_dark_mode("light" if dark else "dark")),
         (("taskbar", "leiste"), "Taskbar-Einstellungen", lambda: ctx.open_settings_at("Taskbar")),
         (("widget",), "Widget-Galerie öffnen", ctx.open_widget_settings),
+        (("paket", "package", "import"), "Paket importieren", lambda: ctx.import_package()),
         (("einstellungen", "popwin", "settings"), "PopWin-Einstellungen", ctx.open_settings),
         (("nova",), "Nova öffnen oder schließen", ctx.nova.toggle),
         (("explorer", "dateien", "ordner"), "PopWin Explorer öffnen", ctx.open_explorer),
@@ -74,8 +75,23 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
             found.insert(0, Suggestion(title, lambda: open_dev_menu(ctx), DEV_GLYPH))
     if any(word.startswith(text) or text.startswith(word) for word in OUTPUT_WORDS):
         found += [Suggestion(f"Audio auf {device.name} umstellen", lambda d=device.id: system_status.set_audio_output(d))
-                  for device in system_status.audio_outputs() if not device.active]
+                  for device in recent_outputs() if not device.active]
     return found
+
+
+_outputs: tuple[float, list] = (0.0, [])
+OUTPUTS_SECONDS = 10.0
+
+
+def recent_outputs() -> list:
+    """Audiogeräte höchstens alle 10 s fragen: Die Abfrage über COM ist langsam und lief sonst bei jeder Taste."""
+    global _outputs
+    if time.monotonic() - _outputs[0] > OUTPUTS_SECONDS:
+        try:
+            _outputs = (time.monotonic(), list(system_status.audio_outputs()))
+        except Exception:  # kein Audiodienst: keine Vorschläge, aber auch kein Fehler beim Tippen
+            _outputs = (time.monotonic(), [])
+    return _outputs[1]
 
 
 def _newest(folder: Path, skip: tuple[str, ...] = ()) -> Path | None:

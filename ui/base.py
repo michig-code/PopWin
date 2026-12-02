@@ -125,7 +125,22 @@ def _paint_orbit(painter: QPainter, size: int, color: str) -> None:
     painter.drawEllipse(moon, size * 0.105, size * 0.105)
 
 
+_glyph_cache: dict[tuple[str, int, str], QIcon] = {}
+
+
 def glyph_icon(glyph: str, size: int, color: str) -> QIcon:
+    """Symbol aus der Symbolschrift; einmal gemalt, danach aus dem Speicher (die Suche fragt bei jeder Taste)."""
+    key = (glyph, size, color)
+    cached = _glyph_cache.get(key)
+    if cached is not None:
+        return cached
+    if len(_glyph_cache) > 512:
+        _glyph_cache.clear()
+    icon = _glyph_cache[key] = _paint_glyph(glyph, size, color)
+    return icon
+
+
+def _paint_glyph(glyph: str, size: int, color: str) -> QIcon:
     ratio = 2
     pixmap = QPixmap(size * ratio, size * ratio)
     pixmap.setDevicePixelRatio(ratio)
@@ -780,6 +795,7 @@ class PopupPanel(ThemedWindow):
 
     WINDOW_KIND = Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint
     CENTERED = False  # waagerecht in der Bildschirmmitte statt am Knopf
+    UNDER_ANCHOR = False  # waagerecht mittig unter (oder über) dem Knopf statt an seiner linken Kante
     ANIM_SCALE = 0.85
     ANIM_MAX_REDUCED = 80
     ANIM_MAX_DURATION = 0
@@ -876,7 +892,12 @@ class PopupPanel(ThemedWindow):
             return
         # --- [Antigravity Ende: Sidebar Support] ---
         top_left = anchor.mapToGlobal(QPoint(0, 0)) - QPoint(0, offset)
-        x = screen.center().x() - self.width() // 2 if self.CENTERED else top_left.x()
+        if self.CENTERED:
+            x = screen.center().x() - self.width() // 2
+        elif self.UNDER_ANCHOR:
+            x = top_left.x() + anchor.width() // 2 - self.width() // 2
+        else:
+            x = top_left.x()
         x = min(max(x, screen.left() + 4), screen.right() - self.width() - 4)
         below = top_left.y() + anchor.height() + 6
         opens_below = below + self.height() <= screen.bottom()

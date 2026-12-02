@@ -51,6 +51,7 @@ from explorer.app import (
 from core.nova_controller import LiveSpeech, SentenceCutter
 from core.shell_hooks import KBDLLHOOKSTRUCT, MOD_ALT, MOD_CONTROL, ShellHooks, parse_hotkey
 from core.win_api import _abgr, covers_monitor
+from ui import one_player
 from ui.context_menu import ContextMenu, trim_separators, unique_path
 from ui.search_launcher import is_run_target, parse_mode_command, split_ai_prefix
 from ui.animation import WindowAnimator, animation_duration
@@ -83,7 +84,7 @@ from ui.quick_panel import QuickPanel
 from ui.search_actions import typed_actions
 from ui.nova_panel import CARD_PADDING, ApprovalCard, ChatText
 from ui.pin_editor import PinEditor, TopItemsEditor, WindowsPinEditor, match_ai_answer
-from ui.settings_window import SettingsWindow
+from ui.settings_window import LABEL_ROLE, SettingsWindow
 from ui.start_menu import StartMenu
 from ui.task_preview import TaskPreview
 from ui.taskbar import (
@@ -111,7 +112,7 @@ from core import theme_manager
 from core.theme_manager import NOVA_CLASSICS, PRESETS
 from terminal.widget import PADDING, TerminalWidget
 from core.nova_brain import ChatLog, Memory
-from core.nova_controller import NovaTurn, is_key_error, strip_images, trim_history
+from core.nova_controller import NovaTurn, history_entries, is_key_error, strip_images, summary_plan, trim_history
 from core import nova_artifacts, nova_voice, nova_watch
 from core.nova_artifacts import ArtifactStore
 from core.nova_connections import Connections
@@ -202,6 +203,11 @@ for _name, _stub in (("suppress_secondary_taskbars", lambda: False), ("restore_s
                      ("_in_background", lambda job, *a: None), ("_schtasks", lambda *a: False),
                      ("fullscreen_present", lambda monitor: False)):
     setattr(win_api, _name, _stub)
+import core.brightness as _brightness  # noqa: E402
+# Kein Test fragt echte Bildschirme ab oder stellt ihre Helligkeit um (WMI und DDC/CI).
+_brightness._internal = _brightness._external = lambda: []
+_brightness._set_internal = lambda percent: None
+_brightness._set_external = lambda key, percent: None
 
 
 class ResetContext(popwin_main.PopWinApp):
@@ -218,6 +224,7 @@ class ResetContext(popwin_main.PopWinApp):
         self.nova.memory = Memory(folder / "memory.json")  # Novas echtes Gedächtnis bleibt unberührt
         self.nova.toolbox.memory = self.nova.memory
         self.nova.use_artifacts(ArtifactStore(folder / "artifacts"))  # und ihre echten Artefakte auch
+        self.config.data["lyrics"]["online"] = False  # Tests fragen nie lrclib.net
         self.config.data["nova"]["reserve_space"] = False  # sonst schrumpfte jeder Test den echten Arbeitsbereich
         self.nova.log = ChatLog(folder / "chat.json")
         self.wallpaper.sync = lambda: None  # ein Test darf nie echte Programme wie Wallpaper Engine starten oder beenden
@@ -1407,12 +1414,62 @@ class Nova(unittest.TestCase):
             path.write_text("kein json", encoding="utf-8")
             self.assertEqual(ChatLog(path).messages, [])
 
-    def test_saved_chat_stays_small(self):
+    def test_saved_chat_stays_bounded(self):
+        """Lange Chats bleiben ganz erhalten (Nova kennt sie über die Zusammenfassung), nur riesige werden gekappt."""
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(nova_brain, "MAX_CHAT_MESSAGES", 50):
+            log = ChatLog(Path(folder) / "chat.json")
+            for number in range(55):
+                log.add("user", str(number))
+            reloaded = ChatLog(Path(folder) / "chat.json").messages
+            self.assertEqual((len(reloaded), reloaded[0]["text"]), (50, "5"))
+
+    def test_chats_switch_rename_pin_and_delete(self):
         with tempfile.TemporaryDirectory() as folder:
             log = ChatLog(Path(folder) / "chat.json")
-            for number in range(nova_brain.SAVED_MESSAGES + 5):
-                log.add("user", str(number))
-            self.assertEqual(len(ChatLog(Path(folder) / "chat.json").messages), nova_brain.SAVED_MESSAGES)
+            log.new()  # leer: es entsteht kein zweiter leerer Chat
+            log.add("user", "Erster Chat")
+            first = log.active_id
+            log.new()
+            log.add("user", "Zweiter Chat")
+            second = log.active_id
+            self.assertNotEqual(first, second)
+            self.assertEqual(ChatLog(Path(folder) / "chat.json").active_id, second)  # bleibt über den Neustart offen
+            log.pin(first, True)
+            self.assertEqual([chat["id"] for chat in log.chats()], [first, second])  # angeheftet zuerst
+            log.rename(second, "  Umbenannt  ")
+            self.assertTrue(log.open(first))
+            self.assertEqual(log.messages[0]["text"], "Erster Chat")
+            self.assertEqual([chat["title"] for chat in log.chats()], ["Erster Chat", "Umbenannt"])
+            log.delete(first)  # der offene: danach ist ein neuer, leerer offen
+            self.assertEqual((log.messages, [chat["id"] for chat in log.chats()]), ([], [second]))
+            log.delete_all()
+            self.assertEqual(log.chats(), [])
+
+    def test_old_chat_file_becomes_the_first_chat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "chat.json"
+            path.write_text(json.dumps([{"role": "user", "text": "Alt"}, {"role": "nova", "text": "Ja"}]), encoding="utf-8")
+            log = ChatLog(path)
+            self.assertEqual([m["text"] for m in log.messages], ["Alt", "Ja"])
+            self.assertEqual([chat["title"] for chat in log.chats()], ["Alt"])
+            self.assertFalse(path.exists())
+
+    def test_summary_plan_keeps_the_recent_part(self):
+        chat = [{"role": "user" if n % 2 == 0 else "nova", "text": str(n)} for n in range(40)]
+        self.assertIsNone(summary_plan(chat[:30], 0, 24))  # 30 ≤ 24 + 10: noch nichts zu tun
+        start, end = summary_plan(chat, 0, 24)
+        self.assertEqual((start, end), (0, 28))  # die neuere Hälfte der Grenze bleibt wörtlich
+        self.assertEqual(chat[end]["role"], "user")  # danach geht es mit einer Frage des Hosts weiter
+        self.assertIsNone(summary_plan(chat, 28, 24))
+        self.assertEqual(summary_plan(chat + chat, 28, 24), (28, 68))
+
+    def test_history_starts_with_the_summary(self):
+        chat = [{"role": "user", "text": "a"}, {"role": "nova", "text": "b"}, {"role": "user", "text": "c"}]
+        self.assertEqual(history_entries(chat, "", 0), [("user", "a"), ("model", "b"), ("user", "c")])
+        entries = history_entries(chat, "Es ging um a und b.", 2)
+        self.assertEqual([role for role, _text in entries], ["user", "model", "user"])
+        self.assertIn("Es ging um a und b.", entries[0][1])
+        self.assertEqual(entries[-1], ("user", "c"))
 
     def test_prompt_holds_persona_rules_and_facts(self):
         with unittest.mock.patch.object(nova_brain, "CUSTOM_PERSONA", Path("nonexistent")):
@@ -1582,13 +1639,64 @@ class Nova(unittest.TestCase):
         self.panel._rebuild()
         self.assertEqual(self.panel.list.count() - 1, 2)
 
-    def test_new_chat_forgets_everything(self):
+    def test_new_chat_keeps_the_old_one_in_the_history(self):
         self.ctx.nova.log.add("user", "Hallo")
         self.ctx.nova._history()
         self.ctx.nova.new_chat()
         self.assertEqual(self.ctx.nova.log.messages, [])
+        self.assertEqual([chat["title"] for chat in self.ctx.nova.log.chats()], ["Hallo"])  # im Verlauf
         self.assertIsNone(self.ctx.nova.contents)
         self.assertEqual(self.panel.list.count() - 1, 1)  # nur die Begrüßung
+
+    def test_history_tab_opens_an_old_chat(self):
+        nova = self.ctx.nova
+        nova.log.add("user", "Alter Chat")
+        old = nova.log.active_id
+        nova.new_chat()
+        nova.log.add("user", "Neuer Chat")
+        self.panel.show_page(2)
+        rows = [row for row in self.panel.history.findChildren(QWidget) if row.objectName() == "NovaChatRow"]
+        self.assertEqual(len(rows), 2)
+        next(row for row in rows if row.chat_id == old).clicked.emit(old)
+        self.assertEqual((nova.log.active_id, self.panel.pages.currentIndex()), (old, 0))
+        self.assertIsNone(nova.contents)  # Nova baut den Verlauf des alten Chats neu auf
+        self.assertEqual([part.text for c in nova._history() for part in c.parts], ["Alter Chat"])
+
+    def test_summary_note_and_history_after_summarizing(self):
+        nova = self.ctx.nova
+        for number in range(4):
+            nova.log.add("user" if number % 2 == 0 else "nova", str(number))
+        nova.log.set_summary("Kurz gesagt: Zahlen.", 2)
+        self.panel._rebuild()
+        self.assertEqual(self.panel.summary_note.toolTip(), "Kurz gesagt: Zahlen.")
+        texts = [part.text for c in nova._history() for part in c.parts]
+        self.assertIn("Kurz gesagt: Zahlen.", texts[0])
+        self.assertEqual(texts[2:], ["2", "3"])
+
+    def test_long_chat_gets_summarized_in_the_background(self):
+        nova = self.ctx.nova
+        for number in range(40):
+            nova.log.add("user" if number % 2 == 0 else "nova", str(number))
+        seen = []
+        fake = lambda key, models, prompt, system: seen.append(prompt) or ("Zusammenfassung", "m")
+        with unittest.mock.patch("core.gemini_client.generate", fake), \
+                unittest.mock.patch.object(nova, "api_key", lambda: "key"):
+            nova._summarize_later()
+            worker = nova._summarizer
+            worker.wait(5000)
+            QApplication.processEvents()
+        self.assertIn("Host: 0", seen[0])
+        self.assertNotIn("Host: 28", seen[0])  # der neuere Teil bleibt wörtlich
+        self.assertEqual((nova.log.chat["summary"], nova.log.chat["summarized"]), ("Zusammenfassung", 28))
+        self.assertIsNone(nova._summarizer)
+
+    def test_summarized_answer_lands_only_in_its_own_chat(self):
+        nova = self.ctx.nova
+        nova.log.add("user", "a")
+        nova._summarized("anderer-chat", 1, "falsch")
+        self.assertEqual(nova.log.chat["summary"], "")
+        nova._summarized(nova.log.active_id, 1, "richtig")
+        self.assertEqual((nova.log.chat["summary"], nova.log.chat["summarized"]), ("richtig", 1))
 
     def test_every_classic_look_fills_all_colors(self):
         for name in NOVA_CLASSICS:
@@ -4524,6 +4632,7 @@ class LauncherSize(unittest.TestCase):
         launcher.show()
         try:
             launcher.input.setText("s")
+            launcher.flush_results()
             app.processEvents()
             tall = launcher.height()
             launcher.input.setText("")
@@ -5783,6 +5892,15 @@ class TaskbarOptions(unittest.TestCase):
         self.assertFalse(media.card)
         self.assertTrue(media.artist.isHidden())
         self.assertFalse(media.title.isHidden())
+        self.set("media_style", "oneui_pill")  # One UI: die Pille ersetzt alles in der Box
+        self.assertFalse(media.one.isHidden())
+        self.assertTrue(media.title.isHidden() and media.play.isHidden())
+        self.assertEqual(media.maximumWidth(), 300)
+        self.set("media_style", "oneui_slim")
+        self.assertEqual(media.maximumWidth(), one_player.SLIM_WIDTH)
+        self.set("media_style", "controls")  # zurück zum klassischen Player: alles wieder da
+        self.assertTrue(media.one.isHidden())
+        self.assertFalse(media.play.isHidden())
 
     def test_home_button_styles(self):
         self.set("start_style", "windows")
@@ -6540,11 +6658,13 @@ class DevSearch(unittest.TestCase):
             self.assertEqual(found[0].label, "Dev-Menü")
             self.assertTrue(found[0].glyph)
             self.ctx.launcher.input.setText("dev")
+            self.ctx.launcher.flush_results()
             self.assertEqual(self.ctx.launcher.results.item(0).text(), "Dev-Menü")
             self.assertFalse(self.ctx.launcher.results.item(0).icon().isNull())
         with unittest.mock.patch("core.dev.is_dev", return_value=False):
             self.assertNotIn("Dev-Menü", [entry.label for entry in typed_actions(self.ctx, "dev")])
             self.ctx.launcher.input.setText("release")
+            self.ctx.launcher.flush_results()
             self.assertNotIn("Dev-Menü", [self.ctx.launcher.results.item(i).text() for i in range(self.ctx.launcher.results.count())])
         self.ctx.launcher.input.clear()
 
@@ -7084,7 +7204,7 @@ class FriendIdeas(unittest.TestCase):
         window = self.ctx.settings
         labels = [window.tabs.tabText(i) for i in range(window.tabs.count())]
         self.assertNotIn("Monitore", labels)
-        self.assertIn("Teilen & Presets", labels)
+        self.assertIn("Teilen & Sicherungen", labels)
         for host in (window.topbar_monitors, window.taskbar_monitors):
             titles = [box.title() for box in host.findChildren(QGroupBox)]
             self.assertTrue(any(t.startswith("Bildschirm") for t in titles), titles)
@@ -7533,6 +7653,105 @@ class NoFlashingWindows(unittest.TestCase):
         dock.close()
 
 
+class AdminPrompt(unittest.TestCase):
+    """Das Schild der Administrator-Abfrage blinkt, und ein Klick öffnet die Abfrage."""
+    CLASS = "$$$Secure UAP Dummy Window Class For Interim Dialog"
+
+    def patch(self, name, **kwargs):
+        patcher = unittest.mock.patch.object(win_api, name, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def test_activation_takes_the_alt_tab_way(self):
+        self.patch("class_name", return_value=self.CLASS)
+        self.patch("send_keys")
+        force = self.patch("force_foreground")
+        user32 = self.patch("user32")
+        user32.GetForegroundWindow.return_value = 0
+        win_api.activate_window(77)
+        user32.SwitchToThisWindow.assert_called_once_with(77, True)
+        user32.SetForegroundWindow.assert_called_once_with(77)
+        user32.AllowSetForegroundWindow.assert_called_once()
+        user32.ShowWindow.assert_not_called()
+        force.assert_not_called()
+
+    def test_normal_windows_keep_their_way(self):
+        self.patch("class_name", return_value="Notepad")
+        force = self.patch("force_foreground")
+        self.patch("user32")
+        win_api.activate_window(78)
+        force.assert_called_once_with(78)
+
+    def test_shield_blinks_and_click_never_minimizes(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)
+        window = win_api.WindowInfo(77, "Benutzerkontensteuerung", r"C:\Windows\System32\consent.exe", 1)
+        ctx.windows = lambda: [window]
+        self.patch("is_admin_prompt", side_effect=lambda hwnd: hwnd == 77)
+        self.patch("is_window", return_value=True)
+        self.patch("is_minimized", return_value=False)
+        self.patch("foreground_window", return_value=77)
+        activate, minimize = self.patch("activate_window"), self.patch("minimize_window")
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        dock.show()
+        self.addCleanup(dock.hide)
+        dock.refresh(force=True)
+        button = next(b for b in dock._buttons.values() if b.windows)
+        self.assertTrue(button.prompt and button._blink.isActive() and button.blink_lit())
+        button._blink_next()
+        self.assertFalse(button.blink_lit())
+        button.grab()
+        for _ in range(button.BLINKS * 2 - 1):
+            button._blink_next()
+        self.assertFalse(button._blink.isActive())
+        self.assertTrue(button.blink_lit())  # bleibt orange stehen
+        button.grab()
+        button._activate()
+        activate.assert_called_once_with(77)
+        minimize.assert_not_called()
+        with unittest.mock.patch.object(dock, "_synced", return_value=False), \
+                unittest.mock.patch("ui.taskbar.shows_all_windows", return_value=False), \
+                unittest.mock.patch.object(win_api, "window_monitor", return_value=None):
+            self.assertEqual(dock._windows_here(), [window])  # auf jeder Taskbar zu sehen
+        button.set_prompt(False)
+        self.assertFalse(button.blink_lit())
+
+
+class WidgetsStayBehindPrograms(unittest.TestCase):
+    """Ein Klick auf freien Desktop (unten neben der Taskleiste) holte die Widgets über die offenen Programme."""
+
+    def keep(self, foreground_class: str, raised: bool) -> list:
+        from types import SimpleNamespace
+        from unittest import mock
+        from core import win_api
+        from ui.widgets.base import DeskletWindow
+        moves = []
+        widget = SimpleNamespace(winId=lambda: 5, _drag_offset=None, _desktop_state="bottom")
+        with mock.patch.object(win_api, "foreground_window", return_value=9),                 mock.patch.object(win_api, "class_name", return_value=foreground_class),                 mock.patch.object(win_api, "desktop_raised", return_value=raised),                 mock.patch.object(win_api, "set_zorder", side_effect=lambda hwnd, after: moves.append(after)):
+            DeskletWindow._keep_on_desktop(widget)
+        return moves
+
+    def test_click_on_free_desktop_keeps_widgets_behind(self):
+        self.assertEqual(self.keep("Progman", raised=False), [])
+
+    def test_show_desktop_still_lifts_widgets(self):
+        from core import win_api
+        self.assertEqual(self.keep("WorkerW", raised=True), [win_api.HWND_TOP])
+
+    def test_desktop_counts_as_raised_only_without_programs_above(self):
+        from unittest import mock
+        from core import win_api
+        chain = {1: 2, 2: 3, 3: 0}  # Desktop 1, darüber 2 und 3
+        fake = mock.Mock()
+        fake.GetWindow.side_effect = lambda hwnd, _how: chain[hwnd]
+        fake.IsIconic.side_effect = lambda hwnd: hwnd == 3
+        with mock.patch.object(win_api, "user32", fake),                 mock.patch.object(win_api, "class_name", return_value="Progman"), mock.patch.object(win_api, "_is_task_window", side_effect=lambda hwnd: hwnd == 3):
+            self.assertTrue(win_api.desktop_raised(1))  # nur ein minimiertes Programm darüber
+        with mock.patch.object(win_api, "user32", fake),                 mock.patch.object(win_api, "class_name", return_value="Progman"), mock.patch.object(win_api, "_is_task_window", side_effect=lambda hwnd: hwnd == 2):
+            self.assertFalse(win_api.desktop_raised(1))  # ein offenes Programm liegt darüber
+
+
 class MediaCard(unittest.TestCase):
     """Player wie die Windows-Karte: Cover als Hintergrund, Titel, Fortschritt und Knöpfe mittig."""
 
@@ -7592,7 +7811,6 @@ class MediaCard(unittest.TestCase):
         self.assertAlmostEqual(box.progress.value, 0.25, places=1)
         self.assertFalse(box._cover.isNull())
         box.resize(250, 90)
-        self.assertEqual(box._card_background().size(), box.size())
         box.grab()  # zeichnen darf nicht abstürzen
         box.set_style("compact", 250)  # zurück zur alten Zeile
         self.assertFalse(box.card)
@@ -7600,6 +7818,18 @@ class MediaCard(unittest.TestCase):
         box.set_style("full", 250)
         self.assertTrue(box.card)
         self.assertIs(box.prev.parent(), box)
+
+    def test_widget_card_has_a_fading_cover_on_a_dark_ground(self):
+        from ui.taskbar import CARD_COVER, MediaBox
+        ctx = ResetContext()
+        box = MediaBox(ctx, width=260, tall=True)
+        box.update_media(self.song())
+        self.assertEqual(box.height(), CARD_COVER)  # das Cover reicht über die ganze Höhe
+        image = box.thumb.pixmap().toImage()
+        self.assertGreater(image.pixelColor(10, CARD_COVER // 2).alpha(), 240)  # links voll da
+        self.assertLess(image.pixelColor(CARD_COVER - 2, CARD_COVER // 2).alpha(), 30)  # rechts ausgelaufen
+        box.set_style("compact", 260)
+        self.assertLess(box.minimumHeight(), CARD_COVER)  # die Zeile darf wieder niedrig sein
 
     def test_taskbar_card_stays_low(self):
         from ui.taskbar import MediaBox
@@ -7610,6 +7840,16 @@ class MediaCard(unittest.TestCase):
         self.assertFalse(box.artist.isVisibleTo(box))  # in der Leiste nur Titel, Fortschritt und Knöpfe
         self.assertFalse(box.thumb.isVisibleTo(box))
         self.assertLessEqual(box.sizeHint().height(), 46)
+        box.show()  # versteckt kommt das Größer-Ziehen erst beim Zeigen an
+        box.resize(250, 40)  # wie im Widget: Cover links über die ganze Höhe, daneben der Rest
+        side = box.height()
+        self.assertEqual(box.layout().contentsMargins().left(), side + 2)
+        cover = box._card_background()
+        self.assertEqual((cover.width(), cover.height()), (side, side))
+        image = cover.toImage()
+        self.assertGreater(image.pixelColor(6, side // 2).alpha(), 240)
+        self.assertLess(image.pixelColor(side - 2, side // 2).alpha(), 30)
+        box.grab()
         box.set_compact(True)  # kompakte Themes: keine Karte
         self.assertFalse(box.card)
 
@@ -8530,6 +8770,1163 @@ class SettingsBackups(unittest.TestCase):
         config_manager.restore_backup(config, backup)
         self.assertEqual(config.data["n"], 1)
         self.assertEqual(config.data["shell"]["saved_taskbar_state"], 2)
+
+
+class SettingsUndo(unittest.TestCase):
+    """Rückgängig in den Einstellungen: nur, was jemand im offenen Fenster ändert, schnelle Schritte gebündelt."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.config = ConfigManager(self.folder / "settings.json")
+
+    def test_records_only_while_recording_and_skips_internal_paths(self):
+        from config import config_manager
+        self.config.set("animations.duration", 300)
+        self.assertFalse(self.config.undo_stack.steps)
+        self.config.record_changes = True
+        self.config.set("animations.duration", 400)
+        self.config.set("taskbar.order", {"x": [1]})
+        self.config.set("animations.enabled", False)
+        self.config.set("animations.duration", 999, record=False)
+        self.assertEqual([step[0] for step in self.config.undo_stack.steps], ["animations.duration", "animations.enabled"])
+        self.assertEqual(self.config.undo(), "animations.enabled")
+        self.assertTrue(self.config.get("animations.enabled"))
+        self.assertTrue(config_manager.undo_skipped("shell.saved_taskbar_state"))
+
+    def test_quick_steps_on_one_field_are_one_step(self):
+        from config.config_manager import UndoStack
+        stack = UndoStack(limit=3, merge_seconds=0.6)
+        stack.record("a", 1, 0.0)
+        stack.record("a", 2, 0.3)
+        stack.record("b", 5, 2.0)
+        self.assertEqual([step[:2] for step in stack.steps], [("a", 1), ("b", 5)])
+
+    def test_monitor_fields_undo_to_their_default(self):
+        self.config.record_changes = True
+        before = self.config.monitor()["auto_hide"]
+        self.config.set_monitor(None, "auto_hide", not before)
+        self.config.undo()
+        self.assertEqual(self.config.monitor()["auto_hide"], before)
+
+
+class HolidaysAndCalendar(unittest.TestCase):
+    def test_wheel_scrolls_month_by_month(self):
+        from ui.calendar_panel import wheel_months
+        self.assertEqual(wheel_months(0, -120), (1, 0))  # nach unten drehen: nächster Monat
+        self.assertEqual(wheel_months(0, 240), (-2, 0))
+        self.assertEqual(wheel_months(0, -40), (0, -40))  # Touchpad: kleine Schritte sammeln sich
+        self.assertEqual(wheel_months(-80, -40), (1, 0))
+
+    def test_clock_in_the_top_centre_opens_the_calendar(self):
+        from PySide6.QtTest import QTest
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        ctx.config.set_monitor(None, "clock_place", "top_center")
+        bar = TopBar(ctx, QGuiApplication.primaryScreen(), "top")
+        bar.show()
+        bar._tick()
+        self.assertFalse(bar.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        QTest.mouseClick(bar.center, Qt.MouseButton.LeftButton)
+        self.assertTrue(ctx.calendar.isVisible())
+        ctx.calendar.hide()
+        ctx.config.set_monitor(None, "clock_place", "top_right")
+        bar._tick()  # zeigt die Mitte wieder den Fenstertitel, gehen Klicks durch sie hindurch
+        self.assertTrue(bar.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        bar.close()
+
+    def test_new_appointment_goes_to_windows(self):
+        from datetime import date as day_type, datetime as moment
+        from PySide6.QtTest import QTest
+        from core import calendar_events
+        text = calendar_events.ics_text(day_type(2026, 12, 24), moment(2026, 12, 2, 8, 0))
+        self.assertIn("DTSTART;VALUE=DATE:20261224", text)
+        self.assertIn("DTEND;VALUE=DATE:20261225", text)  # ganztägig: bis zum nächsten Tag
+        self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        calendar = ctx.calendar
+        calendar.show_today(load=False)
+        opened = []
+        with unittest.mock.patch.object(calendar_events, "_show_add", side_effect=OSError("kein Fenster")), \
+                unittest.mock.patch.object(win_api, "shell_open", side_effect=lambda target, *a: opened.append(target)):
+            cell = calendar.cells[10]
+            QTest.mouseDClick(cell, Qt.MouseButton.LeftButton)
+            calendar._adder.wait(3000)
+            QApplication.processEvents()
+            self.assertTrue(opened and opened[-1].endswith(f"{calendar._days[10]:%Y-%m-%d}.ics"))  # Ersatzweg: .ics
+            self.assertEqual(calendar.selected, calendar._days[10])
+            calendar._open_calendar_app()
+            self.assertEqual(opened[-1], calendar_events.CALENDAR_APP)
+
+    def test_calendar_opens_centred_and_slides(self):
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        ctx.config.set("animations.enabled", True)
+        calendar = ctx.calendar
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        bar = QWidget()
+        bar.setGeometry(room.left(), room.top(), room.width(), 32)
+        clock = QLabel("Mi., 2. Dezember 07:33", bar)
+        clock.setGeometry(room.width() // 2 - 90, 4, 180, 24)
+        bar.show()
+        calendar.toggle_at(clock)
+        centre = clock.mapToGlobal(QPoint(clock.width() // 2, 0)).x()
+        self.assertLessEqual(abs(calendar.x() + calendar.width() // 2 - centre), 1)  # mittig unter der Uhr
+        start = (calendar.year, calendar.month)
+        calendar.turn(1)
+        self.assertIsNotNone(calendar._slide)  # der Monat gleitet weich weiter
+        calendar.turn(-1)  # schnell zurück: der laufende Wechsel wird sauber abgeschlossen
+        calendar._end_slide()
+        self.assertEqual((calendar.year, calendar.month), start)
+        self.assertIsNone(calendar.month_view.graphicsEffect())
+        checked = [cell for cell in calendar.cells if cell.isChecked()]
+        self.assertEqual(len(checked), 1)  # genau der gewählte Tag, kein alter Platz bleibt markiert
+        calendar.turn(1)
+        calendar._end_slide()
+        self.assertTrue(all(not cell.isChecked() or day == calendar.selected
+                            for cell, day in zip(calendar.cells, calendar._days)))
+        bar.close()
+
+    def test_easter_and_federal_holidays(self):
+        from core.holidays import easter, holidays
+        self.assertEqual(easter(2026), date(2026, 4, 5))
+        self.assertEqual(easter(2027), date(2027, 3, 28))
+        days = holidays(2026)
+        self.assertEqual(len(days), 9)
+        self.assertEqual(days[date(2026, 5, 25)], "Pfingstmontag")
+
+    def test_state_holidays(self):
+        from core.holidays import holidays
+        self.assertIn(date(2026, 6, 4), holidays(2026, "BY"))  # Fronleichnam
+        self.assertNotIn(date(2026, 6, 4), holidays(2026, "BE"))
+        self.assertEqual(holidays(2026, "SN")[date(2026, 11, 18)], "Buß- und Bettag")
+        self.assertNotIn(date(2022, 3, 8), holidays(2022, "MV"))
+
+    def test_appointments_per_day(self):
+        from core.calendar_events import Appointment, by_day
+        items = [Appointment(datetime(2026, 6, 4, 9, 30), datetime(2026, 6, 4, 10), "Meeting"),
+                 Appointment(datetime(2026, 6, 3), datetime(2026, 6, 6), "Urlaub", all_day=True)]
+        days = by_day(items, date(2026, 6, 1), date(2026, 6, 30))
+        self.assertEqual([item.subject for item in days[date(2026, 6, 4)]], ["Urlaub", "Meeting"])
+        self.assertNotIn(date(2026, 6, 6), days)  # endet um Mitternacht
+
+
+class OnePlayerLogic(unittest.TestCase):
+    def test_buttons_follow_what_the_app_can(self):
+        self.assertEqual(one_player.button_state(False, True, "grey"), "hide")
+        self.assertEqual(one_player.button_state(True, False, "grey"), "grey")
+        self.assertEqual(one_player.button_state(True, False, "hide"), "hide")
+        self.assertEqual(one_player.format_time(3725), "1:02:05")
+
+    def test_waves_are_flat_at_both_ends(self):
+        self.assertEqual(one_player.wave_height(0.0, 0.5, 0.2), 0.0)
+        self.assertLess(one_player.wave_height(1.0, 0.8, 0.2), 1e-6)
+        self.assertGreater(one_player.wave_height(0.6, 0.6, 0.2), 0.9)
+
+    def test_repeat_cycles_like_spotify(self):
+        from core.media_controller import next_repeat, seek_ticks
+        self.assertEqual([next_repeat(mode) for mode in (0, 2, 1)], [2, 1, 0])
+        self.assertEqual(seek_ticks(1.5), 15_000_000)
+
+    def test_card_opens_in_a_quarter_second(self):
+        self.assertEqual(one_player.open_close_ms(220), (253, 176))
+        self.assertEqual(one_player.open_close_ms(0), (0, 0))  # Animationen aus: sofort
+        opening, closing = one_player.open_close_ms(60)
+        self.assertGreaterEqual(opening, 160)  # auch bei kurzer Dauer bleibt der Bounce sichtbar
+        self.assertLess(closing, opening)
+        self.assertLessEqual(one_player.HOVER_MS, 250)
+
+    def test_filling_a_card_never_asks_for_audio_devices(self):
+        """Das Abfragen der Audiogeräte dauert unter Windows spürbar; beim Befüllen und Zeigen der Karte darf es nicht laufen."""
+        session = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        with unittest.mock.patch("core.system_status.audio_outputs", return_value=[]) as outputs:
+            card = one_player.PlayerCard(self.ctx(), "waves")
+            card.set_session(session)
+            card.show()
+            card.set_session(session)
+            card.close()
+        outputs.assert_not_called()
+
+    def test_timeline_keeps_running_when_an_old_state_is_shown_again(self):
+        """Ein Stand von vor 30 s (etwa beim Öffnen der Karte) darf die Zeitleiste nicht auf die alte Stelle zurücksetzen."""
+        from core.media_controller import media_changed, position_now
+        song = {"title": "Song", "playing": True, "position": 60.0, "duration": 200.0, "read_at": 1000.0}
+        self.assertAlmostEqual(position_now(song, now=1030.0), 90.0)
+        self.assertAlmostEqual(position_now(dict(song, playing=False), now=1030.0), 60.0)
+        self.assertAlmostEqual(position_now(song, now=2000.0), 200.0)
+        self.assertFalse(media_changed(song, dict(song, position=61.0, read_at=1001.0), 1.0))  # nur weitergelaufen
+        card = one_player.PlayerCard(self.ctx(), "waves")
+        card.set_session(dict(song, read_at=time.monotonic() - 30))
+        self.assertGreater(card._position[0], 89.0)
+
+    def test_placeholder_titles_are_dropped(self):
+        from core.media_controller import clean_titles
+        self.assertEqual(clean_titles("assetMetadata.fullTitle.episodeOnly", "Black Clover"), ("Black Clover", ""))
+        self.assertEqual(clean_titles("Folge 3 - assetMetadata.fullTitle.episodeOnly", "Black Clover"), ("Folge 3", "Black Clover"))
+        for title in ("Mr. Brightside", "v1.2.3 Release", "www.example.com Podcast"):
+            self.assertEqual(clean_titles(title, "A"), (title, "A"))
+
+    def test_cards_swap_like_index_cards(self):
+        from PySide6.QtCore import QRectF
+        a, b = QRectF(0, 100, 100, 40), QRectF(0, 0, 200, 200)
+        self.assertEqual(one_player.lerp_rect(a, b, 0.5), QRectF(0, 50, 150, 120))
+        self.assertEqual((one_player.swap_fade(0.0), one_player.swap_fade(1.0)), (0.0, 1.0))
+        session = {"title": "Song", "artist": "A", "playing": True, "position": 3, "duration": 100}
+        stack = one_player.stack_order([dict(session, app="a"), dict(session, app="b")], "b")
+        self.assertEqual([entry["app"] for entry in stack], ["b", "a"])
+
+    def test_pill_shows_the_chosen_app(self):
+        spotify = {"app": "Spotify", "title": "A", "playing": False}
+        crunchy = {"app": "Crunchyroll", "title": "B", "playing": True}
+        pick = one_player.pill_session
+        self.assertIs(pick(crunchy, [crunchy, spotify], ""), crunchy)  # ohne Wahl: was Windows meldet
+        self.assertEqual(pick(crunchy, [crunchy, dict(spotify, playing=True)], "Spotify")["app"], "Spotify")
+        self.assertEqual(pick(crunchy, [crunchy, spotify], "Spotify")["app"], "Crunchyroll")  # gewählte pausiert, andere spielt
+        paused = dict(crunchy, playing=False)
+        self.assertEqual(pick(paused, [paused, spotify], "Spotify")["app"], "Spotify")  # beide pausiert: die gewählte
+        self.assertIs(pick(crunchy, [crunchy], "Spotify"), crunchy)  # gewählte App ist weg
+
+    def test_card_grows_centred_out_of_the_pill(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)
+        song = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        for left in (room.center().x() - 125, room.left()):  # mitten auf der Leiste und ganz am linken Rand
+            bar = QWidget()
+            bar.setGeometry(room.left(), room.bottom() - 60, room.width(), 56)
+            pill = one_player.OnePill(ctx, bar)
+            pill.setGeometry(left - room.left(), 8, 250, 40)
+            bar.show()
+            pill.update_media(song)
+            popup = pill._ensure_popup()
+            popup._deactivated = lambda: None
+            pill.toggle()
+            front = popup.cards[0]
+            card_left = front.mapToGlobal(QPoint(0, 0)).x()
+            pill_centre = pill.mapToGlobal(QPoint(0, 0)).x() + pill.width() / 2
+            if left == room.left():
+                self.assertGreaterEqual(card_left, room.left() + 4)  # bleibt ganz im Bild
+            else:
+                self.assertLessEqual(abs(card_left + front.width() / 2 - pill_centre), 1)
+            popup.dismiss()
+            bar.close()
+
+    def test_floating_taskbar_holds_still_while_the_card_grows(self):
+        ctx = ResetContext()
+        ctx.windows = lambda: []
+        for field, value in (("dock_floating", True), ("media_style", "oneui_pill"), ("show_media", True)):
+            ctx.config.set_monitor(None, field, value)
+        # Ohne den Entwickler-Knopf: Den gibt es nur mit dem privaten Dev-Ordner, und er rückt die Mitte um 1 px.
+        with unittest.mock.patch("ui.taskbar.make_claude_button", return_value=None):
+            dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.show()
+        dock._area = (0, 800, 740, 56)
+        dock.media.update_media({"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True})
+        dock.media.show()
+        dock.apply_geometry()
+        narrow = dock._placed
+        pill = dock.media.one
+        placed = []
+        with unittest.mock.patch.object(win_api, "place_window", side_effect=lambda *a: placed.append(a[1:])):
+            self.assertTrue(dock.hold_wide(130))
+            centre = pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x()
+            for width in range(252, 382, 2):  # die Box wächst in geraden Schritten, das Fenster bleibt stehen
+                pill._set_slot(width)
+                self.assertEqual(pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x(), centre)
+            self.assertEqual(len(placed), 1)
+            self.assertLessEqual(dock.backdrop_rect().width(), dock.width())
+            pill._set_slot(250)
+            dock.release_wide()
+        self.assertEqual(dock._placed, narrow)  # danach wieder genau so breit wie vorher
+        dock.close()
+
+    def test_morph_bounces_only_away_from_the_bar(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPixmap
+        host = QWidget()
+        host.resize(500, 400)
+        card = QRectF(50, 50, 380, 200)
+        layer = one_player.MorphLayer(host, "bottom", QRectF(115, 210, 250, 40), QPixmap(), card, QPixmap(), [], [], [])
+        layer.set_size(1.05)
+        rect, _radius = layer.shape()
+        self.assertEqual((rect.left(), rect.right(), rect.bottom()), (card.left(), card.right(), card.bottom()))
+        self.assertLess(rect.top(), card.top())  # nur nach oben, nie zur Seite oder in die Leiste
+        layer.set_size(0.0)
+        self.assertEqual(layer.shape()[0], QRectF(115, 210, 250, 40))  # beginnt genau als Pille
+        self.assertTrue(one_player.snap(QLabel("x")).hasAlphaChannel())  # Teile ohne Kasten dahinter
+
+    def test_right_click_lists_player_settings(self):
+        from core import i18n
+        ctx = ResetContext()
+        host = QWidget()  # muss leben bleiben, sonst nimmt Qt das Menü gleich mit
+        menu = one_player.player_menu(ctx, host)
+        named = {action.text(): action for action in menu.actions()}
+        self.assertIn(i18n.translate("Player-Einstellungen …"), named)
+        named[i18n.translate("Mehrere Apps gestapelt zeigen")].trigger()
+        self.assertFalse(ctx.config.get("player.stacked"))
+        card = named[i18n.translate("Aufgeklappte Karte")].menu()
+        next(action for action in card.actions() if action.text() == i18n.translate("Farbkarte")).trigger()
+        self.assertEqual(ctx.config.get("player.card"), "color")
+
+    def test_right_click_switches_lyrics_off(self):
+        from core import i18n
+        ctx = ResetContext()
+        host = QWidget()
+        menu = one_player.player_menu(ctx, host)
+        lyrics = next(a for a in menu.actions() if a.text() == i18n.translate("Songtext anzeigen"))
+        self.assertTrue(lyrics.isChecked())
+        lyrics.trigger()
+        self.assertFalse(ctx.config.get("lyrics.card"))
+        self.assertIsNone(one_player.PlayerCard(ctx, "waves").lyrics)  # neu gebaute Karte ohne Songtext-Zeile
+
+    def test_taskbar_widens_under_the_card(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)
+        bar = QWidget()
+        bar.setGeometry(0, 700, 800, 56)
+        box = QWidget(bar)
+        box.setGeometry(275, 8, 250, 40)
+        pill = one_player.OnePill(ctx, box)
+        pill.setGeometry(box.rect())
+        bar.show()
+        pill.update_media({"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True})
+        popup = pill._ensure_popup()
+        popup._deactivated = lambda: None
+        pill.toggle()
+        self.assertEqual(box.width(), one_player.CARD_WIDTH)  # der Platz der Pille wird so breit wie die Karte
+        front = popup.cards[0]
+        # die große Karte steht dort, wo die Pille ist, und ragt nach oben über die Leiste hinaus
+        self.assertEqual(front.mapToGlobal(QPoint(0, front.height())).y(), pill.mapToGlobal(QPoint(0, pill.height())).y())
+        popup.dismiss()
+        self.assertEqual((box.width(), pill.width()), (250, 250))
+        self.assertEqual(pill.snapshot().width(), 250)
+        bar.close()
+
+    def test_pill_turns_into_the_card(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)  # ohne Animation: sofort auf und zu
+        bar = QWidget()
+        bar.setGeometry(0, 700, 800, 56)
+        pill = one_player.OnePill(ctx, bar)
+        pill.setGeometry(200, 8, 250, 40)
+        bar.show()
+        song = {"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True, "position": 3, "duration": 100}
+        pill.update_media(song)
+        popup = pill._ensure_popup()
+        popup._deactivated = lambda: None
+        pill.toggle()
+        corner = pill.mapToGlobal(QPoint(0, 0))
+        self.assertTrue(pill.hollow)  # die Pille ist jetzt die Karte
+        self.assertTrue(popup.geometry().contains(corner))  # das Fenster reicht bis über die Pille
+        self.assertIsNone(popup._grow_layer)
+        self.assertIsNone(popup.panel.graphicsEffect())
+        popup.dismiss()
+        self.assertFalse(popup.isVisible())
+        self.assertFalse(pill.hollow)
+        self.assertEqual(popup._margins, (one_player.BOUNCE_ROOM,) * 4)
+        bar.close()
+
+    @staticmethod
+    def ctx():
+        ctx = unittest.mock.MagicMock()
+        ctx.config.get = lambda key, default=None: {"player": {"device": True}}.get(key, default)
+        return ctx
+
+
+class DesktopRaisedAndQuietLog(unittest.TestCase):
+    def test_desktop_raised_with_and_without_window(self):
+        classes = {1: "Progman", 2: "WorkerW", 3: "Chrome_WidgetWin_1"}
+        with unittest.mock.patch.object(win_api, "class_name", side_effect=classes.get), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=2):
+            self.assertTrue(win_api.desktop_raised(1))
+            self.assertFalse(win_api.desktop_raised(3))
+            self.assertFalse(win_api.desktop_raised(0))
+            self.assertTrue(win_api.desktop_raised())  # ohne Angabe: das Vordergrundfenster
+
+    def test_qt_warnings_say_where_in_the_ui(self):
+        window = QWidget()
+        window.setWindowTitle("Probe")
+        child = QLabel("x", window, objectName="Inner")
+        self.assertEqual(popwin_main.describe_widget(child), "QLabel#Inner < QWidget [Probe]")
+        self.assertEqual(popwin_main.describe_widget(None), "-")
+        self.assertIn("Aktives Fenster", popwin_main.qt_scene())
+        window.deleteLater()
+
+    def test_colour_profile_warnings_stay_out_of_diagnostics(self):
+        self.assertTrue(popwin_main.is_harmless_qt("fromIccProfile: Invalid rTRC"))
+        self.assertTrue(popwin_main.is_harmless_qt("Invalid curv table"))
+        self.assertFalse(popwin_main.is_harmless_qt("QFont::setPointSize: Point size <= 0 (-1)"))
+
+
+class SettingsLikeWindows(unittest.TestCase):
+    """Einstellungen wie in Windows 11: links nur Kategorien, Kacheln zu den Unterseiten, Pfad oben, nichts doppelt."""
+
+    def test_search_hits_are_opaque(self):
+        ctx = ResetContext()
+        window = SettingsWindow(ctx)
+        window.apply_theme()
+        style = window.hits.styleSheet()
+        self.assertRegex(style, r"background: #[0-9a-f]{6};")  # deckend, ohne Alpha
+        self.assertEqual(window.hits.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def setUp(self):
+        self.window = SettingsWindow(ResetContext())
+        self.tabs = self.window.tabs
+
+    def test_left_shows_only_categories(self):
+        names = [self.window.tabs.nav.item(row).data(LABEL_ROLE) for row in range(self.tabs.nav.count())]
+        self.assertEqual(names, ["Start", "Personalisierung", "Topbar", "Taskbar", "Uhr & Kalender", "Menüs & Widgets",
+                                 "Suche, Nova & KI", "System", "Datenschutz & Erweitert"])
+
+    def test_tiles_open_subpages_and_back_goes_up(self):
+        self.window.open_named("Player (One UI)")
+        player = self.tabs.currentIndex()
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(player)], ["Taskbar", "Player (One UI)"])
+        self.assertEqual(self.tabs.nav.currentItem().data(LABEL_ROLE), "Taskbar")  # links bleibt die Kategorie markiert
+        self.window.mouse_step(-1)
+        self.assertEqual(self.tabs.tabText(self.tabs.currentIndex()), "Taskbar")
+        hub = self.tabs.currentWidget()
+        tile = next(tile for tile in hub.tiles if tile.title.text() == "Player (One UI)")
+        tile._opened()
+        self.assertEqual(self.tabs.currentIndex(), player)
+
+    def test_nova_has_its_own_subpages(self):
+        self.window.open_named("Stimme und Sprechen")
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(self.tabs.currentIndex())],
+                         ["Suche, Nova & KI", "Nova", "Stimme und Sprechen"])
+
+    def test_monitor_card_feeds_every_subpage(self):
+        hosts = self.window.taskbar_monitors
+        for name, title in (("buttons", "Elemente"), ("apps", "Apps"), ("position", "Position"), ("tools", "Symbolleiste")):
+            titles = [box.title() for box in hosts[name].parentWidget().findChildren(QGroupBox)]
+            self.assertTrue(any(title in t for t in titles), (name, titles))
+        self.window._fill_taskbar_monitors()  # neu füllen hinterlässt keine doppelten Blöcke
+        shown = [box for box in hosts["position"].parentWidget().findChildren(QGroupBox) if not box.isHidden()]
+        self.assertEqual(len(shown), 1)
+
+    def test_nothing_twice(self):
+        from PySide6.QtWidgets import QFormLayout
+        labels = [box.text() for box in self.window.findChildren(QCheckBox)]
+        self.assertEqual(labels.count("Den Bildschirm ansehen"), 1)  # nur unter Datenschutz
+        combos = [form.labelForField(combo).text() for form in self.window.findChildren(QFormLayout)
+                  for combo in self.window.findChildren(QComboBox) if form.labelForField(combo) is not None]
+        self.assertEqual(combos.count("Modus (auch für Windows)"), 1)  # nur unter Design
+        groups = [box.title() for box in self.window.findChildren(QGroupBox)]
+        self.assertEqual(groups.count("Wallpaper Engine"), 1)
+        self.assertIsNotNone(self.window.hotkey_status)  # Launcher-Kürzel steht jetzt auf „Tastenkürzel“
+
+    def test_setup_page_is_split_up(self):
+        names = [self.tabs.tabText(i) for i in range(self.tabs.count())]
+        self.assertNotIn("Einrichtung", names)
+        where = {}
+        for path, widget in (("Start & Updates", self.window.autostart), ("KI & Modelle", self.window.key_status),
+                             ("Windows-Taskleiste", self.window.hide_taskbar)):
+            page = next(i for i in range(self.tabs.count()) if self.tabs.widget(i).isAncestorOf(widget))
+            where[path] = self.tabs.tabText(page)
+        self.assertEqual(where, {name: name for name in where})
+        self.window.open_named("Einrichtung")  # alte Namen führen zur neuen Seite
+        self.assertEqual(self.tabs.tabText(self.tabs.currentIndex()), "Start & Updates")
+
+    def test_search_shows_the_full_path(self):
+        hits = self.window._matches("Spul-Leiste")
+        self.assertTrue(hits and hits[0][0].startswith("Taskbar › Player (One UI) › "), hits)
+
+
+class PackageImport(unittest.TestCase):
+    """„Paket importieren“ für alle: Prüfung, Signatur, Wahl bei eigenen Änderungen, Sicherung und Rückgängig."""
+
+    SECRET = bytes(range(32))
+
+    def build(self, folder, files, base=None, deleted=(), version=2, sign=False, tamper=False, name="Test"):
+        import hashlib
+        import json
+        import zipfile
+        from core import ed25519, package_import as pi
+        entries = []
+        for path, data in files.items():
+            entry = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+            if version >= 2:
+                old = (base or {}).get(path)
+                entry["base_sha256"] = hashlib.sha256(old).hexdigest() if old is not None else None
+            entries.append(entry)
+        manifest = {"format": pi.FORMAT, "version": version, "name": name, "files": entries, "deleted": list(deleted),
+                    "changelog": ["Neu"]}
+        if sign:
+            manifest = pi.sign_manifest(manifest, "test", self.SECRET)
+        if tamper:
+            manifest["name"] = "Verändert"
+        target = folder / ("paket.popwinpkg" if name == "Test" else f"{name}.popwinpkg")
+        with zipfile.ZipFile(target, "w") as archive:
+            archive.writestr(pi.MANIFEST, json.dumps(manifest))
+            for path, data in files.items():
+                archive.writestr(f"files/{path}", data)
+        return target, {"test": ed25519.public_key(self.SECRET).hex()}
+
+    def test_only_safe_paths(self):
+        from core.package_import import allowed
+        for path in ("ui/one_player.py", "assets/lang/de.json", "main.py", "config/config_manager.py", "themes/x.qss"):
+            self.assertTrue(allowed(path), path)
+        for path in ("../evil.py", "/etc/passwd", "C:/x.py", "config/settings.json", "core/version.py", "devtools/x.py",
+                     "ui/run.bat", "nova/data/.env", "evil.py", "ui\\x.py"):
+            self.assertFalse(allowed(path), path)
+
+    def test_signature_and_tampering(self):
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        path, keys = self.build(folder, {"ui/a.py": b"neu"}, sign=True)
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys):
+            self.assertEqual(pi.read(path).signer, "test")
+            path, _ = self.build(folder, {"ui/a.py": b"neu"}, sign=True, tamper=True)
+            package = pi.read(path)
+            self.assertEqual((package.signer, package.bad_signature), ("", True))
+            path, _ = self.build(folder, {"ui/a.py": b"neu"})
+            self.assertEqual((pi.read(path).signer, pi.read(path).bad_signature), ("", False))  # unsigniert
+        self.assertIn("popwin-1", pi.TRUSTED_KEYS)
+
+    def test_broken_or_forbidden_packages_are_refused(self):
+        import json
+        import zipfile
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        (folder / "kein.zip").write_bytes(b"kein zip")
+        with self.assertRaises(pi.PackageError):
+            pi.read(folder / "kein.zip")
+        path, _ = self.build(folder, {"config/settings.json": b"{}"})
+        with self.assertRaises(pi.PackageError):
+            pi.read(path)
+        path, _ = self.build(folder, {"ui/a.py": b"neu"})
+        with zipfile.ZipFile(path, "a") as archive:  # Inhalt passt nicht mehr zur Prüfsumme
+            archive.writestr("files/ui/a.py", b"anders")
+        with self.assertRaises(pi.PackageError):
+            pi.read(path)
+
+    def test_plan_apply_and_undo(self):
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "same.py").write_bytes(b"alt")
+        (root / "ui" / "mine.py").write_bytes(b"meine Aenderung")
+        (root / "ui" / "gone.py").write_bytes(b"weg")
+        path, _ = self.build(folder, {"ui/same.py": b"neu", "ui/mine.py": b"paket", "ui/new.py": b"frisch"},
+                             base={"ui/same.py": b"alt", "ui/mine.py": b"basis"}, deleted=["ui/gone.py"])
+        package = pi.read(path)
+        changes = {change.path: change for change in pi.plan(package, root)}
+        self.assertEqual({path: change.kind for path, change in changes.items()},
+                         {"ui/same.py": "update", "ui/mine.py": "local", "ui/new.py": "new", "ui/gone.py": "delete"})
+        self.assertIn("-meine Aenderung", pi.diff_text(changes["ui/mine.py"]))
+        record = pi.apply(package, list(changes.values()), {"ui/mine.py"}, root, folder / "backups")
+        self.assertEqual((root / "ui" / "same.py").read_bytes(), b"neu")
+        self.assertEqual((root / "ui" / "mine.py").read_bytes(), b"meine Aenderung")  # bewusst behalten
+        self.assertEqual((root / "ui" / "new.py").read_bytes(), b"frisch")
+        self.assertFalse((root / "ui" / "gone.py").exists())
+        self.assertEqual(pi.last_record(folder / "backups").name, "Test")
+        self.assertIn("ui/mine.py", record.kept)
+        again = {change.path: change.kind for change in pi.plan(package, root)}
+        self.assertEqual(again["ui/same.py"], "same")  # zweimal importieren ändert nichts
+        pi.undo(pi.last_record(folder / "backups"))
+        self.assertEqual((root / "ui" / "same.py").read_bytes(), b"alt")
+        self.assertEqual((root / "ui" / "gone.py").read_bytes(), b"weg")
+        self.assertFalse((root / "ui" / "new.py").exists())
+        self.assertIsNone(pi.last_record(folder / "backups"))
+        with unittest.mock.patch.object(win_api, "move_to_recycle_bin", side_effect=OSError("kein Papierkorb")):
+            self.assertTrue(pi.remove_source(path) and not path.exists())  # sonst endgültig löschen
+
+    def test_overlay_loads_first_and_steps_aside(self):
+        import sys as system
+        from core import overlay
+        root = Path(tempfile.mkdtemp()) / "overlay"
+        (root / "popwin_probe").mkdir(parents=True)
+        (root / "popwin_probe" / "__init__.py").write_text("WHERE = 'overlay'", encoding="utf-8")
+        (root / "popwin_probe" / "child.py").write_text("VALUE = 42", encoding="utf-8")
+        finder = overlay.OverlayFinder(root)
+        system.meta_path.insert(0, finder)
+        try:
+            import popwin_probe.child
+            self.assertEqual((popwin_probe.WHERE, popwin_probe.child.VALUE), ("overlay", 42))
+        finally:
+            system.meta_path.remove(finder)
+            for name in ("popwin_probe.child", "popwin_probe"):
+                system.modules.pop(name, None)
+        (root / overlay.STATE_FILE).write_text('{"version": "1.0"}', encoding="utf-8")
+        self.assertEqual(overlay.check(root, "1.0"), "")
+        self.assertEqual(overlay.check(root, "2.0"), "update")  # nach einem Update passen alte Pakete nicht mehr
+        (root / overlay.GUARD_FILE).write_text("0", encoding="ascii")
+        self.assertEqual(overlay.check(root, "1.0"), "start")  # letzter Start ist nicht hochgekommen
+        self.assertEqual(overlay.check(root, "1.0", guard=False), "")  # Apps wie der Explorer deuten das nicht
+        self.assertFalse(overlay.install(root, frozen=False))  # aus dem Quellordner gibt es kein Overlay
+
+    def test_dialog_asks_before_it_overwrites(self):
+        from core import package_import as pi
+        from ui.package_dialog import KEEP, TAKE, PackageDialog
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "mine.py").write_bytes(b"meine Aenderung")
+        path, _ = self.build(folder, {"ui/mine.py": b"paket", "ui/new.py": b"frisch"}, base={"ui/mine.py": b"basis"})
+        ctx = ResetContext()
+        with unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch("ui.package_dialog.PACKAGE_BACKUPS", folder / "backups"):
+            dialog = PackageDialog(ctx, pi.read(path))
+            self.assertFalse(dialog.go.isEnabled())  # unsigniert und eine eigene Änderung: erst entscheiden
+            choice = dialog.choices[(str(path), "ui/mine.py")]
+            choice.setCurrentIndex(choice.findData(KEEP))
+            self.assertFalse(dialog.go.isEnabled())
+            dialog.trust.setChecked(True)
+            self.assertTrue(dialog.go.isEnabled())
+            ctx.restart_ui = unittest.mock.MagicMock()
+            dialog._import()
+            ctx.restart_ui.assert_called_once()
+        self.assertEqual((root / "ui" / "mine.py").read_bytes(), b"meine Aenderung")
+        self.assertEqual((root / "ui" / "new.py").read_bytes(), b"frisch")
+        self.assertTrue(path.exists())  # Original bleibt ab Werk liegen
+        self.assertEqual(TAKE, "take")
+
+    def test_queue_orders_chained_packages_and_restarts_later(self):
+        from core import package_import as pi
+        from ui.package_dialog import PackageDialog
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "a.py").write_bytes(b"v1")
+        first, keys = self.build(folder, {"ui/a.py": b"v2"}, base={"ui/a.py": b"v1"}, sign=True, name="eins")
+        second, _ = self.build(folder, {"ui/a.py": b"v3"}, base={"ui/a.py": b"v2"}, sign=True, name="zwei")
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys):
+            packages = [pi.read(second), pi.read(first)]  # falsch herum gewählt
+        self.assertEqual([p.name for p in pi.chain_order(packages)], ["eins", "zwei"])
+        ctx = ResetContext()
+        backups = folder / "backups"
+        with unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch("ui.package_dialog.PACKAGE_BACKUPS", backups), \
+                unittest.mock.patch("ui.package_dialog.show_restart_hint") as hint:
+            dialog = PackageDialog(ctx, packages)
+            self.assertEqual([p.name for p in dialog.packages], ["eins", "zwei"])
+            self.assertEqual([c.kind for c in dialog.plans[1]], ["update"])  # baut auf „eins“ auf, keine Rückfrage
+            self.assertTrue(dialog.later.isEnabled())
+            dialog.shift(1, -1)  # von Hand umsortiert: „zwei“ zuerst passt dann nicht mehr zur Platte
+            self.assertEqual([c.kind for c in dialog.plans[0]], ["local"])
+            dialog.shift(0, 1)
+            ctx.restart_ui = unittest.mock.MagicMock()
+            dialog._import(restart=False)
+            ctx.restart_ui.assert_not_called()
+            hint.assert_called_once()
+        self.assertEqual((root / "ui" / "a.py").read_bytes(), b"v3")
+        self.assertEqual(pi.restart_pending(backups), ["eins", "zwei"])
+        pi.clear_restart_pending(backups)
+        self.assertEqual(pi.restart_pending(backups), [])
+
+    def test_multi_package_knows_every_earlier_state(self):
+        import hashlib
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "a.py").write_bytes(b"zwischen")  # nur ein Teil der Einzelpakete war schon drin
+        path, _ = self.build(folder, {"ui/a.py": b"neu"}, base={"ui/a.py": b"alt"})
+        self.assertEqual([c.kind for c in pi.plan(pi.read(path), root)], ["local"])
+        package = pi.read(path)
+        package.manifest["files"][0]["known_sha256"] = [hashlib.sha256(b"zwischen").hexdigest()]
+        self.assertEqual([c.kind for c in pi.plan(package, root)], ["update"])
+
+    def test_double_click_argument(self):
+        self.assertEqual(popwin_main.package_argument(["main.py", "--import-package", r"C:\x\a.popwinpkg"]),
+                         r"C:\x\a.popwinpkg")
+        self.assertEqual(popwin_main.package_argument(["main.py"]), "")
+
+
+class WindowRulesLogic(unittest.TestCase):
+    def test_rule_beats_last_position(self):
+        from core.window_rules import placement_for, to_fraction
+        rules = [{"exe": "discord.exe", "monitor": "M2", "place": "right"}]
+        last = {"discord.exe": {"monitor": "M1", "rect": to_fraction((0, 0, 10, 10), (0, 0, 100, 100))}}
+        self.assertEqual(placement_for(r"C:\D\Discord.exe", "", rules, last, True)["place"], "right")
+        self.assertIsNone(placement_for("spotify.exe", "", rules, last, True))
+
+    def test_windows_come_out_from_under_the_bars(self):
+        from core.window_rules import out_of_bars
+        monitor, work = (0, 0, 1920, 1080), (0, 40, 1920, 1032)  # Topbar oben, Taskbar unten
+        self.assertEqual(out_of_bars((100, 10, 900, 610), work, monitor), (100, 40, 900, 640))
+        self.assertEqual(out_of_bars((100, 600, 900, 1060), work, monitor), (100, 572, 900, 1032))
+        self.assertIsNone(out_of_bars((100, 100, 900, 600), work, monitor))
+        self.assertIsNone(out_of_bars((-300, 100, 500, 600), work, monitor))  # links ist keine Leiste
+
+
+class ShortcutLogic(unittest.TestCase):
+    def test_normalize_and_conflicts(self):
+        from core import shortcuts
+        self.assertEqual(shortcuts.normalize("Alt + Strg + R"), "ctrl+alt+r")
+        items = shortcuts.entries({"bindings": {"nova": "ctrl+alt+n", "tile_left": "win+alt+left"},
+                                   "apps": [{"keys": "ctrl+alt+t", "target": "wt.exe"}],
+                                   "snippets": [{"keys": "ctrl+alt+t", "text": "Hallo"}]})
+        problems = shortcuts.conflicts(items, {"ctrl+alt+n": "Nova"})
+        self.assertTrue(problems["ctrl+alt+n"].startswith("schon belegt"))
+        self.assertEqual(problems["ctrl+alt+t"], "mehrfach vergeben")
+        self.assertEqual([item[0] for item in shortcuts.without_conflicts(items, problems)], ["alt+win+left", "ctrl+alt+t"])
+
+    def test_new_hotkey_names_parse(self):
+        self.assertIsNotNone(parse_hotkey("win+alt+left"))
+        self.assertIsNotNone(parse_hotkey("ctrl+pagedown"))
+
+
+class ProfileLogic(unittest.TestCase):
+    GAME = {"name": "Gaming", "triggers": {"apps": ["game.exe"]}, "areas": ["mode"], "values": {"mode": "dark"}}
+    WORK = {"name": "Arbeit", "triggers": {"schedule": [{"days": [0, 1, 2, 3, 4], "from": "09:00", "to": "17:00"}]},
+            "areas": ["mode"], "values": {"mode": "light"}}
+
+    def test_top_matching_profile_wins_and_manual_holds(self):
+        from core import profiles
+        items = [self.GAME, self.WORK]
+        playing = {"apps": {"game.exe"}, "weekday": 1, "minute": 600, "screens": set()}
+        working = dict(playing, apps=set())
+        self.assertEqual(profiles.automatic_profile(items, playing), "Gaming")
+        self.assertEqual(profiles.automatic_profile(items, working), "Arbeit")
+        manual = profiles.manual_choice("Arbeit", items, playing)
+        self.assertEqual(profiles.choose(items, playing, manual)[0], "Arbeit")
+        self.assertEqual(profiles.choose(items, working, manual), ("Arbeit", None))
+
+    def test_night_window_belongs_to_the_day_it_started(self):
+        from core.profiles import schedule_matches
+        friday_night = {"from": "22:00", "to": "06:00", "days": [4]}
+        self.assertTrue(schedule_matches(friday_night, 5, 60))
+        self.assertFalse(schedule_matches(friday_night, 5, 23 * 60))
+
+    def test_switching_restores_the_starting_point(self):
+        from core.profiles import plan_switch
+        writes, baseline = plan_switch(self.WORK, {}, {"mode": "dark"}.get)
+        self.assertEqual((writes, baseline), ([("mode", "light")], {"mode": "dark"}))
+        writes, baseline = plan_switch(None, baseline, {"mode": "light"}.get)
+        self.assertEqual((writes, baseline), ([("mode", "dark")], {}))
+
+
+class PresetsAreProfiles(unittest.TestCase):
+    """Presets und Profile sind eins: ein Profil „Alle Einstellungen“ ohne Auslöser ist das frühere Preset."""
+
+    def test_presets_become_manual_profiles(self):
+        from core import profiles
+        existing = [{"name": "Gaming", "areas": ["mode"], "values": {"mode": "dark"}, "triggers": {}}]
+        merged = profiles.presets_to_profiles(existing, [("gaming", {"mode": "light"}),
+                                                         ("Abend", {"mode": "dark", "profiles": {"list": []}})])
+        self.assertEqual([item["name"] for item in merged], ["Gaming", "Abend"])  # gleichnamig: nicht doppelt
+        self.assertEqual(merged[1]["areas"], ["all"])
+        self.assertEqual(merged[1]["triggers"], {})  # nur von Hand
+        self.assertNotIn("profiles", merged[1]["values"]["all"])  # nie die Profil-Liste selbst
+
+    def test_adopt_apply_export_import(self):
+        from config import config_manager as cm
+        ctx = ResetContext()
+        folder = Path(tempfile.mkdtemp())
+        ctx.config.set("launcher.width", 999)
+        cm.save_preset(ctx.config, "Breit", folder)
+        ctx.config.set("launcher.width", 600)
+        self.assertEqual(ctx.profiles.adopt_presets(folder), 1)
+        self.assertEqual(ctx.profiles.adopt_presets(folder), 0)  # nur einmal
+        ctx.profiles.apply_permanently("Breit")
+        self.assertEqual(ctx.config.get("launcher.width"), 999)  # wie früher „Preset laden“
+        self.assertEqual([item["name"] for item in ctx.config.get("profiles.list")], ["Breit"])  # Liste bleibt
+        target = folder / "breit.json"
+        ctx.profiles.export("Breit", target)
+        self.assertEqual(ctx.profiles.import_file(target), "Breit 2")
+        self.assertEqual(ctx.profiles.import_file(cm.preset_file("Breit", folder)), "Breit 3")  # alte Preset-Datei
+
+    def test_profile_with_all_settings_switches_and_restores(self):
+        ctx = ResetContext()
+        ctx.config.set("launcher.width", 600)
+        snapshot = ctx.profiles.capture(["all"])
+        snapshot["all"]["launcher"]["width"] = 1200
+        ctx.config.set("profiles.list", [{"name": "Groß", "enabled": True, "areas": ["all"], "values": snapshot,
+                                          "triggers": {}}])
+        ctx.profiles.choose("Groß")
+        self.assertEqual(ctx.config.get("launcher.width"), 1200)
+        ctx.profiles.choose("")
+        self.assertEqual(ctx.config.get("launcher.width"), 600)  # zurück auf den Ausgangsstand
+        self.assertEqual(len(ctx.config.get("profiles.list")), 1)
+
+
+class ExplorerTools(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_duplicates_by_content(self):
+        from explorer.file_tools import collect_files, find_duplicates
+        data = os.urandom(100_000)
+        for name, content in (("a.bin", data), ("sub/b.bin", data), ("c.bin", data[:-1] + b"x"), ("e1", b""), ("e2", b"")):
+            (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder / name).write_bytes(content)
+        groups = find_duplicates(collect_files([str(self.folder)]))
+        self.assertEqual([sorted(Path(path).name for path in group) for group in groups], [["a.bin", "b.bin"]])
+
+    def test_rename_swap_and_conflicts(self):
+        from explorer.file_tools import RenameRule, apply_renames, rename_plan, undo_renames
+        (self.folder / "a.txt").write_text("A", encoding="utf-8")
+        (self.folder / "b.txt").write_text("B", encoding="utf-8")
+        done = apply_renames(str(self.folder), [("a.txt", "b.txt"), ("b.txt", "a.txt")])
+        self.assertEqual((self.folder / "a.txt").read_text(encoding="utf-8"), "B")
+        undo_renames(str(self.folder), done)
+        self.assertEqual((self.folder / "a.txt").read_text(encoding="utf-8"), "A")
+        plan = rename_plan(["a.txt"], RenameRule(mode="replace", find="a", replace="b"), ["a.txt", "b.txt"])
+        self.assertEqual(plan.problems.get("b.txt"), "Gibt es schon")
+        numbered = rename_plan(["x.jpg", "y.jpg"], RenameRule(mode="number", pattern="Urlaub {n:03}"), [])
+        self.assertEqual([new for _old, new in numbered.pairs], ["Urlaub 001.jpg", "Urlaub 002.jpg"])
+
+
+class DiagnosticsLogic(unittest.TestCase):
+    def test_sanitize_hides_profile_name_and_mail(self):
+        from core.diagnostics import sanitize
+        text = sanitize(r"C:\Users\Max Muster\x.txt, max@mail.de, Max", user="Max", home=r"C:\Users\Max Muster")
+        self.assertNotIn("Muster", text)
+        self.assertNotIn("mail.de", text)
+        self.assertIn("<Benutzer>", text)
+
+    def test_sessions_split_at_the_marker(self):
+        from core.diagnostics import SESSION_MARK, parse_lines, problems, sessions
+        lines = [f"2026-12-01 10:00:00,000 INFO popwin: {SESSION_MARK}", "2026-12-01 10:00:01,000 ERROR x: alt",
+                 f"2026-12-01 10:05:00,000 INFO popwin: {SESSION_MARK}", "2026-12-01 10:05:01,000 WARNING y: neu"]
+        parts = sessions(parse_lines(lines))
+        self.assertEqual([entry["message"] for entry in problems(parts[0])], ["alt"])
+        self.assertEqual([entry["message"] for entry in problems(parts[-1])], ["neu"])
+
+
+class BrightnessLogic(unittest.TestCase):
+    def test_ddc_ranges(self):
+        from core.brightness import from_percent, latest_only, to_percent
+        self.assertEqual(to_percent(80, 20, 140), 50)
+        self.assertEqual(from_percent(50, 20, 140), 80)
+        self.assertEqual(latest_only([("a", 1), ("b", 2), ("a", 3)]), [("b", 2), ("a", 3)])
+
+    def test_worker_outlives_its_window(self):
+        """Schloss das Fenster, während der Thread noch lief, beendete Qt den ganzen Prozess ohne Meldung."""
+        import gc
+        from core import brightness
+        window = QWidget()
+        worker = brightness.BrightnessWorker(window)
+        self.assertIsNone(worker.parent())  # Qt löscht ihn nicht mit dem Fenster
+        worker.read()
+        self.assertIn(worker, brightness._RUNNING)
+        del window, worker
+        gc.collect()
+        running = list(brightness._RUNNING)
+        for thread in running:
+            self.assertTrue(thread.wait(5000))
+        QApplication.processEvents()
+        self.assertEqual(brightness._RUNNING, set())
+
+
+class StartsWithoutCrash(unittest.TestCase):
+    """PopWin lädt seine Module, bevor es die Qt-App gibt. Ein Qt-Objekt, das schon beim Import entsteht
+    (etwa ein QPixmap() als Standardwert), bricht dann den ganzen Start ab."""
+
+    def test_main_imports_without_qt_app(self):
+        result = subprocess.run([sys.executable, "-c", "import main"], cwd=str(ROOT_PATH), capture_output=True, text=True,
+                                timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertNotIn("Must construct", result.stderr)
+
+
+class PlayerSwitchOnce(unittest.TestCase):
+    def test_classic_styles_switch_once(self):
+        from config.config_manager import switch_player_once
+        data = {"monitor_shared": {"media_style": "full"}, "monitors": {"A": {"media_style": "cover"}, "B": {}}, "player": {}}
+        switch_player_once(data)
+        self.assertEqual(data["monitor_shared"]["media_style"], "oneui_pill")
+        self.assertEqual(data["monitors"]["A"]["media_style"], "oneui_pill")
+        self.assertNotIn("media_style", data["monitors"]["B"])
+        data["monitor_shared"]["media_style"] = "compact"  # danach wieder klassisch gewählt: bleibt
+        switch_player_once(data)
+        self.assertEqual(data["monitor_shared"]["media_style"], "compact")
+
+
+class MediaExtrasNeverHideThePlayer(unittest.TestCase):
+    """Kann ein Player Zufall, Wiederholen oder seine Fähigkeiten nicht liefern (so Spotify), bleibt er sichtbar."""
+
+    @staticmethod
+    def _session(broken: bool):
+        class Info:
+            playback_status = 4
+
+            @property
+            def controls(self):
+                if broken:
+                    raise OSError("controls")
+                return type("Controls", (), {"is_next_enabled": True})()
+
+            @property
+            def is_shuffle_active(self):
+                if broken:
+                    raise OSError("shuffle")
+                return True
+
+            auto_repeat_mode = None
+
+        class Session:
+            source_app_user_model_id = "Spotify.exe"
+
+            async def try_get_media_properties_async(self):
+                return type("Props", (), {"title": "Song", "artist": "Band", "thumbnail": None})()
+
+            def get_playback_info(self):
+                return Info()
+
+            def get_timeline_properties(self):
+                raise OSError("keine Zeitleiste")
+
+        return Session()
+
+    def test_broken_extras_keep_title(self):
+        controller = MediaController()
+        with self.assertLogs("core.media_controller", level="WARNING") as logged:
+            state = asyncio.run(controller._describe(self._session(broken=True)))
+            asyncio.run(controller._describe(self._session(broken=True)))  # zweimal: nur einmal ins Log
+        self.assertEqual((state["title"], state["artist"], state["playing"]), ("Song", "Band", True))
+        self.assertEqual((state["shuffle"], state["caps"]), (False, {}))
+        self.assertEqual(len([line for line in logged.output if "Zufall" in line]), 1)
+
+    def test_working_extras_are_read(self):
+        state = asyncio.run(MediaController()._describe(self._session(broken=False)))
+        self.assertTrue(state["shuffle"])
+        self.assertTrue(state["caps"]["next"])
+
+
+class ThemeColorButtonStylesheet(unittest.TestCase):
+    def test_stylesheet_has_no_double_braces(self):
+        from ui.theme_page import ColorButton
+        button = ColorButton("#336699", "Farbe")
+        self.assertNotIn("}}", button.styleSheet())
+        self.assertTrue(button.styleSheet().rstrip().endswith("}"))
+
+
+class UpdateLaunch(unittest.TestCase):
+    def test_setup_gets_a_clean_environment(self):
+        from core.updater import setup_environment
+        env = setup_environment({"PATH": "C:/Windows", "_PYI_APPLICATION_HOME_DIR": "x", "_MEIPASS2": "y",
+                                 "QT_PLUGIN_PATH": "z", "PYTHONPATH": "p", "USERPROFILE": "u"})
+        self.assertEqual(env, {"PATH": "C:/Windows", "USERPROFILE": "u", "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+
+
+class FreezeWatchTest(unittest.TestCase):
+    def test_a_long_block_is_found_with_its_place(self):
+        from core.diagnostics import FreezeWatch
+        watch = FreezeWatch(ROOT_PATH)
+        try:
+            for _ in range(4):
+                QApplication.processEvents()
+                time.sleep(0.03)
+
+            def slow_spot():
+                time.sleep(0.4)  # hält den UI-Thread fest wie ein langsamer Aufruf
+            slow_spot()
+            for _ in range(10):
+                QApplication.processEvents()
+                time.sleep(0.03)
+        finally:
+            watch.stop()
+        report = watch.report()
+        self.assertTrue(report and "slow_spot" in report[0], report)
+
+
+class BuildSync(unittest.TestCase):
+    def test_three_way_decisions(self):
+        from core.build_sync import DELETE_HERE, DELETE_THERE, PULL, PUSH, diff_states
+        base = {"a": "1", "b": "1", "c": "1", "d": "1", "e": "1"}
+        mine = {"a": ("1", 5), "b": ("2", 5), "c": ("2", 9), "e": ("1", 5), "f": ("9", 5)}
+        theirs = {"a": ("2", 5), "b": ("1", 5), "c": ("3", 7), "d": ("1", 5), "g": ("8", 5)}
+        self.assertEqual(diff_states(base, mine, theirs), [
+            (PULL, "a"), (PUSH, "b"), (PUSH, "c"),  # c: beide geändert, hier neuer
+            (DELETE_THERE, "d"), (DELETE_HERE, "e"), (PUSH, "f"), (PULL, "g")])
+        first = diff_states(None, {"x": ("1", 9), "y": ("1", 1)}, {"x": ("2", 1), "y": ("2", 9), "z": ("3", 1)})
+        self.assertEqual(first, [(PUSH, "x"), (PULL, "y"), (PULL, "z")])
+
+    def make_build(self, folder, files, settings=None, nova=None):
+        from core.build_sync import Build
+        root = Path(folder)
+        (root / "core").mkdir(parents=True)
+        (root / "main.py").write_text("# main", encoding="utf-8")
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        (root / "config").mkdir(exist_ok=True)
+        (root / "config" / "settings.json").write_text(json.dumps(settings or {}), encoding="utf-8")
+        for path, text in (nova or {}).items():
+            (root / "nova" / "data" / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / "nova" / "data" / path).write_text(text, encoding="utf-8")
+        return Build(root)
+
+    def test_two_builds_exchange_features_settings_and_nova(self):
+        from core import build_sync, package_import
+        with tempfile.TemporaryDirectory() as folder:
+            here = self.make_build(Path(folder) / "a", {"ui/x.py": "alt", "ui/mine.py": "neu hier"},
+                                   {"theme": "aurora"}, {"memory.json": "[1]", ".env": "GEHEIM=1"})
+            there = self.make_build(Path(folder) / "b", {"ui/x.py": "neu dort", "ui/extra.py": "nur dort",
+                                                         "core/version.py": "VERSION='9'"},
+                                    {"theme": "glass", "privacy": {"online_check": False}}, {"chats/1.json": "{}"})
+            os.utime(there.settings, (time.time() + 60, time.time() + 60))  # dort neuer: theme kommt hierher
+            plan = build_sync.compare(here, there)
+            self.assertNotIn("core/version.py", plan.states["features"][1])  # nie mit dabei
+            build_sync.push_features(plan)
+            self.assertEqual((there.root / "ui" / "mine.py").read_text(encoding="utf-8"), "neu hier")
+            package = build_sync.pull_package(plan)
+            changes = package_import.plan(package, here.root)
+            self.assertNotIn("local", {c.kind for c in changes})  # keine Rückfragen
+            package_import.apply(package, changes, set(), here.root, here.backups)
+            self.assertEqual((here.root / "ui" / "extra.py").read_text(encoding="utf-8"), "nur dort")
+            build_sync.sync_nova(plan)
+            self.assertTrue((here.nova / "chats" / "1.json").is_file())
+            self.assertFalse((there.nova / ".env").exists())  # Geheimes bleibt
+            incoming, outgoing = build_sync.settings_changes(plan)
+            self.assertEqual(incoming, {"theme": "glass"})
+            self.assertNotIn("privacy", incoming)  # Privates nie
+            build_sync.send_to_inbox(there, outgoing, "Test")
+            self.assertEqual(build_sync.take_inbox(there)[1], ["Test"])
+            build_sync.save_base(here, there, build_sync.agreed_base(plan))
+            (here.settings).write_text(json.dumps({"theme": "glass"}), encoding="utf-8")
+            again = build_sync.compare(here, there)
+            self.assertEqual({k: v for k, v in again.actions.items() if v}, {})  # alles gleich
+
+
+class BuildSyncDialogUi(unittest.TestCase):
+    def test_dialog_counts_and_refuses_own_folder(self):
+        from ui.build_sync_dialog import BuildSyncDialog
+        ctx = ResetContext()
+        ctx.config.set("dev_sync.folder", str(ROOT_PATH))  # der eigene Ordner zählt nicht als anderer Build
+        dialog = BuildSyncDialog(ctx)
+        self.assertIsNone(dialog.other())
+        self.assertFalse(dialog.go.isEnabled())
+        with tempfile.TemporaryDirectory() as folder:
+            other = BuildSync().make_build(Path(folder) / "b", {"ui/neu_vom_anderen.py": "x"})
+            dialog.folder.setText(str(other.root))
+            dialog.boxes["settings"].setChecked(False)
+            dialog.boxes["nova"].setChecked(False)
+            from core.build_sync import PULL
+            self.assertIn((PULL, "ui/neu_vom_anderen.py"), dialog.plan.actions["features"])
+            self.assertTrue(dialog.go.isEnabled())
+
+
+class NoticesClearOnOpen(unittest.TestCase):
+    def test_opening_an_app_hides_its_notices(self):
+        from core.notifications import Notice, hide_ids, notices_of
+        now = datetime(2026, 12, 1, 9, 0)
+        notices = [Notice(1, "com.squirrel.Discord.Discord", "a", "", now), Notice(2, "Microsoft.Outlook_x!App", "b", "", now),
+                   Notice(3, "com.squirrel.Discord.Discord", "c", "", now)]
+        found = notices_of(notices, "Discord.exe", "", "Discord", {})
+        self.assertEqual([n.id for n in found], [1, 3])
+        self.assertEqual(hide_ids([9, 1], {1, 2, 3}, [1, 3]), [1, 3])  # 9 hat Windows gelöscht, nichts doppelt
+
+
+class SongLyrics(unittest.TestCase):
+    def test_lrc_with_offset_repeats_and_pauses(self):
+        from core.lyrics import parse_lrc
+        lines = parse_lrc("[offset:+500]\n[00:01.00][00:10.50]Hallo\n[00:05.20]Welt\n[00:07.00]\n[ar:x]\n[00:20.00]")
+        self.assertEqual(lines, [(0.5, "Hallo"), (4.7, "Welt"), (6.5, ""), (10.0, "Hallo")])
+
+    def test_line_and_pause_at_a_position(self):
+        from core.lyrics import line_at, pause_at
+        lines = [(8.0, "a"), (11.0, "b"), (14.0, ""), (25.0, "c")]
+        times = [t for t, _ in lines]
+        self.assertEqual([line_at(times, p) for p in (2, 8, 12.9, 30)], [-1, 0, 1, 3])
+        self.assertEqual(pause_at(lines, 3), (0.0, 8.0))  # Vorspiel
+        self.assertEqual(pause_at(lines, 20), (14.0, 25.0))
+        self.assertIsNone(pause_at(lines, 9))
+
+    def test_search_terms_drop_video_noise(self):
+        from core.lyrics import search_terms
+        self.assertEqual(search_terms("Rick Astley - Never Gonna Give You Up (Official Video)", "RickAstleyVEVO"),
+                         ("Never Gonna Give You Up", "Rick Astley"))
+        self.assertEqual(search_terms("Numb (Official Music Video) [4K UPGRADE] – Linkin Park", "Linkin Park"),
+                         ("Numb", "Linkin Park"))
+        self.assertEqual(search_terms("Bohemian Rhapsody - Remastered 2011", "Queen"), ("Bohemian Rhapsody", "Queen"))
+
+    def test_only_music_gets_lyrics(self):
+        from core.lyrics import lyrics_wanted
+        self.assertTrue(lyrics_wanted({"title": "x", "app": "Spotify.exe", "duration": 200}))
+        self.assertFalse(lyrics_wanted({"title": "x", "app": "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", "duration": 200}))
+        self.assertFalse(lyrics_wanted({"title": "Folge 12", "app": "Spotify.exe", "duration": 3600}))  # Podcast
+
+    def test_best_result_matches_length_and_prefers_synced(self):
+        from core.lyrics import pick_result
+        results = [{"trackName": "Numb", "artistName": "Linkin Park", "duration": 186, "plainLyrics": "p"},
+                   {"trackName": "Numb", "artistName": "Linkin Park", "duration": 187, "syncedLyrics": "[00:01.00]s"},
+                   {"trackName": "Numb", "artistName": "Linkin Park", "duration": 240, "syncedLyrics": "[00:01.00]x"},
+                   {"trackName": "Anderes", "artistName": "Linkin Park", "duration": 186, "syncedLyrics": "[00:01.00]y"}]
+        self.assertEqual(pick_result(results, "Numb", "Linkin Park", 186)["syncedLyrics"], "[00:01.00]s")
+        self.assertIsNone(pick_result(results[3:], "Numb", "Linkin Park", 186))
+
+    def test_service_searches_once_and_remembers(self):
+        from core import lyrics
+        calls = []
+
+        def answer(title, artist, duration):
+            calls.append(title)
+            return lyrics.Lyrics([(1.0, "Hallo")], True)
+        config = unittest.mock.Mock()
+        config.get = lambda key, default=None: default
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(lyrics, "fetch", answer):
+            service = lyrics.LyricsService(config, lyrics.LyricsCache(Path(folder)))
+            media = {"title": "Song", "artist": "Band", "duration": 200, "app": "Spotify.exe"}
+            service.follow(media)
+            for _ in range(100):
+                QApplication.processEvents()
+                if service.state["status"] != "searching":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(service.state["status"], "found")
+            fresh = lyrics.LyricsService(config, lyrics.LyricsCache(Path(folder)))
+            fresh.follow(media)  # aus dem Speicher, ohne neue Suche
+            self.assertEqual((fresh.state["status"], calls), ("found", ["Song"]))
+            service.follow({**media, "app": "Netflix"})
+            self.assertEqual(service.state["status"], "off")
+
+    def test_two_players_keep_their_own_lyrics(self):
+        from core import lyrics
+        config = unittest.mock.Mock()
+        config.get = lambda key, default=None: default
+        with tempfile.TemporaryDirectory() as folder:
+            cache = lyrics.LyricsCache(Path(folder))
+            first = {"title": "Flügel", "artist": "Sido", "duration": 172, "app": "Spotify.exe"}
+            second = {"title": "It's Finally Time", "artist": "Jambrie", "duration": 150, "app": "chrome"}
+            cache.put(lyrics.song_key("Flügel", "Sido", 172), lyrics.Lyrics([(1.0, "Sido")], True))
+            cache.put(lyrics.song_key("It's Finally Time", "Jambrie", 150), lyrics.Lyrics([(1.0, "Jambrie")], True))
+            service = lyrics.LyricsService(config, cache)
+            service.follow(second)  # Windows nennt Jambrie „aktuell“
+            self.assertEqual(service.request(first)["lyrics"].lines, [(1.0, "Sido")])
+            self.assertEqual(service.state_for(second)["lyrics"].lines, [(1.0, "Jambrie")])
+            self.assertEqual(service.state["key"], lyrics.song_key("It's Finally Time", "Jambrie", 150))
+
+    def test_card_shows_lyrics_of_its_own_app_after_a_swap(self):
+        from core import lyrics
+        ctx = ResetContext()
+        with tempfile.TemporaryDirectory() as folder:
+            ctx.lyrics.cache = lyrics.LyricsCache(Path(folder))
+            ctx.lyrics.cache.put(lyrics.song_key("Flügel", "Sido", 172), lyrics.Lyrics([(1.0, "Sido")], True))
+            ctx.lyrics.follow({"title": "Other", "artist": "X", "duration": 150, "app": "chrome"})  # andere App aktuell
+            window = QWidget()
+            window.show()  # Popup offen: so baut der Tausch die Karten neu
+            card = one_player.PlayerCard(ctx, "waves", parent=window)
+            card.set_session({"title": "Flügel", "artist": "Sido", "duration": 172, "position": 10, "playing": True,
+                              "read_at": time.monotonic(), "app": "Spotify.exe"})
+            self.assertTrue(card.lyrics.available)
+            self.assertFalse(card.lyrics.isHidden())
+            window.close()
+
+    def test_lyrics_mode_follows_widget_height(self):
+        from ui.widgets.media import lyrics_mode
+        self.assertEqual([lyrics_mode(h) for h in (0, 200, 300, 500)], ["lines", "line", "lines", "full"])
+
+    def test_view_highlights_the_sung_line(self):
+        from core.lyrics import Lyrics, song_key
+        from ui.lyrics_view import LyricsView
+        ctx = ResetContext()
+        view = LyricsView(ctx, "full")
+        view.resize(300, 300)
+        view.set_media({"title": "Song", "artist": "Band", "duration": 200, "position": 12.0, "playing": False,
+                        "read_at": time.monotonic(), "app": "x"})
+        view.set_state({"key": song_key("Song", "Band", 200), "status": "found",
+                        "lyrics": Lyrics([(8.0, "a"), (11.0, "b"), (14.0, "c")], True)})
+        self.assertTrue(view.available)
+        view.show()
+        view._frame()
+        self.assertEqual(view._current, 1)
+        view.close()
 
 
 if __name__ == "__main__":

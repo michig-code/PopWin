@@ -1,0 +1,266 @@
+"""Diagnose: Fehler dieser und der letzten Sitzung, Systeminfo und ein bereinigtes Log zum Weitergeben.
+
+Ein Fehler soll nicht still verschwinden: `DiagnosticHub.error` meldet ihn, die Oberfläche zeigt dann einen kurzen
+Hinweis (höchstens einmal in zehn Minuten). Beim Export werden Benutzername, Pfade unter dem Benutzerprofil und
+E-Mail-Adressen ersetzt, damit man das Log bedenkenlos weitergeben kann."""
+from __future__ import annotations
+
+import getpass
+import json
+import logging
+import platform
+import re
+import sys
+import time
+import zipfile
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal
+
+log = logging.getLogger(__name__)
+SESSION_MARK = "=== PopWin-Sitzung beginnt ==="
+MAX_RECORDS = 200
+HINT_GAP = 600.0  # Sekunden zwischen zwei Fehler-Hinweisen
+LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,.]\d+) (\w+) ([^:]+): (.*)$")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+# --- Bereinigen ---------------------------------------------------------------------
+def sanitize(text: str, user: str = "", home: str = "") -> str:
+    """Ersetzt Benutzerprofil-Pfade (mit / und \\, beliebige Schreibweise), den Benutzernamen als ganzes Wort und
+    E-Mail-Adressen durch Platzhalter."""
+    user = user or _user()
+    home = home or str(Path.home())
+    result = text
+    if home:
+        variants = {home, home.replace("\\", "/"), home.replace("/", "\\")}
+        for variant in sorted(variants, key=len, reverse=True):
+            result = re.sub(re.escape(variant), "<Profil>", result, flags=re.IGNORECASE)
+    result = EMAIL.sub("<E-Mail>", result)
+    if user and len(user) >= 3:
+        result = re.sub(rf"(?<![\w]){re.escape(user)}(?![\w])", "<Benutzer>", result, flags=re.IGNORECASE)
+    return result
+
+
+def _user() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:  # ohne Anmeldename (Dienst, Container)
+        return ""
+
+
+# --- Log lesen ---------------------------------------------------------------------
+def parse_lines(lines: list[str]) -> list[dict]:
+    """Logzeilen in Einträge; Folgezeilen (Tracebacks) hängen am Eintrag davor."""
+    entries: list[dict] = []
+    for line in lines:
+        match = LINE.match(line.rstrip("\n"))
+        if match:
+            entries.append({"time": match[1], "level": match[2], "name": match[3], "message": match[4]})
+        elif entries and line.strip():
+            entries[-1]["message"] += "\n" + line.rstrip("\n")
+    return entries
+
+
+def sessions(entries: list[dict]) -> list[list[dict]]:
+    """Teilt die Einträge an den Sitzungs-Markern; die letzte Liste ist die laufende Sitzung."""
+    result: list[list[dict]] = [[]]
+    for entry in entries:
+        if SESSION_MARK in entry["message"]:
+            result.append([])
+        else:
+            result[-1].append(entry)
+    return [session for session in result if session] or [[]]
+
+
+def problems(entries: list[dict]) -> list[dict]:
+    return [entry for entry in entries if entry["level"] in ("WARNING", "ERROR", "CRITICAL")]
+
+
+def read_log(log_dir: Path) -> list[dict]:
+    lines: list[str] = []
+    for name in ("popwin.log.1", "popwin.log"):  # die ältere Datei zuerst
+        try:
+            lines += (log_dir / name).read_text(encoding="utf-8", errors="replace").splitlines(True)
+        except OSError:
+            continue
+    return parse_lines(lines)
+
+
+def last_session_problems(log_dir: Path) -> list[dict]:
+    """Warnungen und Fehler der vorigen Sitzung (vor dem letzten Start)."""
+    all_sessions = sessions(read_log(log_dir))
+    return problems(all_sessions[-2]) if len(all_sessions) >= 2 else []
+
+
+# --- Laufende Sitzung --------------------------------------------------------------------
+class DiagnosticHub(QObject):
+    """Sammelt Warnungen und Fehler dieser Sitzung und meldet Fehler, gedrosselt, an die Oberfläche."""
+    error = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.records: deque[dict] = deque(maxlen=MAX_RECORDS)
+        self.last_hint = 0.0
+        self.handler = RingHandler(self)
+
+    def add(self, entry: dict, is_error: bool) -> None:
+        self.records.append(entry)
+        if is_error and time.monotonic() - self.last_hint >= HINT_GAP:
+            self.last_hint = time.monotonic()
+            self.error.emit(entry["message"].splitlines()[0][:160])
+
+
+class RingHandler(logging.Handler):
+    def __init__(self, hub: DiagnosticHub):
+        super().__init__(level=logging.WARNING)
+        self.hub = hub
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage()
+            if record.exc_info and record.exc_info[1] is not None:
+                message += f"\n{type(record.exc_info[1]).__name__}: {record.exc_info[1]}"
+            entry = {"time": datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S"),
+                     "level": record.levelname, "name": record.name, "message": message}
+            self.hub.add(entry, record.levelno >= logging.ERROR)
+        except Exception:  # ein Fehler beim Melden eines Fehlers darf nie weitere auslösen
+            pass
+
+
+# --- Systeminfo und Export ---------------------------------------------------------------
+def system_info(version: str, screens: list[tuple[str, int, int, float]], dev: bool) -> dict:
+    """Was beim Nachvollziehen hilft, ohne Persönliches: Versionen, Windows, Bildschirme (Name, Größe, Skalierung)."""
+    try:
+        from PySide6 import __version__ as pyside
+    except ImportError:
+        pyside = "?"
+    return {"PopWin": version, "Dev-Build": dev, "Windows": platform.platform(), "Python": sys.version.split()[0],
+            "PySide6": pyside, "Bildschirme": [f"{name}: {width}×{height} @ {round(ratio * 100)} %"
+                                             for name, width, height, ratio in screens]}
+
+
+def format_entry(entry: dict) -> str:
+    return f"{entry['time']} {entry['level']} {entry['name']}: {entry['message']}"
+
+
+def export_zip(target: Path, log_dir: Path, info: dict, settings: dict) -> Path:
+    """Bereinigte Logs, Systeminfo und die Einstellungen ohne Privates in eine ZIP-Datei."""
+    target = Path(target)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in ("popwin.log.1", "popwin.log"):
+            path = log_dir / name
+            if path.is_file():
+                archive.writestr(name.replace(".log", ".txt"), sanitize(path.read_text(encoding="utf-8", errors="replace")))
+        archive.writestr("system.json", sanitize(json.dumps(info, ensure_ascii=False, indent=2)))
+        archive.writestr("einstellungen.json", sanitize(json.dumps(settings, ensure_ascii=False, indent=2, default=str)))
+    return target
+
+
+def default_export_name() -> str:
+    return f"PopWin-Diagnose-{datetime.now():%Y%m%d-%H%M}.zip"
+
+
+def popwin_processes(processes) -> list[tuple[str, float, float]]:
+    """(Name, RAM in MB, CPU in %) der PopWin-Prozesse: Hauptprogramm, Hintergrund, Apps. `processes` sind psutil-Prozesse."""
+    result = []
+    for process in processes:
+        try:
+            with process.oneshot():
+                cmdline = " ".join(process.cmdline()).lower()
+                name = process.name()
+                if "popwin" not in cmdline and "popwin" not in name.lower():
+                    continue
+                part = next((word for word in ("wallpaper", "explorer", "editor", "terminal", "studio", "stream",
+                                               "watchdog", "nova_tool", "tts") if f" {word}" in cmdline), "PopWin")
+                result.append((part, process.memory_info().rss / 1024 ** 2, process.cpu_percent(None)))
+        except Exception:  # Prozess ist weg oder gehört einem anderen Benutzer
+            continue
+    return sorted(result, key=lambda row: row[1], reverse=True)
+
+
+__all__ = ["SESSION_MARK", "DiagnosticHub", "sanitize", "parse_lines", "sessions", "problems", "read_log",
+           "last_session_problems", "system_info", "export_zip", "format_entry", "default_export_name", "popwin_processes"]
+
+
+# --- Hänger der Oberfläche ---------------------------------------------------------------
+FREEZE_TICK = 0.05  # so oft meldet sich der UI-Thread
+FREEZE_LIMIT = 0.12  # länger still: Tasten und Mausklicks warten spürbar
+FREEZE_DEPTH = 6
+
+
+def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
+    """Die PopWin-Stellen im Python-Stapel, innerste zuerst: „ui/taskbar.py:2010 _refresh ‹ main.py:640 _tick“."""
+    root = str(root).replace("\\", "/").rstrip("/") + "/"
+    parts = []
+    while frame is not None and len(parts) < depth:
+        path = frame.f_code.co_filename.replace("\\", "/")
+        if path.startswith(root) and not path.endswith("core/diagnostics.py"):
+            parts.append(f"{path[len(root):]}:{frame.f_lineno} {frame.f_code.co_name}")
+        frame = frame.f_back
+    return " ‹ ".join(parts) or "Qt/Windows (ohne Python-Code)"
+
+
+class FreezeWatch(QObject):
+    """Merkt, wenn der UI-Thread länger als FREEZE_LIMIT nicht drankommt, und wo er gerade steckt. Ein Hintergrund-
+    Thread liest dafür den Python-Stapel des UI-Threads; gesammelt je Stelle mit Anzahl und längster Dauer."""
+
+    def __init__(self, root, parent=None):
+        super().__init__(parent)
+        import threading
+        from PySide6.QtCore import QTimer
+        self.root = str(root)
+        self.spots: dict[str, list[float]] = {}  # Stelle -> [Anzahl, längste ms, Summe ms]
+        self._beat = time.monotonic()
+        self._main = threading.get_ident()
+        self._running = True
+        self._timer = QTimer(self, interval=int(FREEZE_TICK * 1000))
+        self._timer.timeout.connect(self._alive)
+        self._timer.start()
+        self._thread = threading.Thread(target=self._watch, name="PopWin-Hängerwache", daemon=True)
+        self._thread.start()
+
+    def _alive(self) -> None:
+        self._beat = time.monotonic()
+
+    def stop(self) -> None:
+        self._running = False
+        self._timer.stop()
+
+    def _watch(self) -> None:
+        seen: dict[str, int] = {}
+        frozen_since = None
+        while self._running:
+            time.sleep(FREEZE_TICK)
+            beat = self._beat
+            gap = time.monotonic() - beat
+            if gap > FREEZE_LIMIT:
+                if frozen_since != beat:  # neuer Hänger
+                    frozen_since = beat
+                    frame = sys._current_frames().get(self._main)
+                    seen = {}
+                    spot = freeze_spot(frame, self.root)
+                    seen[spot] = seen.get(spot, 0) + 1
+                else:
+                    frame = sys._current_frames().get(self._main)
+                    spot = freeze_spot(frame, self.root)
+                    seen[spot] = seen.get(spot, 0) + 1
+                self._longest = gap
+            elif frozen_since is not None and seen:
+                self.record(max(seen, key=seen.get), getattr(self, "_longest", gap) * 1000)
+                frozen_since, seen = None, {}
+
+    def record(self, spot: str, ms: float) -> None:
+        entry = self.spots.setdefault(spot, [0, 0.0, 0.0])
+        entry[0] += 1
+        entry[1] = max(entry[1], ms)
+        entry[2] += ms
+        if entry[0] == 1 or entry[0] % 25 == 0:
+            log.warning("Oberfläche hing %d ms (%d. Mal) in %s", ms, entry[0], spot)
+
+    def report(self, limit: int = 10) -> list[str]:
+        ranked = sorted(self.spots.items(), key=lambda item: item[1][2], reverse=True)[:limit]
+        return [f"{int(count)}× bis {int(longest)} ms (zusammen {int(total)} ms): {spot}"
+                for spot, (count, longest, total) in ranked]

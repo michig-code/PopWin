@@ -17,6 +17,7 @@ elif FROZEN:
 else:
     DATA_DIR = ROOT / "config"
 LOG_DIR = DATA_DIR if FROZEN else ROOT
+PACKAGE_BACKUPS = DATA_DIR / "package-backups"  # Sicherungen und Protokolle importierter Pakete
 SCRIPTS = {
     "main": "main.py",
     "wallpaper": "wallpaper/app.py",
@@ -31,6 +32,7 @@ SCRIPTS = {
     "nova_tool": "core/nova_tool_runner.py",
 }
 APP_FLAG = "--app"
+PACKAGE_FLAG = "--import-package"  # Doppelklick auf eine .popwinpkg-Datei
 
 
 def pythonw_path() -> str:

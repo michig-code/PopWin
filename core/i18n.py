@@ -94,7 +94,8 @@ def wanted_language(setting: str, system: str | None = None) -> str:
 
 def _read(code: str) -> dict[str, str]:
     try:
-        return json.loads((_lang_dir() / f"{code}.json").read_text(encoding="utf-8"))
+        from core import overlay  # in der EXE kann ein importiertes Paket die Sprachdatei liefern
+        return json.loads(overlay.resource(f"assets/lang/{code}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         log.warning("Sprache %s nicht lesbar: %s", code, exc)
         return {}

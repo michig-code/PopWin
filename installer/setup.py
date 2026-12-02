@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-VERSION = "4.5.2"  # bei jeder neuen Ausgabe erhöhen, daran erkennt das Setup ein Update
+VERSION = "4.6.0"  # bei jeder neuen Ausgabe erhöhen, daran erkennt das Setup ein Update
 APP_NAME = "PopWin"
 EXE_NAME = "PopWin.exe"
 UNINSTALLER = "Deinstallieren.exe"
@@ -343,12 +343,22 @@ def _folder_prefix(folder: Path) -> str:
 
 
 def _own_processes() -> set[int]:
-    """Das Setup selbst und seine Eltern: Als --onefile-Exe läuft es als zwei Prozesse mit derselben Datei.
-    Liegt der Deinstallierer im Programmordner, darf er seinen eigenen Starter nicht beenden."""
+    """Das Setup selbst und die Eltern, die dieselbe Datei sind: Als --onefile-Exe läuft es als zwei Prozesse, und
+    das Administrator-Setup ist ein Kind des normalen. Liegt der Deinstallierer im Programmordner, darf er seinen
+    eigenen Starter nicht beenden. Andere Eltern zählen nicht: Startet PopWin.exe das Setup (automatisches Update),
+    ist PopWin ein Elternteil und muss trotzdem beendet werden, sonst bleiben seine Dateien gesperrt."""
     import psutil
     pids = {os.getpid()}
     try:
-        pids.update(parent.pid for parent in psutil.Process().parents())
+        mine = os.path.normcase(os.path.abspath(sys.executable))
+        for parent in psutil.Process().parents():
+            try:
+                same = os.path.normcase(os.path.abspath(parent.exe())) == mine
+            except (psutil.Error, OSError):
+                same = False
+            if not same:
+                break
+            pids.add(parent.pid)
     except psutil.Error:
         pass
     return pids
@@ -718,6 +728,8 @@ SHELL_INTEGRATION_KEYS = (
     r"Software\Classes\Directory\shell\PopWinExplorer",
     r"Software\Classes\Directory\Background\shell\PopWinExplorer",
     r"Software\Classes\PopWin.Editor",
+    r"Software\Classes\PopWin.Package",  # Doppelklick auf .popwinpkg (core/win_api.register_package_type)
+    r"Software\Classes\.popwinpkg",
 )
 OPEN_WITH_ID = "PopWin.Editor"
 OPEN_WITH_TYPES = (".txt", ".md", ".log", ".ini", ".json", ".csv", ".ps1", ".xml")
@@ -1176,7 +1188,7 @@ class Wizard(QWidget):
                 # Über den Explorer: PopWin soll normal laufen, auch wenn das Setup Administrator ist.
                 command = ["explorer.exe", str(target)] if is_admin() else [str(target)]
                 try:
-                    subprocess.Popen(command, cwd=str(folder), close_fds=True)
+                    launch_clean(command, folder)
                 except OSError:
                     pass
         self.close()
@@ -1267,6 +1279,19 @@ def _arg_value(args: list[str], flag: str) -> str | None:
             value = item[len(prefix):].strip()
             return value or None
     return None
+
+
+def launch_clean(command: list[str], folder: Path) -> None:
+    """PopWin starten, ohne ihm den DLL-Ordner und die PyInstaller-Werte des Setups zu vererben; sonst lädt es nach
+    einem Update die Python- und Qt-Dateien des Setups statt seiner eigenen."""
+    try:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    except (AttributeError, OSError):
+        pass
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("_PYI_", "_MEI", "QT_", "PYTHON", "PYSIDE"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen(command, cwd=str(folder), close_fds=True, env=env)
 
 
 def started_by_popwin() -> bool:

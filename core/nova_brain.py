@@ -17,7 +17,6 @@ NOVA_DATA = DATA_DIR / "nova" if FROZEN else ROOT / "nova" / "data"
 PERSONA = ROOT / "assets" / "nova_persona.md"
 CUSTOM_PERSONA = NOVA_DATA / "custom_persona.md"  # [Antigravity: Eigene Persönlichkeit]
 OLD_MEMORY = Path(os.environ.get("LOCALAPPDATA", "")) / "CopilotPro" / "memory.json"
-SAVED_MESSAGES = 200
 DAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 
 RULES = """
@@ -173,25 +172,177 @@ class Memory:
         return "\n".join(f"- [{fact['id']}] {fact['text']}" for fact in self.facts)
 
 
+MAX_CHAT_MESSAGES = 5000  # Schutz gegen riesige Dateien; Nova kennt lange Chats über ihre Zusammenfassung
+TITLE_LENGTH = 60
+
+
+def chat_title(text: str) -> str:
+    """Titel eines Chats aus der ersten Frage: eine Zeile, gekürzt."""
+    line = " ".join(text.split())
+    return line if len(line) <= TITLE_LENGTH else line[:TITLE_LENGTH - 1].rstrip() + "…"
+
+
+def _new_id() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S-") + os.urandom(2).hex()
+
+
 class ChatLog:
-    """Was im Chat zu lesen ist. Die Bedienung am PC und Bilder bleiben nur im Arbeitsspeicher."""
+    """Alle Chats mit Nova, je einer pro Datei unter `chats/`, und welcher gerade offen ist. Das Plus legt einen neuen
+    Chat an, der alte bleibt im Verlauf. Die Bedienung am PC und Bilder bleiben nur im Arbeitsspeicher.
+
+    `path` ist das frühere `chat.json`: Gibt es das noch, wird es einmal zum ersten Chat im Verlauf."""
 
     def __init__(self, path: Path):
         self.path = path
-        self._messages: list[dict] | None = None
+        self.folder = path.parent / "chats"
+        self._chat: dict | None = None
+
+    # --- Offener Chat ------------------------------------------------------------------
+    @property
+    def chat(self) -> dict:
+        if self._chat is None:
+            self._chat = self._load_active()
+        return self._chat
 
     @property
     def messages(self) -> list[dict]:
-        if self._messages is None:
-            self._messages = [m for m in _read_list(self.path) or []
-                              if isinstance(m, dict) and m.get("role") in ("user", "nova") and m.get("text")]
-        return self._messages
+        return self.chat["messages"]
+
+    @property
+    def active_id(self) -> str:
+        return self.chat["id"]
+
+    def _file(self, chat_id: str) -> Path:
+        return self.folder / f"{chat_id}.json"
+
+    def _read(self, chat_id: str) -> dict | None:
+        try:
+            data = json.loads(self._file(chat_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        data["messages"] = [m for m in data.get("messages") or []
+                            if isinstance(m, dict) and m.get("role") in ("user", "nova") and m.get("text")]
+        data.setdefault("id", chat_id)
+        data.setdefault("title", "")
+        data.setdefault("pinned", False)
+        data.setdefault("summary", "")
+        data.setdefault("summarized", 0)
+        return data
+
+    def _blank(self) -> dict:
+        now = datetime.now().isoformat(timespec="seconds")
+        return {"id": _new_id(), "title": "", "created": now, "updated": now, "pinned": False, "messages": [],
+                "summary": "", "summarized": 0}
+
+    def _load_active(self) -> dict:
+        try:
+            chat_id = (self.folder / "active.txt").read_text(encoding="utf-8").strip()
+        except OSError:
+            chat_id = ""
+        chat = self._read(chat_id) if chat_id else None
+        if chat is None:
+            chat = self._adopt_legacy() or self._blank()
+            self._set_active(chat["id"])
+        return chat
+
+    def _adopt_legacy(self) -> dict | None:
+        """Das frühere chat.json wird einmal zum ersten Chat im Verlauf."""
+        old = [m for m in _read_list(self.path) or []
+               if isinstance(m, dict) and m.get("role") in ("user", "nova") and m.get("text")]
+        if not old:
+            return None
+        chat = self._blank()
+        chat["messages"] = old
+        chat["title"] = chat_title(next((m["text"] for m in old if m["role"] == "user"), old[0]["text"]))
+        self._save(chat)
+        self.path.unlink(missing_ok=True)
+        return chat
+
+    def _set_active(self, chat_id: str) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "active.txt").write_text(chat_id, encoding="utf-8")
+
+    def _save(self, chat: dict) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        target = self._file(chat["id"])
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(chat, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, target)
 
     def add(self, role: str, text: str) -> None:
-        self.messages.append({"role": role, "text": text})
-        del self.messages[:-SAVED_MESSAGES]
-        _write_json(self.path, self.messages)
+        chat = self.chat
+        chat["messages"].append({"role": role, "text": text})
+        if len(chat["messages"]) > MAX_CHAT_MESSAGES:
+            cut = len(chat["messages"]) - MAX_CHAT_MESSAGES
+            del chat["messages"][:cut]
+            chat["summarized"] = max(0, chat.get("summarized", 0) - cut)
+        if not chat["title"] and role == "user":
+            chat["title"] = chat_title(text)
+        chat["updated"] = datetime.now().isoformat(timespec="seconds")
+        self._save(chat)
+
+    def set_summary(self, text: str, summarized: int) -> None:
+        """Zusammenfassung der ersten `summarized` Nachrichten; die Nachrichten selbst bleiben lesbar."""
+        self.chat["summary"] = text
+        self.chat["summarized"] = summarized
+        self._save(self.chat)
+
+    # --- Verlauf ------------------------------------------------------------------------
+    def new(self) -> None:
+        """Neuer Chat. Der bisherige bleibt im Verlauf; ein leerer wird einfach weiterbenutzt."""
+        if not self.messages:
+            return
+        self._chat = self._blank()
+        self._set_active(self._chat["id"])
 
     def clear(self) -> None:
-        self._messages = []
+        """Früher: Chat löschen. Heute heißt das Plus „neuer Chat“, der alte bleibt im Verlauf."""
+        self.new()
+
+    def open(self, chat_id: str) -> bool:
+        chat = self._read(chat_id)
+        if chat is None:
+            return False
+        self._chat = chat
+        self._set_active(chat_id)
+        return True
+
+    def chats(self) -> list[dict]:
+        """Alle Chats mit Inhalt, angeheftete zuerst, dann die zuletzt benutzten."""
+        found = []
+        if self.folder.is_dir():
+            for file in self.folder.glob("*.json"):
+                chat = self.chat if file.stem == self.active_id else self._read(file.stem)
+                if chat is not None and chat["messages"]:
+                    found.append(chat)
+        found.sort(key=lambda chat: chat.get("updated", ""), reverse=True)
+        found.sort(key=lambda chat: not chat["pinned"])  # stabil: innerhalb der Gruppen bleibt „neueste zuerst“
+        return found
+
+    def rename(self, chat_id: str, title: str) -> None:
+        self._change(chat_id, title=chat_title(title))
+
+    def pin(self, chat_id: str, pinned: bool) -> None:
+        self._change(chat_id, pinned=bool(pinned))
+
+    def _change(self, chat_id: str, **fields) -> None:
+        chat = self.chat if chat_id == self.active_id else self._read(chat_id)
+        if chat is None:
+            return
+        chat.update(fields)
+        self._save(chat)
+
+    def delete(self, chat_id: str) -> None:
+        self._file(chat_id).unlink(missing_ok=True)
+        if chat_id == self.active_id:
+            self._chat = self._blank()
+            self._set_active(self._chat["id"])
+
+    def delete_all(self) -> None:
+        if self.folder.is_dir():
+            shutil.rmtree(self.folder, ignore_errors=True)
         self.path.unlink(missing_ok=True)
+        self._chat = self._blank()
+        self._set_active(self._chat["id"])

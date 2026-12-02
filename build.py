@@ -376,7 +376,8 @@ def check_no_dev_keys(assets_dir: Path) -> None:
 def check_source_dev_hooks() -> None:
     """Im öffentlichen Code zeigt nur der Einhängepunkt auf den Dev-Teil. Jeder weitere Verweis bricht den Build ab."""
     allowed = {(ROOT / name).resolve() for name in DEV_HOOK_FILES} | {Path(__file__).resolve()}
-    skipped = {"_private", "tests", "build", "release", "venv", ".venv", "__pycache__"}
+    # package-backups: Sicherungen vor einem Paket-Import oder Abgleich, die nie ins Programm kommen
+    skipped = {"_private", "tests", "build", "release", "venv", ".venv", "__pycache__", "package-backups"}
     pattern = re.compile(r"\b(?:_private|devtools)\b")
     found: list[str] = []
     for path in sorted(ROOT.rglob("*.py")):

@@ -907,6 +907,30 @@ def foreground_window() -> int:
     return user32.GetForegroundWindow() or 0
 
 
+DESKTOP_CLASSES = ("Progman", "WorkerW")
+
+
+GW_HWNDPREV = 3
+
+
+def desktop_raised(foreground: int | None = None) -> bool:
+    """Liegt der Desktop vorne, etwa nach „Desktop anzeigen“ (Win+D)? Ohne Angabe gilt das aktuelle Vordergrundfenster.
+    Ein bloßer Klick auf ein freies Stück Desktop, etwa unten neben der Taskleiste, macht ihn nur zum aktiven
+    Fenster. Er bleibt dann hinter den Programmen, deshalb zählt er nur, wenn kein offenes Programm über ihm liegt."""
+    try:
+        hwnd = foreground_window() if foreground is None else int(foreground)
+        if not hwnd or class_name(hwnd) not in DESKTOP_CLASSES:
+            return False
+        above = user32.GetWindow(hwnd, GW_HWNDPREV)
+        while above:
+            if _is_task_window(above) and not user32.IsIconic(above):
+                return False
+            above = user32.GetWindow(above, GW_HWNDPREV)
+        return True
+    except Exception:  # Fenster gerade weg oder ungültige Kennung
+        return False
+
+
 def covers_monitor(window: tuple[int, int, int, int], monitor: tuple[int, int, int, int]) -> bool:
     return (window[0] <= monitor[0] and window[1] <= monitor[1]
             and window[2] >= monitor[2] and window[3] >= monitor[3])
@@ -1219,7 +1243,33 @@ def foreground_title() -> str:
     return window_title(hwnd) if hwnd else ""
 
 
+ADMIN_PROMPT_CLASS = "$$$Secure UAP"  # Windows hängt noch "Dummy Window Class For Interim Dialog" an
+ASFW_ANY = 0xFFFFFFFF
+user32.AllowSetForegroundWindow.argtypes = (wintypes.DWORD,)
+
+
+def is_admin_prompt(hwnd: int) -> bool:
+    """Die wartende Administrator-Abfrage von Windows: das Schild-Symbol, das in der Taskleiste blinkt."""
+    return class_name(hwnd).startswith(ADMIN_PROMPT_CLASS)
+
+
+def open_admin_prompt(hwnd: int) -> None:
+    """Holt die wartende Abfrage nach vorn, zustimmen muss der Nutzer dort selbst.
+    Sie gehört dem System: Wiederherstellen und AttachThreadInput verbietet Windows uns. Deshalb derselbe Weg wie
+    bei Alt+Tab, und erst wenn der nicht ankommt, der direkte."""
+    user32.AllowSetForegroundWindow(ASFW_ANY)  # die Abfrage muss sich selbst nach vorn holen dürfen
+    send_keys(VK_DUMMY)
+    user32.SwitchToThisWindow(hwnd, True)
+    arrived = user32.GetForegroundWindow() == hwnd
+    if not arrived and user32.IsWindow(hwnd):
+        arrived = bool(user32.SetForegroundWindow(hwnd))
+    log.info("Admin-Abfrage angeklickt: vorn=%s, minimiert=%s", arrived, bool(user32.IsIconic(hwnd)))
+
+
 def activate_window(hwnd: int) -> None:
+    if is_admin_prompt(hwnd):
+        open_admin_prompt(hwnd)
+        return
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
     force_foreground(hwnd)
@@ -1482,6 +1532,84 @@ def watch_window_changes(callback, known) -> int:
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
 
 
+EVENT_SYSTEM_MOVESIZEEND = 0x000B
+
+
+def watch_new_windows(callback) -> int:
+    """Ruft `callback(hwnd)` im Hauptthread, sobald ein Hauptfenster sichtbar wird, das auf eine Taskleiste gehört."""
+    def on_event(_hook, event, hwnd, obj, child, _thread, _time):
+        try:
+            if int(obj) == OBJID_WINDOW and int(child) == CHILDID_SELF and hwnd \
+                    and user32.GetAncestor(hwnd, GA_ROOT) == hwnd and _is_task_window(int(hwnd)):
+                callback(int(hwnd))
+        except Exception:  # ein Fehler hier darf nie bis in Windows durchschlagen
+            log.exception("Neues Fenster")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+def watch_move_end(callback) -> int:
+    """Ruft `callback(hwnd)`, wenn jemand ein Fenster fertig verschoben oder in der Größe geändert hat."""
+    def on_event(_hook, _event, hwnd, _obj, _child, _thread, _time):
+        try:
+            if hwnd:
+                callback(int(hwnd))
+        except Exception:
+            log.exception("Fenster verschoben")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+
+def visible_rect(hwnd: int) -> tuple[int, int, int, int]:
+    """Das sichtbare Fenster ohne den unsichtbaren Rand zum Größeziehen, den GetWindowRect mitzählt."""
+    rect = wintypes.RECT()
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+        return rect.left, rect.top, rect.right, rect.bottom
+    return window_rect(hwnd)
+
+
+def work_area_of(monitor: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    """Der Arbeitsbereich (ohne Leisten) des Monitors mit diesem Rechteck."""
+    info = MONITORINFOEXW()
+    info.cbSize = ctypes.sizeof(info)
+    if user32.GetMonitorInfoW(user32.MonitorFromRect(ctypes.byref(wintypes.RECT(*monitor)), MONITOR_DEFAULTTONEAREST),
+                              ctypes.byref(info)):
+        r = info.rcWork
+        return r.left, r.top, r.right, r.bottom
+    return None
+
+
+def window_exe(hwnd: int) -> str:
+    """Das Programm hinter einem Fenster; bei Store-Apps das echte, nicht ApplicationFrameHost."""
+    pid = _pid(hwnd)
+    return _real_exe(hwnd, pid) if pid else ""
+
+
+def restore_window(hwnd: int) -> None:
+    """Aus maximiert oder minimiert zurück in die normale Größe, ohne den Fokus zu nehmen."""
+    user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+
+
+SW_SHOWNOACTIVATE_RESTORE = 4  # SW_SHOWNOACTIVATE
+
+
+def is_maximized(hwnd: int) -> bool:
+    return bool(user32.IsZoomed(hwnd))
+
+
+def own_window(hwnd: int) -> bool:
+    return _pid(hwnd) == os.getpid()
+
+
 @functools.lru_cache(maxsize=256)  # die Taskbar fragt das bei jeder Aktualisierung, das Manifest ändert sich nie
 def packaged_app_target(exe: str) -> str:
     """Store-Apps tragen ihr Logo im Paket, die .exe hat oft nur das leere Standardsymbol. Liefert ihren Eintrag im App-Ordner."""
@@ -1629,6 +1757,36 @@ def _key_input(key: int, flags: int = 0) -> _Input:
     if key in _EXTENDED_VKS:
         flags |= KEYEVENTF_EXTENDEDKEY
     return _Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(key, 0, flags, 0, POPWIN_SYNTH_EXTRA_INFO)))
+
+
+KEYEVENTF_UNICODE = 0x0004
+
+
+def type_text(text: str) -> None:
+    """Tippt Text in das Fenster im Vordergrund, Zeichen für Zeichen als Unicode, so wie eine Tastatur.
+    Markiert wie send_internal_keys, damit PopWins eigener Tastatur-Hook die Eingabe durchlässt."""
+    events = []
+    for char in text.replace("\r\n", "\n"):
+        if char == "\n":
+            events += [_key_input(0x0D), _key_input(0x0D, KEYEVENTF_KEYUP)]
+            continue
+        for unit in _utf16_units(char):
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                events.append(_Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(0, unit, flags, 0, POPWIN_SYNTH_EXTRA_INFO))))
+    if events:
+        array = (_Input * len(events))(*events)
+        user32.SendInput(len(events), array, ctypes.sizeof(_Input))
+
+
+def _utf16_units(char: str) -> list[int]:
+    """Zeichen außerhalb der Grundebene (Emoji) brauchen zwei UTF-16-Einheiten."""
+    data = char.encode("utf-16-le")
+    return [int.from_bytes(data[index:index + 2], "little") for index in range(0, len(data), 2)]
+
+
+def modifiers_down() -> bool:
+    """Hält jemand noch Strg, Alt, Umschalt oder Windows gedrückt? Dann würde getippter Text zu Kürzeln."""
+    return any(user32.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C))
 
 
 def send_internal_keys(*keys: int) -> None:
@@ -1979,6 +2137,37 @@ def set_open_with(enabled: bool, program: str, arguments: str, icon: str) -> Non
                     winreg.DeleteValue(key, _OPEN_WITH_ID)
                 except OSError:
                     pass
+
+
+_PACKAGE_ID = "PopWin.Package"
+
+
+def register_package_type(program: str, arguments: str, icon: str) -> None:
+    """.popwinpkg-Dateien per Doppelklick importieren, mit PopWin-Logo. Nur für diesen Benutzer (HKCU), ohne
+    Adminrechte. Hat sich etwas geändert, erfährt der Explorer es sofort (Symbole ohne Neuanmeldung)."""
+    root = rf"Software\Classes\{_PACKAGE_ID}"
+    from core.paths import PACKAGE_FLAG
+    command = f'"{program}" {arguments} {PACKAGE_FLAG} "%1"'.replace("  ", " ")
+    wanted = {r"Software\Classes\.popwinpkg": _PACKAGE_ID, root: "PopWin-Paket", root + r"\DefaultIcon": icon,
+              root + r"\shell\open\command": command}
+    changed = False
+    try:
+        for path, value in wanted.items():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                    if winreg.QueryValueEx(key, "")[0] == value:
+                        continue
+            except OSError:
+                pass
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+            changed = True
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.popwinpkg\OpenWithProgids") as key:
+            winreg.SetValueEx(key, _PACKAGE_ID, 0, winreg.REG_NONE, b"")  # auch unter „Öffnen mit“
+        if changed:
+            shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED: Explorer lädt Symbole neu
+    except OSError as exc:
+        log.debug("Dateityp .popwinpkg nicht eingetragen: %s", exc)
 
 
 class MENUITEMINFOW(ctypes.Structure):

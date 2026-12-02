@@ -1,5 +1,29 @@
 ﻿# Änderungen
 
+## 4.6.0
+
+- Ein neuer Musik-Player im modernen Stil sitzt in der Taskleiste: Er zeigt Bild und Titel, wächst per Klick butterweich zu einer großen Karte aus, lässt dich direkt im bunten Zeitstrahl spulen und passt die schmale Taskleiste automatisch an.
+- Mehrere Musik- oder Video-Apps gleichzeitig nutzen: Wechsle in einer animierten Ansicht zwischen verschiedenen Medien-Apps, steuere die zuletzt genutzte App über die Pille und schalte Zufall, Wiederholung oder das Audiogerät direkt um.
+- Live-Songtexte zum Mitsingen: Der genaue Text läuft zeitgenau mit, hebt die aktuelle Zeile hervor und lässt dich per Klick direkt im Song an diese Stelle springen.
+- Ein völlig neuer Medien-Player für Widgets und Taskleiste: Genieße ein bildfüllendes Cover mit dunklem Verlauf und übersichtlich zentrierten Bedienelementen, das im laufenden Betrieb als schicke Karte ohne Rahmen schwebt.
+- Noch zuverlässigerer Medien-Player: Spotify, Crunchyroll und andere Apps werden jetzt fehlerfrei mit echtem Song-Fortschritt, passenden Seriennamen und fehlenden Infos angezeigt.
+- Kalender direkt an der Uhr: Ein Klick auf die Uhr öffnet eine übersichtliche Monatsansicht mit Kalenderwoche, Feiertagen und deinen Windows-Terminen, durch die du bequem scrollst und mit wenigen Klicks neue Termine anlegst.
+- Komplett überarbeitete Einstellungen im Windows-11-Stil: Übersichtlich aufgeteilt in neun Kategorien mit Kacheln, klickbarem Pfad oben, zusammengelegten Doppel-Einträgen, zentralen Tastenkürzeln und einer blitzschnellen Suche.
+- Tastenkürzel völlig frei belegen: Bestimme eigene Tasten für Fenster-Anordnung, Audio, virtuelle Desktops, App-Starts und eigene Textbausteine.
+- Vielseitige Profile für jede Situation: Schalte mit „Arbeit“ oder „Gaming“ Designs, Hintergründe und Leisten vollautomatisch per Klick, App-Start, Uhrzeit oder Monitor um.
+- Präzisere Fenster-Regeln: Lass Apps auf Wunsch immer am selben Platz öffnen, verhindere das Verrutschen bei Größenänderungen und schütze Fenster davor, unter der Leiste zu verschwinden.
+- Helligkeit für jeden Bildschirm separat regeln: Passe die Leuchtkraft auch bei externen Monitoren direkt in den Schnelleinstellungen individuell an.
+- Besserer Nova-Chatverlauf: Führe alte Chats in neuen Tabs weiter, benenne sie um, pette sie fest, lösche sie oder lass lange Unterhaltungen im Hintergrund für den perfekten Überblick zusammenfassen.
+- Automatisch aufgeräumte Benachrichtigungen: Sobald du eine App öffnest, verschwinden deren Meldungen von selbst aus Taskbar, Glocke und Panel.
+- Keine verpassten Admin-Abfragen: Wartet eine Sicherheitsabfrage auf dich, blinkt das Schild-Symbol in der Taskleiste orange auf und öffnet sich direkt beim Klick.
+- Widgets bleiben zuverlässig im Hintergrund: Ein Klick auf den freien Desktop drückt deine Widgets nicht mehr über andere Programme.
+- Einfaches Importieren von Paketen: Spiele Einstellungen und Updates ganz einfach per Doppelklick, über die Suche oder durch das Einlesen mehrerer Dateien im richtigen Format ein und mache Änderungen bei Bedarf rückgängig.
+- Reibungslose Updates: PopWin installiert Aktualisierungen ab sofort vollautomatisch und ohne lästige Sicherheitsabfragen, die an gesperrten Dateien scheitern könnten.
+- Neue Diagnose-Seite: Behalte Fehlermeldungen, Systemlast und Hänger im Blick und exportiere ein sauberes Fehlerprotokoll mit nur einem Klick.
+- Änderungen in den Einstellungen einfach rückgängig machen: Nutze dafür gewohnt bequem die Tastenkombination Strg + Z.
+- Der Explorer findet doppelte Dateien und benennt Massen von Dateien in einem Rutsch um – inklusive praktischer Rückgängig-Funktion.
+- Noch flüssigeres Arbeiten: Getippte Buchstaben tauchen sofort in der Suche auf, Songtexte verbrauchen spürbar weniger Leistung, Hintergründe beenden sich sauber und nervige Farbprofil-Warnungen gehören der Vergangenheit an.
+
 ## 4.5.2
 
 - Setup beendet nun laufende PopWin-Instanzen automatisch.

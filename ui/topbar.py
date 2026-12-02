@@ -22,6 +22,7 @@ from ui.audio_outputs import AudioDevices, AudioOutputs
 from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, set_prop, themed_menu
 from ui.quick_panel import QuickPanel
 from ui.window_panel import WindowPanel
+from ui.calendar_panel import OpensCalendar
 
 
 NOVA_ICON = 20
@@ -326,6 +327,7 @@ class TopBar(BarWindow):
         self.center = QLabel(self.root, objectName="CenterLabel")
         self.center.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        OpensCalendar(ctx, self.center)  # steht die Uhr in der Mitte, öffnet ein Klick darauf den Kalender
 
         self.chevron = IconButton(G.CHEVRON_UP, "Versteckte Symbole")
         self._tray_was_open = False
@@ -399,6 +401,7 @@ class TopBar(BarWindow):
         self.clock_box.addWidget(self.time_label)
         self.clock_box.addWidget(self.date_label)
         row.addWidget(self.clock)
+        OpensCalendar(ctx, self.clock)  # Klick auf die Uhr zeigt den Kalender
 
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self._tick)
@@ -634,7 +637,11 @@ class TopBar(BarWindow):
         self.time_label.setText(now)
         self.date_label.setText(date)
         mode = self.option("center")
-        if self.option("clock_place") == "top_center":
+        clock_here = self.option("clock_place") == "top_center"
+        # Nur die Uhr ist anklickbar; ein Fenstertitel in der Mitte bleibt durchlässig für Klicks auf die Leiste.
+        if self.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) == clock_here:
+            self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not clock_here)
+        if clock_here:
             self.center.setText(format_center(QDateTime.currentDateTime(), self.option("clock_seconds"), self.option("clock_style")))
         elif mode == "title":
             # Nur dort, wo das Fenster liegt: Der Titel gehört nicht auf die anderen Bildschirme.

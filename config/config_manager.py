@@ -65,6 +65,29 @@ DEFAULTS: dict[str, Any] = {
                   "pause_on_battery": True, "rotate_minutes": 0, "rotate_shuffle": False},
     # Hell und Dunkel nach Uhrzeit; ab Werk aus, dann gilt die Einstellung von Windows
     "auto_mode": {"enabled": False, "light_from": "07:00", "dark_from": "19:00"},
+    # Taskbar-Player im One-UI-Stil (ui/one_player.py). card: waves, color, compact; missing: grey oder hide für Knöpfe,
+    # die eine App nicht kann; open_*: wie sich die Karte öffnet
+    "player": {"card": "waves", "stacked": True, "open_click": True, "open_hover": True, "open_drag": False,
+               "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey",
+               "oneui_switched": False},  # Merker: klassische Player einmal auf One UI umgestellt
+    # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
+    # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
+    "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
+    "diagnostics": {"hints": True, "freeze_watch": True},
+    "brightness": {"enabled": True},
+    # Profile (core/profiles.py): list in Rangfolge, active = geltendes, baseline = Ausgangswerte, manual = Handwechsel
+    "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
+    # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
+    "packages": {"delete_source": False},
+    # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
+    "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
+    # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
+    # card = Songtext-Knopf in der One-UI-Karte, blur = gedimmte Zeilen unscharf
+    "lyrics": {"enabled": True, "online": True, "offset_ms": 0, "card": True, "blur": True},
+    # Frei belegte Tastenkürzel (core/shortcuts.py): bindings Aktion -> Kürzel, apps und snippets je {keys, target/text}
+    "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
+    # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
+    "calendar": {"enabled": True, "appointments": True, "state": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
@@ -110,7 +133,7 @@ DEFAULTS: dict[str, Any] = {
     },
     # Beta: Die PopWin-Apps ersetzen ihre Windows-Gegenstücke erst, wenn man sie einzeln einschaltet.
     "replacements": {"explorer": False, "editor": False, "terminal": False, "studio": False},
-    "notifications": {"side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
+    "notifications": {"clear_on_open": True, "side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
     "taskbar": {
         "windows_pins_imported": False,
         "window_filter": "smart",
@@ -185,6 +208,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,  # Nein im Setup: Knöpfe und Tastenkürzel weg, Nova wartet in den Einstellungen
         "hotkey": "ctrl+alt+n",
         "economy": "sparsam",
+        "summarize": True,  # lange Chats: älteren Teil zusammenfassen statt vergessen
         "from_search": True,
         "side": "right",
         "screen": "cursor",  # cursor, primary oder ein bestimmter Bildschirm
@@ -258,7 +282,7 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "show_desktop": False,
     "start_style": "home",  # home, windows, logo
     "search_style": "icon",  # icon, pill, field, wide
-    "media_style": "full",  # full, compact, controls, cover
+    "media_style": "oneui_pill",  # oneui_pill, oneui_slim (ui/one_player.py), full, compact, controls, cover
     "media_width": 250,
     "task_indicator": "bar",  # bar, dot, none
     "task_labels": False,
@@ -277,6 +301,21 @@ MONITOR_DEFAULTS: dict[str, Any] = {
 }
 # Diese Felder verändern, welche Leisten es gibt; die übrigen übernehmen die Leisten direkt.
 STRUCTURAL_FIELDS = ("theme", "topbar_position", "taskbar_position")
+
+
+CLASSIC_PLAYER_STYLES = ("full", "compact", "controls", "cover")
+
+
+def switch_player_once(data: dict) -> None:
+    """Mit 4.6 wird der One-UI-Player Standard. Wer früher einen klassischen Stil gewählt hatte, bekommt einmal die
+    Pille; wer danach wieder „Klassisch“ wählt, behält das, denn der Merker verhindert ein zweites Umstellen."""
+    player = data.setdefault("player", {})
+    if player.get("oneui_switched"):
+        return
+    for profile in (data.get("monitor_shared") or {}, *(data.get("monitors") or {}).values()):
+        if profile.get("media_style") in CLASSIC_PLAYER_STYLES:
+            profile["media_style"] = "oneui_pill"
+    player["oneui_switched"] = True
 
 
 def migrate_clock(profile: dict) -> None:
@@ -316,8 +355,47 @@ def _is_immutable_same(old: Any, new: Any) -> bool:
     return isinstance(new, (str, int, float, bool, type(None))) and type(old) is type(new) and old == new
 
 
+MONITOR_UNDO = "@monitor"  # Pfad im Rückgängig für ein Feld eines Monitor-Profils: @monitor␟Schlüssel␟Feld
+_SEP = "\x1f"
+UNDO_LIMIT = 50
+UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
+# Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
+UNDO_SKIPPED = ("taskbar.order", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+                "profiles.active", "profiles.baseline", "first_run", "mode")
+
+
+def undo_skipped(dotted: str) -> bool:
+    return any(dotted == entry or (entry.endswith(".") and dotted.startswith(entry)) for entry in UNDO_SKIPPED)
+
+
+class UndoStack:
+    """Die letzten Änderungen als (Pfad, alter Wert). Reine Logik, die Zeit kommt von außen."""
+
+    def __init__(self, limit: int = UNDO_LIMIT, merge_seconds: float = UNDO_MERGE_SECONDS):
+        self.limit = limit
+        self.merge_seconds = merge_seconds
+        self.steps: list[tuple[str, Any, float]] = []
+
+    def record(self, dotted: str, old: Any, now: float) -> None:
+        if self.steps and self.steps[-1][0] == dotted and now - self.steps[-1][2] <= self.merge_seconds:
+            self.steps[-1] = (dotted, self.steps[-1][1], now)  # der älteste Wert bleibt, die Zeit läuft weiter
+            return
+        self.steps.append((dotted, copy.deepcopy(old), now))
+        del self.steps[:-self.limit]
+
+    def pop(self) -> tuple[str, Any] | None:
+        if not self.steps:
+            return None
+        dotted, old, _now = self.steps.pop()
+        return dotted, old
+
+    def last_path(self) -> str:
+        return self.steps[-1][0] if self.steps else ""
+
+
 class ConfigManager(QObject):
     changed = Signal(str)
+    undo_changed = Signal()  # der Stapel für Rückgängig ist gewachsen oder geschrumpft
 
     def __init__(self, path: Path = SETTINGS_PATH, debounce_ms: int = 0):
         super().__init__()
@@ -334,6 +412,9 @@ class ConfigManager(QObject):
         if self._debounce_ms > 0:
             self._ensure_timer()
         self.data = self._load()
+        self.undo_stack = UndoStack()
+        # Nur, was jemand in den Einstellungen ändert, kommt ins Rückgängig; das Fenster schaltet das an und aus.
+        self.record_changes = False
 
     def _ensure_timer(self) -> QTimer | None:
         if self._debounce_ms <= 0 or QCoreApplication.instance() is None:
@@ -392,6 +473,7 @@ class ConfigManager(QObject):
             data["monitor_mode"] = "sync"
         for profile in (data["monitor_shared"], *data["monitors"].values()):
             migrate_clock(profile)
+        switch_player_once(data)
         return data
 
     @property
@@ -564,18 +646,37 @@ class ConfigManager(QObject):
             node = node[part]
         return node
 
-    def set(self, dotted: str, value: Any, notify: bool = True) -> None:
+    def set(self, dotted: str, value: Any, notify: bool = True, record: bool | None = None) -> None:
+        """`record`: None = ins Rückgängig, wenn gerade aufgezeichnet wird; False = nie (Profile, Automatik)."""
         parts = dotted.split(".")
         node = self.data
         for part in parts[:-1]:
             node = node.setdefault(part, {})
         leaf = parts[-1]
         unchanged = leaf in node and _is_immutable_same(node[leaf], value)
+        if (record if record is not None else self.record_changes) and leaf in node and not undo_skipped(dotted) \
+                and node[leaf] != value:
+            self.undo_stack.record(dotted, node[leaf], time.monotonic())
+            self.undo_changed.emit()
         node[leaf] = value
         if not unchanged:
             self._request_save()
         if notify:
             self.changed.emit(dotted)
+
+    def undo(self) -> str:
+        """Nimmt die letzte aufgezeichnete Änderung zurück; liefert ihren Pfad, leer, wenn nichts da war."""
+        step = self.undo_stack.pop()
+        if step is None:
+            return ""
+        dotted, old = step
+        if dotted.startswith(MONITOR_UNDO + _SEP):
+            _tag, key, field = dotted.split(_SEP, 2)
+            self.set_monitor(key or None, field, old, record=False)
+        else:
+            self.set(dotted, old, record=False)
+        self.undo_changed.emit()
+        return dotted
 
     def set_screen_pins(self, key: str, pins: list[dict]) -> None:
         """Eigener Weg, weil Monitornamen wie \\\\.\\DISPLAY1 Punkte enthalten."""
@@ -608,12 +709,17 @@ class ConfigManager(QObject):
             return self.shared_profile()
         return {**self.shared_profile(), **self.data["monitors"].get(key, {})}
 
-    def set_monitor(self, key: str | None, field: str, value: Any) -> None:
+    def set_monitor(self, key: str | None, field: str, value: Any, record: bool | None = None) -> None:
         if self.synced or key is None:
             target = self.data["monitor_shared"]
         else:
             # Ein neuer Monitor startet als Kopie des gemeinsamen Profils.
             target = self.data["monitors"].setdefault(key, self.shared_profile())
+        old = target.get(field, self.monitor(None if self.synced else key).get(field))  # fehlt er, galt der Standard
+        if (record if record is not None else self.record_changes) and old is not None and old != value:
+            scope = "" if self.synced or key is None else key
+            self.undo_stack.record(_SEP.join((MONITOR_UNDO, scope, field)), old, time.monotonic())
+            self.undo_changed.emit()
         if not (field in target and _is_immutable_same(target[field], value)):
             target[field] = value
             self._request_save()
@@ -696,7 +802,9 @@ PRESETS_DIR = DATA_DIR / "presets"
 # Was nur auf diesen PC passt oder privat ist, wandert nie in eine geteilte Datei
 PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widgets", "monitor_mode")
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
-                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
+                 "window_rules.last", "shortcuts.snippets", "profiles.baseline", "profiles.manual", "profiles.active",
+                 "profiles.presets_moved",
+                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy", "dev_sync")
 
 
 def shareable(data: dict) -> dict:

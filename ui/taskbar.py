@@ -8,16 +8,17 @@ import time
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QPainter, QPainterPath, QPixmap, QRegion
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,  # [Antigravity]
 )
 
 from core import win_api
 from core.monitor_manager import native_rect
+from core.media_controller import position_now
 from ui.animation import duration_of
-from core.notifications import badge_count, badge_text, notice_labels, visible_notices
+from core.notifications import badge_count, badge_text, hide_ids, notice_labels, notices_of, visible_notices
 from core.replacements import launch, taskbar_slot
 from core.window_tiles import MAXIMIZE, TILES, next_window
 from core.dev import dev_label, is_claude_window, is_dev, make_claude_button
@@ -25,8 +26,10 @@ from ui.animation import animation_duration
 from ui.clock_place import ClockFace, ClockPill
 from ui.dock_tools import TOOL_ITEMS, ToolRow
 from ui.drag_switch import DragHover
+from ui.one_player import ONE_STYLES, OnePill
 from ui import sidebar  # [Antigravity]
 from ui.base import BarWindow, G, IconButton, NovaButton, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
+from ui.calendar_panel import OpensCalendar
 
 
 NOVA_ICON = 24
@@ -177,18 +180,20 @@ def cover_crop(width: int, height: int, box_width: int, box_height: int) -> tupl
 
 
 CARD_STYLE = """
+#MediaBox[oneui="true"] { background: transparent; border: none; }
 #MediaBox[card="true"] #IconButton { font-size: 10px; padding: 0px 4px; background: transparent; border: none; }
 #MediaBox[card="true"][tall="true"] #IconButton { font-size: 15px; padding: 2px 8px; }
 #MediaBox[card="true"] #MediaTitle { font-size: 11px; }
-#MediaBox[card="true"][tall="true"] #MediaTitle { font-size: 13px; }
+#MediaBox[card="true"][tall="true"] #MediaTitle { font-size: 14px; font-weight: 600; }
 #MediaBox[card="true"] #MediaArtist { font-size: 10px; }
 #MediaBox[card="true"][tall="true"] #MediaArtist { font-size: 11px; }
 """
 CARD_RADIUS = 10
 TASKBAR_LINE_INSET = 22  # so weit ist die Fortschrittslinie in der Taskbar links und rechts eingerückt
-CARD_SHADE = {"dark": QColor(0, 0, 0, 140), "light": QColor(255, 255, 255, 165)}  # damit die Schrift auf dem Cover lesbar bleibt
 PROGRESS_MS = 1000
-CARD_COVER = 76  # scharfes Cover links im Medien-Widget
+CARD_COVER = 92  # Cover links im Medien-Widget, so hoch wie die ganze Karte
+COVER_FADE_FROM = 0.45  # ab hier läuft das Cover nach rechts in den dunklen Grund aus
+CARD_FILL = {"dark": QColor(10, 10, 12, 240), "light": QColor(248, 248, 250, 235)}  # Grund der Widget-Karte
 
 
 def rounded_pixmap(pixmap: QPixmap, radius: float) -> QPixmap:
@@ -200,6 +205,20 @@ def rounded_pixmap(pixmap: QPixmap, radius: float) -> QPixmap:
     path.addRoundedRect(QRectF(result.rect()), radius, radius)
     painter.setClipPath(path)
     painter.drawPixmap(0, 0, pixmap)
+    painter.end()
+    return result
+
+
+def faded_cover(square: QPixmap, radius: float) -> QPixmap:
+    """Cover mit runden Ecken, das nach rechts weich ausläuft - wie beim Player, den der Nutzer als Vorbild schickte."""
+    result = rounded_pixmap(square, radius)
+    painter = QPainter(result)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    fade = QLinearGradient(0, 0, result.width(), 0)
+    fade.setColorAt(0, QColor(0, 0, 0, 255))
+    fade.setColorAt(COVER_FADE_FROM, QColor(0, 0, 0, 255))
+    fade.setColorAt(1, QColor(0, 0, 0, 0))
+    painter.fillRect(result.rect(), fade)
     painter.end()
     return result
 
@@ -255,7 +274,7 @@ class MediaBox(QWidget):
         self.next.clicked.connect(ctx.media.next)
         self._thumb_data = None
         self._cover = QPixmap()  # ganzes Cover, für den Kartenhintergrund
-        self._background = QPixmap()
+        self._background = QPixmap()  # in der Leiste: das auslaufende Cover links
         self._last = None
         self._position = (0.0, 0.0, False, 0.0)  # Stelle, Länge, läuft, seit wann (monotonic)
         self._ticker = QTimer(self)
@@ -265,6 +284,8 @@ class MediaBox(QWidget):
         self.allowed = True
         self.style_name = "full"
         self.full_width = width
+        self.one = OnePill(ctx, self)  # One-UI-Player, nur in der Taskbar (Stile oneui_pill und oneui_slim)
+        self.one.hide()
         self.set_compact(compact)
         ctx.media.updated.connect(self.update_media)
         self.update_media(ctx.last_media)
@@ -291,24 +312,24 @@ class MediaBox(QWidget):
         for label in (self.title, self.artist):
             label.setAlignment(center if card else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if card:
-            if self.tall:  # im Widget steht links das scharfe Cover, rechts daneben alles Übrige
+            if self.tall:  # im Widget füllt links das Cover die ganze Höhe, rechts daneben steht alles Übrige
                 outer = QHBoxLayout(self)
-                outer.setContentsMargins(8, 8, 8, 8)
-                outer.setSpacing(10)
+                outer.setContentsMargins(0, 0, 12, 0)
+                outer.setSpacing(4)
                 outer.addWidget(self.thumb, 0, Qt.AlignmentFlag.AlignVCenter)
                 column = QVBoxLayout()
                 outer.addLayout(column, 1)
-                column.setContentsMargins(0, 0, 0, 0)
-            else:
+                column.setContentsMargins(0, 8, 0, 6)
+            else:  # Leiste: das Cover malt paintEvent links über die ganze Höhe, daneben steht der Rest
                 column = QVBoxLayout(self)
-                column.setContentsMargins(10, 3, 10, 2)
+                column.setContentsMargins(self._cover_side() + 2, 3, 8, 2)
             column.setSpacing(3 if self.tall else 0)  # in der Leiste feste Abstände, sonst wird sie höher
             column.addStretch(1)
             column.addWidget(self.title)
             column.addWidget(self.artist)
             column.addSpacing(4)
             line = QHBoxLayout()  # in der Leiste etwas eingerückt, damit sie nicht an den Rand stößt
-            inset = 0 if self.tall else TASKBAR_LINE_INSET
+            inset = 0 if self.tall else TASKBAR_LINE_INSET // 3
             line.setContentsMargins(inset, 0, inset, 0)
             line.addWidget(self.progress)
             column.addLayout(line)
@@ -340,17 +361,36 @@ class MediaBox(QWidget):
 
     def _apply_style(self) -> None:
         style = self.style_name
+        one = style in ONE_STYLES and not self.tall
+        self.one.setVisible(one)
+        set_prop(self, "oneui", one)  # die Pille malt ihren Hintergrund selbst, ohne Kasten des Themes dahinter
+        self.ctx.media.want_sessions = self.ctx.media.want_sessions or one
+        if one:  # die Pille ersetzt alles andere in der Box
+            self._arrange(False)
+            for widget in (self.thumb, self.title, self.artist, self.progress, self.prev, self.play, self.next):
+                widget.setVisible(False)
+            self.one.set_style(style)
+            self.setFixedWidth(self.one.width_for(self.full_width))
+            self.one.setGeometry(self.rect())
+            set_prop(self, "card", False)
+            return
         self.compact = self.theme_compact or style == "compact"
         card = style == "full" and (self.tall or not self.theme_compact)
         self._arrange(card)
         side = CARD_COVER if card else 26 if self.compact else 38
         self.thumb.setVisible((card and self.tall) or (not card and (style == "cover" or (style == "full" and not self.compact))))
         self.thumb.setFixedSize(side, side)
+        if card and self.tall:
+            self.setFixedHeight(CARD_COVER)
+        else:
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(UNLIMITED_WIDTH)
         self.title.setVisible(style in ("full", "compact"))
         self.artist.setVisible((card and self.tall) or (style == "full" and not self.compact and not card))
         self.progress.setVisible(card)
         self.prev.setVisible(style != "cover")
         self.next.setVisible(style != "cover")
+        self.play.setVisible(True)  # die One-UI-Pille hatte ihn versteckt
         self.setFixedWidth(MEDIA_WIDTHS.get(style, self.full_width))
         self._thumb_data = None  # das Cover wird in der neuen Größe neu zugeschnitten
         self._background = QPixmap()
@@ -364,14 +404,14 @@ class MediaBox(QWidget):
         if not media:
             self._ticker.stop()
             return
-        width = self.width() - 16 - (CARD_COVER + 10 if self.tall else 0) if self.card else max(60, self.width() - (100 if self.compact else 150))
-        metrics = self.title.fontMetrics()
-        self.title.setText(metrics.elidedText(media["title"], Qt.TextElideMode.ElideRight, width))
-        self.artist.setText(self.artist.fontMetrics().elidedText(media["artist"], Qt.TextElideMode.ElideRight, width))
+        if self.one.isVisibleTo(self):
+            self.one.update_media(media)
+            return
+        self._fit_text(media)
         self.title.setToolTip(f"{media['title']}\n{media['artist']}".strip())
         self.play.setText(G.PAUSE if media["playing"] else G.PLAY)
         duration = float(media.get("duration") or 0)
-        self._position = (float(media.get("position") or 0), duration, bool(media["playing"]), time.monotonic())
+        self._position = (position_now(media), duration, bool(media["playing"]), time.monotonic())
         self.progress.setVisible(self.card and duration > 0)
         self._tick()
         if self.card and media["playing"] and duration > 0:
@@ -391,10 +431,20 @@ class MediaBox(QWidget):
                                        Qt.TransformationMode.SmoothTransformation)
                 x, y = (scaled.width() - side) // 2, (scaled.height() - side) // 2
                 square = scaled.copy(x, y, side, side)
-                self.thumb.setPixmap(rounded_pixmap(square, 8) if self.card else square)
+                if self.card and self.tall:
+                    square = faded_cover(square, CARD_RADIUS)
+                elif self.card:
+                    square = rounded_pixmap(square, 8)
+                self.thumb.setPixmap(square)
             else:
                 self.thumb.clear()
             self.update()
+
+    def _fit_text(self, media: dict) -> None:
+        width = self.width() - 16 - (CARD_COVER + 4 if self.tall else self._cover_side()) if self.card else max(60, self.width() - (100 if self.compact else 150))
+        metrics = self.title.fontMetrics()
+        self.title.setText(metrics.elidedText(media["title"], Qt.TextElideMode.ElideRight, width))
+        self.artist.setText(self.artist.fontMetrics().elidedText(media["artist"], Qt.TextElideMode.ElideRight, width))
 
     def _tick(self) -> None:
         position, duration, playing, since = self._position
@@ -404,32 +454,45 @@ class MediaBox(QWidget):
     def _light(self) -> bool:
         return getattr(self.ctx.theme, "mode", "dark") == "light"
 
+    def _cover_side(self) -> int:
+        """In der Leiste ist das Cover so breit, wie die Karte hoch ist."""
+        return max(1, self.height())
+
     def resizeEvent(self, event) -> None:
         self._background = QPixmap()
+        self.one.setGeometry(self.rect())
         super().resizeEvent(event)
+        if self.card and not self.tall and self.layout() is not None:
+            margins = self.layout().contentsMargins()
+            if margins.left() != self._cover_side() + 2:  # nur waagerecht, die Höhe bleibt
+                self.layout().setContentsMargins(self._cover_side() + 2, margins.top(), margins.right(), margins.bottom())
+            if self._last:
+                self._fit_text(self._last)  # Titel passend zur neuen Breite kürzen
 
     def _card_background(self) -> QPixmap:
-        """Cover zugeschnitten auf die Box, leicht weichgezeichnet, damit die Schrift ruhig darauf steht."""
-        if self._background.isNull() or self._background.size() != self.size():
-            x, y, w, h = cover_crop(self._cover.width(), self._cover.height(), self.width(), self.height())
-            part = self._cover.copy(x, y, w, h)
-            small = part.scaled(max(1, self.width() // 6), max(1, self.height() // 6),
-                                Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            self._background = small.scaled(self.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
-                                            Qt.TransformationMode.SmoothTransformation)
+        """Leiste: Cover quadratisch zugeschnitten, mit runden Ecken und nach rechts auslaufend."""
+        side = self._cover_side()
+        if self._background.isNull() or self._background.height() != side:
+            x, y, w, h = cover_crop(self._cover.width(), self._cover.height(), side, side)
+            square = self._cover.copy(x, y, w, h).scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                         Qt.TransformationMode.SmoothTransformation)
+            self._background = faded_cover(square, CARD_RADIUS)
         return self._background
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        if not self.card or self._cover.isNull() or self.width() < 2 or self.height() < 2:
+        if not self.card or self.width() < 2 or self.height() < 2:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), CARD_RADIUS, CARD_RADIUS)
+        # Ruhiger dunkler Grund, das Cover links läuft hinein. Im Widget ist das Cover ein eigenes Label.
+        painter.fillPath(path, CARD_FILL["light" if self._light() else "dark"])
+        if self.tall or self._cover.isNull():
+            return
         painter.setClipPath(path)
         painter.drawPixmap(0, 0, self._card_background())
-        painter.fillRect(self.rect(), CARD_SHADE["light" if self._light() else "dark"])
 
 
 class Trash(IconButton):
@@ -594,6 +657,8 @@ class TaskButton(QPushButton):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
+        if self.blink_lit():
+            self._paint_blink()
         counts = self.property("running") and self.dock.task_counts and len(self.windows) > 1
         if counts or self.badge:
             painter = QPainter(self)
@@ -639,11 +704,49 @@ class TaskButton(QPushButton):
         self.target = ""
         self.name = ""
         self.badge = ""  # Text im roten Punkt, leer = kein Punkt
+        self.prompt = False  # hier wartet eine Administrator-Abfrage
+        self._blink_step = 0
+        self._blink = QTimer(self, interval=self.BLINK_MS)
+        self._blink.timeout.connect(self._blink_next)
         self._press: QPoint | None = None
         self._dragging = False
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(self._activate)
+
+    # --- Administrator-Abfrage: blinkt wie bei Windows und bleibt dann orange ---------
+    BLINK_MS, BLINKS = 500, 7
+    BLINK_COLOR = QColor(255, 140, 0)
+
+    def set_prompt(self, prompt: bool) -> None:
+        if prompt == self.prompt:
+            return
+        self.prompt = prompt
+        self._blink_step = 0
+        if prompt:
+            self._blink.start()
+        else:
+            self._blink.stop()
+        self.update()
+
+    def blink_lit(self) -> bool:
+        return self.prompt and self._blink_step % 2 == 0
+
+    def _blink_next(self) -> None:
+        self._blink_step += 1
+        if self._blink_step >= self.BLINKS * 2:
+            self._blink.stop()  # gerade Zahl: es bleibt leuchtend stehen
+        self.update()
+
+    def _paint_blink(self) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fill = QColor(self.BLINK_COLOR)
+        fill.setAlpha(95)
+        painter.setBrush(fill)
+        painter.setPen(self.BLINK_COLOR)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 8, 8)
+        painter.end()
 
     def display_name(self) -> str:
         if self.name:
@@ -739,10 +842,20 @@ class TaskButton(QPushButton):
             tiles.addAction(entry[0], lambda p=place: win_api.tile_window(hwnd, p))
         tiles.addSeparator()
         tiles.addAction("Maximieren", lambda: win_api.tile_window(hwnd, MAXIMIZE))
+        placer = getattr(self.dock.ctx, "placer", None)
+        if placer is not None:
+            tiles.addSeparator()
+            tiles.addAction("Immer hier öffnen", lambda: self._always_here(placer, hwnd))
         audio = self._audio()
         if audio is not None:
             muted = audio.muted()
             menu.addAction("Ton wieder an" if muted else "Stummschalten", lambda: audio.set_muted(not muted))
+
+    def _always_here(self, placer, hwnd: int) -> None:
+        """Merkt Monitor und Platz dieses Fensters als feste Regel für das Programm."""
+        rule = placer.rule_from_window(hwnd)
+        if rule is not None:
+            placer.add_rule(rule)
 
     def _audio(self):
         """Die Ton-Sitzung dieser App im Windows-Mixer, falls sie gerade eine hat."""
@@ -762,7 +875,9 @@ class TaskButton(QPushButton):
                 launch(self.dock.ctx, target)
         elif len(live) == 1:
             hwnd = live[0].hwnd
-            if win_api.foreground_window() == hwnd and not win_api.is_minimized(hwnd):
+            if win_api.is_admin_prompt(hwnd):  # nie minimieren, auch wenn Windows sie schon als vorn meldet
+                win_api.activate_window(hwnd)
+            elif win_api.foreground_window() == hwnd and not win_api.is_minimized(hwnd):
                 win_api.minimize_window(hwnd)
             else:
                 win_api.activate_window(hwnd)
@@ -877,7 +992,9 @@ class Dock(BarWindow):
         row.addWidget(self.pad_end)
         self.clock = ClockFace(lambda: ctx.config.monitor(self.screen_id))
         self.clock.hide()
+        OpensCalendar(ctx, self.clock)
         self.pill: ClockPill | None = None
+        self._held = False  # Player klappt auf: Fenster steht auf Endbreite, nur der Inhalt wächst (hold_wide)
         self._pill_timer = QTimer(self, interval=200)
         self._pill_timer.timeout.connect(self._follow_pill)
         self._clock_at = ""
@@ -1056,8 +1173,80 @@ class Dock(BarWindow):
     # --- [Antigravity Ende: Sidebar Support] ---
 
     def _fit_width(self) -> None:
-        if self._area and self._fits_content():
+        if self._area and self._fits_content() and not self._held:
             self.apply_geometry()
+
+    # --- Player klappt auf: die Leiste wächst, ohne dass sich ihr Fenster bewegt ------------
+    def hold_wide(self, extra: int) -> bool:
+        """Fenster einmal auf die Endbreite (Inhalt plus `extra` px), der ganze Inhalt steht mittig darin. Während der
+        Animation wächst dann nur der Inhalt samt gemaltem Hintergrund; Fenster und Maske ändern sich nicht. Pro Bild
+        verschieben und neu zuschneiden ließ die Leiste und die Pille unter Windows zittern."""
+        if self._held:
+            return True
+        if not self._area or not self._fits_content() or self.edge in ("left", "right"):
+            return False
+        left, right, y, size = self._area
+        layout = self.root.layout()
+        layout.invalidate()
+        ratio = self.bar_screen.devicePixelRatio()
+        width = min(round((layout.sizeHint().width() + max(0, extra)) * ratio), right - left)
+        self._held = True
+        self._base_margins = layout.contentsMargins()
+        self._place(aligned_x(self.option("dock_align"), left, right, width), y, width, size)
+        self._round_corners()
+        self.recenter()
+        return True
+
+    def recenter(self) -> None:
+        """Während hold_wide: gleich breite Ränder links und rechts halten den ganzen Inhalt mittig im Fenster."""
+        if not self._held:
+            return
+        layout = self.root.layout()
+        base = self._base_margins
+        layout.setContentsMargins(base.left(), base.top(), base.right(), base.bottom())
+        layout.invalidate()
+        free = max(0, self.root.width() - layout.sizeHint().width())
+        layout.setContentsMargins(base.left() + free // 2, base.top(), base.right() + free - free // 2, base.bottom())
+        layout.activate()
+        self.update()
+
+    def release_wide(self) -> None:
+        """Animation vorbei: Ränder zurück und das Fenster einmal wieder genau so breit wie der Inhalt."""
+        if not self._held:
+            return
+        self._held = False
+        layout = self.root.layout()
+        layout.setContentsMargins(self._base_margins)
+        layout.invalidate()
+        layout.activate()  # sonst hält Qt die alte Mindestbreite fest und das Fenster bleibt breit
+        if self.layout() is not None:
+            self.layout().activate()
+        self._align_icons()
+        self.apply_geometry()
+        self._round_corners()
+        self.update()
+
+    def backdrop_rect(self) -> QRectF:
+        """Die gemalte Leiste: sonst das ganze Fenster, während hold_wide nur so breit wie der Inhalt. Gemessen über
+        die Einträge der Zeile, nicht über alle Kinder: Überlagerungen wie die Task-Markierungen gehen über alles."""
+        if not self._held:
+            return QRectF(self.rect())
+        layout = self.root.layout()
+        spacers = {self.lead, self.trail, self.pad, self.pad_end}
+        area = QRect()
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget()
+            if widget is not None and (widget in spacers or not widget.isVisible()):
+                continue
+            rect = item.geometry()
+            if rect.width() > 0:
+                area = rect if area.isNull() else area.united(rect)
+        if area.isNull():
+            return QRectF(self.rect())
+        offset = self.root.mapTo(self, QPoint(0, 0)).x()
+        margins = self._base_margins
+        return QRectF(offset + area.left() - margins.left(), 0, area.width() + margins.left() + margins.right(), self.height())
 
     def set_theme_name(self, name: str) -> None:
         self.trash.theme_name = name
@@ -1126,12 +1315,13 @@ class Dock(BarWindow):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.backdrop_color())
+        area = self.backdrop_rect()  # während der Player aufklappt nur so breit wie der Inhalt
         if self.floating():  # feiner heller Rand wie bei einer Glas-Pille
             light = self.ctx.theme.mode == "light"
             painter.setPen(QColor(0, 0, 0, 40) if light else QColor(255, 255, 255, 34))
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         else:
-            painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+            painter.drawRoundedRect(area, radius, radius)
         painter.end()
 
     def resizeEvent(self, event) -> None:
@@ -1353,6 +1543,8 @@ class Dock(BarWindow):
 
     def _align_icons(self) -> None:
         """Verteilt in der vollen Breite den freien Platz um die Icons."""
+        if self._held:  # Fenster auf Endbreite: der Inhalt bleibt mittig zwischen den Dehn-Abständen
+            return
         align = self.option("dock_align")
         full = not self._fits_content()
         self.lead.setVisible(full and align != "left")
@@ -1679,7 +1871,8 @@ class Dock(BarWindow):
         if shows_all_windows(window_filter, self.ctx.monitors.is_primary(self.bar_screen)):
             return windows
         monitor = native_rect(self.bar_screen)
-        return [w for w in windows if win_api.window_monitor(w.hwnd) == monitor]
+        # Eine Administrator-Abfrage liegt auf keinem bestimmten Monitor, sie muss man überall sehen.
+        return [w for w in windows if win_api.window_monitor(w.hwnd) == monitor or win_api.is_admin_prompt(w.hwnd)]
 
     # --- Icons wachsen unter der Maus (Beta) ---------------------------------------
     def magnifies(self) -> bool:
@@ -1896,8 +2089,11 @@ class Dock(BarWindow):
         groups = {key: groups[key] for key in ordered_keys(list(groups), self._order)}
 
         foreground = win_api.foreground_window()
-        notices = visible_notices(self.ctx.notifications.notices, self.ctx.config.get("notifications.hidden"))             if self.task_badges else []
-        labels = notice_labels(notices, self.ctx.apps.apps) if notices else {}
+        pending = visible_notices(self.ctx.notifications.notices, self.ctx.config.get("notifications.hidden"))
+        clear_on_open = bool(self.ctx.config.get("notifications.clear_on_open", True))
+        notices = pending if self.task_badges else []
+        labels = notice_labels(pending, self.ctx.apps.apps) if pending and (notices or clear_on_open) else {}
+        seen: list[int] = []  # Benachrichtigungen der App im Vordergrund: gelesen
         signature = (tuple(groups), self._icon_size())
         structure_changed = force or signature != self._signature
         if structure_changed:
@@ -1918,16 +2114,24 @@ class Dock(BarWindow):
             button.windows = group["windows"]
             button.target = group["target"]
             button.name = group["name"]
+            button.set_prompt(any(win_api.is_admin_prompt(w.hwnd) for w in group["windows"]))
             label = button.fontMetrics().elidedText(button.display_name(), Qt.TextElideMode.ElideRight, button.LABEL_WIDTH)
             button.setText(label if (self.task_labels and self.edge not in ("left", "right")) else "")  # [Antigravity: Sidebar]
             titles = [w.title for w in group["windows"]]
             set_prop(button, "running", bool(titles))
             # Bei mehreren Fenstern einer App reicht ein nicht minimiertes.
             set_prop(button, "shown", any(not win_api.is_minimized(w.hwnd) for w in group["windows"]))
-            set_prop(button, "focused", any(w.hwnd == foreground for w in group["windows"]))
+            focused = any(w.hwnd == foreground for w in group["windows"])
+            set_prop(button, "focused", focused)
+            if focused and clear_on_open and pending:
+                seen += [n.id for n in notices_of(pending, key, button.target, button.name or button.display_name(), labels)]
             button.badge = badge_text(badge_count(notices, key, button.target, button.name or button.display_name(),
-                                                  labels)) if notices else ""
+                                                  labels)) if notices and not (focused and clear_on_open) else ""
             button.update()
+        if seen:  # App geöffnet: ihre Benachrichtigungen gelten als gelesen (auch in Topbar und Panel)
+            known = {notice.id for notice in self.ctx.notifications.notices}
+            hidden = hide_ids(self.ctx.config.get("notifications.hidden") or [], known, seen)
+            QTimer.singleShot(0, lambda: self.ctx.config.set("notifications.hidden", hidden))
         self.marks.raise_()
         self.marks.update()
         self._align_icons()
