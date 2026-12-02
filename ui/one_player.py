@@ -1372,7 +1372,7 @@ class PlayerPopup(PopupPanel):
         self._finish_swap()
         self._end_layer()
         anchor = getattr(self, "_anchor", None)
-        if isinstance(anchor, OnePill):
+        if isinstance(anchor, OnePill) and shiboken6.isValid(anchor):
             if anchor._slot_wide:
                 anchor.widen(False, 0)  # falls die Leiste noch breit ist (etwa ohne Schließ-Animation versteckt)
             anchor.set_hollow(False)  # die Karte ist wieder die Pille
@@ -1515,8 +1515,8 @@ class OnePill(QWidget):
     def widen(self, wide: bool, duration: int) -> None:
         """Platz der Pille in der Taskbar weich auf Kartenbreite ziehen (wide) oder zurück. Eine Taskbar, die nur so
         breit wie ihr Inhalt ist, wächst dabei mit; die Höhe bleibt. Seitenleisten bleiben, wie sie sind."""
-        if self._edge() in ("left", "right"):
-            return
+        if not shiboken6.isValid(self.box) or self._edge() in ("left", "right"):
+            return  # beim Beenden kann die Taskbar schon weg sein
         if wide and not self._home_width:
             self._home_width = self.box.width()
         if not self._home_width:
