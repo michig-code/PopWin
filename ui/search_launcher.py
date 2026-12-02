@@ -105,6 +105,7 @@ class Result:
     target: str = ""
     glyph: str = ""
     app_name: str = ""  # [Antigravity: App-Name für Nutzungstracking]
+TYPING_MS = 40  # Treffer so lange nach der letzten Taste berechnen
 
 
 class SearchLauncher(ThemedWindow):
@@ -123,7 +124,10 @@ class SearchLauncher(ThemedWindow):
         body.setSpacing(6)
 
         self.input = QLineEdit(objectName="SearchInput")
-        self.input.textChanged.connect(self._update_results)
+        # Treffer erst kurz nach der letzten Taste: Der Buchstabe steht sofort im Feld, auch bei langsamen Quellen
+        self._typing = QTimer(self, singleShot=True, interval=TYPING_MS)
+        self._typing.timeout.connect(lambda: self._update_results(self.input.text()))
+        self.input.textChanged.connect(self._typed)
         self.input.returnPressed.connect(self._accept)
         self.input.installEventFilter(self)
         self.voice = VoiceInput(ctx)
@@ -214,6 +218,8 @@ class SearchLauncher(ThemedWindow):
             if key == Qt.Key.Key_Escape:
                 self.dismiss()
                 return True
+            if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self.flush_results()  # Pfeile direkt nach dem Tippen wandern durch die aktuellen Treffer
             # --- [Antigravity Start: TAB- & Pfeiltasten-Navigation durch Suchergebnisse (Rest: Claude Code)] ---
             if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
                 if self.results.count():
@@ -309,6 +315,19 @@ class SearchLauncher(ThemedWindow):
             layout.activate()
         self.adjustSize()
 
+    def _typed(self, text: str) -> None:
+        if not text.strip():  # leeren geht sofort, damit die Liste ohne Verzögerung zusammenklappt
+            self._typing.stop()
+            self._update_results(text)
+        else:
+            self._typing.start()
+
+    def flush_results(self) -> None:
+        """Ausstehende Treffer sofort berechnen (Enter, Pfeiltasten, Tests)."""
+        if self._typing.isActive():
+            self._typing.stop()
+            self._update_results(self.input.text())
+
     def _update_results(self, text: str) -> None:
         self._clear_answer()
         self.results.clear()
@@ -350,6 +369,7 @@ class SearchLauncher(ThemedWindow):
         result.action()
 
     def _accept(self) -> None:
+        self.flush_results()  # Enter direkt nach dem Tippen nimmt den gerade getippten Text
         text = self.input.text().strip()
         prompt = split_ai_prefix(text)
         if prompt is not None:

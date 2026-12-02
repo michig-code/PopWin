@@ -73,7 +73,7 @@ DEFAULTS: dict[str, Any] = {
     # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
     # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
     "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
-    "diagnostics": {"hints": True},
+    "diagnostics": {"hints": True, "freeze_watch": True},
     "brightness": {"enabled": True},
     # Profile (core/profiles.py): list in Rangfolge, active = geltendes, baseline = Ausgangswerte, manual = Handwechsel
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},

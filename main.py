@@ -177,6 +177,10 @@ class PopWinApp(QObject):
         logging.getLogger().addHandler(self.diagnostics.handler)
         self.error_hint = ErrorHint(self)
         self.diagnostics.error.connect(self.error_hint.show_error)
+        self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
+        if self.config.get("diagnostics.freeze_watch", True):
+            from core.diagnostics import FreezeWatch
+            self.freeze_watch = FreezeWatch(paths.ROOT, self)
         self._scheduled_mode = ""  # was die Uhr zuletzt verlangt hat; nur ein Wechsel davon schaltet um
         self._mode_timer = QTimer(self, interval=60_000)
         self._mode_timer.timeout.connect(self._follow_clock)
@@ -778,6 +782,8 @@ class PopWinApp(QObject):
 
     def shutdown(self) -> None:
         logging.getLogger().removeHandler(self.diagnostics.handler)
+        if self.freeze_watch is not None:
+            self.freeze_watch.stop()
         self.wallpaper.stop()
         self.desktop_groups.stop()
         if self._closed:

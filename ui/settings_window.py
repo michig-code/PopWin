@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
@@ -673,6 +674,7 @@ class SettingsWindow(NativeWindow):
 
         self.tabs.setCurrentIndex(self.overview_tab)
 
+        self._search_cache: list | None = None
         self.hits = QListWidget(self, objectName="SearchHits")
         self.hits.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.hits.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -843,19 +845,35 @@ class SettingsWindow(NativeWindow):
             menu_open = dev_label("menu_open")
             if menu_open:
                 found.append((menu_open, DEV_HIT, None))
-        for index in range(self.tabs.count()):
-            page = self.tabs.widget(index)
-            for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
-                label = widget.title() if isinstance(widget, QGroupBox) else widget.text()
-                tools = dev and isinstance(widget, QGroupBox) and "Symbolleiste über der Taskbar" in label
-                if (tools or needle in label.lower()) and len(label) < 60 and "<" not in label:
-                    found.append((f"{self.tabs.full_name(index)} › {label.rstrip(':')}", index, widget))
+        for lowered, label, index, widget in self._search_index():
+            if not shiboken6.isValid(widget):
+                continue
+            tools = dev and isinstance(widget, QGroupBox) and "Symbolleiste über der Taskbar" in label
+            if tools or needle in lowered:
+                found.append((f"{self.tabs.full_name(index)} › {label.rstrip(':')}", index, widget))
+                if len(found) >= 9:
+                    break
         return found[:9]
+
+    def _search_index(self) -> list[tuple[str, str, int, QWidget]]:
+        """Alle durchsuchbaren Texte, einmal je Suchvorgang gesammelt: findChildren über alle Seiten bei jedem
+        Buchstaben kostete spürbar Zeit, und solange tippt man ins Leere."""
+        if self._search_cache is None:
+            entries = []
+            for index in range(self.tabs.count()):
+                page = self.tabs.widget(index)
+                for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
+                    label = widget.title() if isinstance(widget, QGroupBox) else widget.text()
+                    if label and len(label) < 60 and "<" not in label:
+                        entries.append((label.lower(), label, index, widget))
+            self._search_cache = entries
+        return self._search_cache
 
     def _search_changed(self, text: str) -> None:
         query = text.strip()
         self.hits.clear()
         if len(query) < 2 or query.startswith("?"):
+            self._search_cache = None  # nächste Suche sammelt frisch (Seiten oder Sprache können sich geändert haben)
             self.hits.hide()
             return
         for label, index, widget in self._matches(query):
@@ -1848,6 +1866,18 @@ class SettingsWindow(NativeWindow):
         form.addRow(self.problem_list)
         page.note("Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.")
         self.problem_list.itemDoubleClicked.connect(lambda item: QGuiApplication.clipboard().setText(item.toolTip()))
+        form = page.group("Hänger der Oberfläche", full=True)
+        form.addRow(self._check("diagnostics.freeze_watch", "Hänger erkennen (wirkt nach einem Neustart)"))
+        self.freeze_list = QListWidget()
+        self.freeze_list.setFixedHeight(130)
+        self.freeze_list.setWordWrap(True)
+        form.addRow(self.freeze_list)
+        copy_freezes = QPushButton("Kopieren", objectName="Secondary")
+        copy_freezes.clicked.connect(lambda: QGuiApplication.clipboard().setText(
+            "\n".join(self.freeze_list.item(i).text() for i in range(self.freeze_list.count()))))
+        form.addRow(copy_freezes)
+        page.note("Wo PopWin kurz hängt, kommen Tasten und Klicks verzögert an. Die Liste zeigt die Stellen im Code, "
+                  "die am meisten Zeit kosten. Mit „Kopieren“ kannst du sie weitergeben.")
         form = page.group("Last von PopWin", full=True)
         self.load_list = QListWidget()
         self.load_list.setFixedHeight(130)
@@ -1892,6 +1922,10 @@ class SettingsWindow(NativeWindow):
                 item = QListWidgetItem(text.splitlines()[0][:180])
                 item.setToolTip(diagnostics.sanitize(text))
                 self.problem_list.addItem(item)
+        self.freeze_list.clear()
+        watch = getattr(self.ctx, "freeze_watch", None)
+        lines = watch.report() if watch is not None else []
+        self.freeze_list.addItems(lines or [i18n.translate("Keine Hänger bemerkt.")])
         info = self._diagnostic_info()
         self.system_label.setText("\n".join(f"{key}: {', '.join(value) if isinstance(value, list) else value}"
                                              for key, value in info.items()))

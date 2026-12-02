@@ -125,7 +125,22 @@ def _paint_orbit(painter: QPainter, size: int, color: str) -> None:
     painter.drawEllipse(moon, size * 0.105, size * 0.105)
 
 
+_glyph_cache: dict[tuple[str, int, str], QIcon] = {}
+
+
 def glyph_icon(glyph: str, size: int, color: str) -> QIcon:
+    """Symbol aus der Symbolschrift; einmal gemalt, danach aus dem Speicher (die Suche fragt bei jeder Taste)."""
+    key = (glyph, size, color)
+    cached = _glyph_cache.get(key)
+    if cached is not None:
+        return cached
+    if len(_glyph_cache) > 512:
+        _glyph_cache.clear()
+    icon = _glyph_cache[key] = _paint_glyph(glyph, size, color)
+    return icon
+
+
+def _paint_glyph(glyph: str, size: int, color: str) -> QIcon:
     ratio = 2
     pixmap = QPixmap(size * ratio, size * ratio)
     pixmap.setDevicePixelRatio(ratio)

@@ -19,7 +19,8 @@ from core import i18n
 from core.lyrics import Lyrics, line_at, pause_at, song_key
 from core.media_controller import position_now
 
-FRAME_MS = 16
+FRAME_MS = 33  # 30 Bilder/s reichen für weiches Gleiten und lassen dem Tippen Luft
+IDLE_MS = 250  # alles steht, Musik läuft: nur noch auf den nächsten Zeilenwechsel achten
 SCROLL_RATE = 9.0  # je größer, desto schneller holt die Liste auf
 STAGGER = 0.16  # so viel langsamer folgt jede weitere Zeile unter der aktuellen
 EMPHASIS_RATE = 10.0
@@ -180,6 +181,7 @@ class LyricsView(QWidget):
         return bool(settings.get("enabled", True)) and not is_reduced(settings)
 
     def _wake(self) -> None:
+        self._timer.setInterval(FRAME_MS)
         if self.isVisible() and not self._timer.isActive():
             self._last_frame = time.monotonic()
             self._timer.start()
@@ -277,7 +279,15 @@ class LyricsView(QWidget):
         searching = self.state.get("status") == "searching"
         if not playing and settled and not searching and now >= self._manual_until:
             self._timer.stop()  # alles steht: kein Neuzeichnen, bis sich etwas ändert
-        self.update()
+        synced = bool(self.lyrics and self.lyrics.synced)
+        pause = synced and pause_at(self.lyrics.lines, position) is not None
+        still = settled and not searching and not pause and now >= self._manual_until and \
+            (synced or not self.lyrics)  # ungetaktete Texte rollen langsam weiter
+        changed = (current, round(self._scroll)) != getattr(self, "_drawn", None)
+        self._timer.setInterval(IDLE_MS if still else FRAME_MS)
+        if changed or not still:
+            self._drawn = (current, round(self._scroll))
+            self.update()
 
     def _scroll_target(self, position: float) -> float:
         if not self._rows:

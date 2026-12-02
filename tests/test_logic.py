@@ -4627,6 +4627,7 @@ class LauncherSize(unittest.TestCase):
         launcher.show()
         try:
             launcher.input.setText("s")
+            launcher.flush_results()
             app.processEvents()
             tall = launcher.height()
             launcher.input.setText("")
@@ -6652,11 +6653,13 @@ class DevSearch(unittest.TestCase):
             self.assertEqual(found[0].label, "Dev-Menü")
             self.assertTrue(found[0].glyph)
             self.ctx.launcher.input.setText("dev")
+            self.ctx.launcher.flush_results()
             self.assertEqual(self.ctx.launcher.results.item(0).text(), "Dev-Menü")
             self.assertFalse(self.ctx.launcher.results.item(0).icon().isNull())
         with unittest.mock.patch("core.dev.is_dev", return_value=False):
             self.assertNotIn("Dev-Menü", [entry.label for entry in typed_actions(self.ctx, "dev")])
             self.ctx.launcher.input.setText("release")
+            self.ctx.launcher.flush_results()
             self.assertNotIn("Dev-Menü", [self.ctx.launcher.results.item(i).text() for i in range(self.ctx.launcher.results.count())])
         self.ctx.launcher.input.clear()
 
@@ -9547,6 +9550,27 @@ class ThemeColorButtonStylesheet(unittest.TestCase):
         button = ColorButton("#336699", "Farbe")
         self.assertNotIn("}}", button.styleSheet())
         self.assertTrue(button.styleSheet().rstrip().endswith("}"))
+
+
+class FreezeWatchTest(unittest.TestCase):
+    def test_a_long_block_is_found_with_its_place(self):
+        from core.diagnostics import FreezeWatch
+        watch = FreezeWatch(ROOT_PATH)
+        try:
+            for _ in range(4):
+                QApplication.processEvents()
+                time.sleep(0.03)
+
+            def slow_spot():
+                time.sleep(0.4)  # hält den UI-Thread fest wie ein langsamer Aufruf
+            slow_spot()
+            for _ in range(10):
+                QApplication.processEvents()
+                time.sleep(0.03)
+        finally:
+            watch.stop()
+        report = watch.report()
+        self.assertTrue(report and "slow_spot" in report[0], report)
 
 
 class BuildSync(unittest.TestCase):

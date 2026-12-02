@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+log = logging.getLogger(__name__)
 SESSION_MARK = "=== PopWin-Sitzung beginnt ==="
 MAX_RECORDS = 200
 HINT_GAP = 600.0  # Sekunden zwischen zwei Fehler-Hinweisen
@@ -182,3 +183,84 @@ def popwin_processes(processes) -> list[tuple[str, float, float]]:
 
 __all__ = ["SESSION_MARK", "DiagnosticHub", "sanitize", "parse_lines", "sessions", "problems", "read_log",
            "last_session_problems", "system_info", "export_zip", "format_entry", "default_export_name", "popwin_processes"]
+
+
+# --- Hänger der Oberfläche ---------------------------------------------------------------
+FREEZE_TICK = 0.05  # so oft meldet sich der UI-Thread
+FREEZE_LIMIT = 0.12  # länger still: Tasten und Mausklicks warten spürbar
+FREEZE_DEPTH = 6
+
+
+def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
+    """Die PopWin-Stellen im Python-Stapel, innerste zuerst: „ui/taskbar.py:2010 _refresh ‹ main.py:640 _tick“."""
+    root = str(root).replace("\\", "/").rstrip("/") + "/"
+    parts = []
+    while frame is not None and len(parts) < depth:
+        path = frame.f_code.co_filename.replace("\\", "/")
+        if path.startswith(root) and not path.endswith("core/diagnostics.py"):
+            parts.append(f"{path[len(root):]}:{frame.f_lineno} {frame.f_code.co_name}")
+        frame = frame.f_back
+    return " ‹ ".join(parts) or "Qt/Windows (ohne Python-Code)"
+
+
+class FreezeWatch(QObject):
+    """Merkt, wenn der UI-Thread länger als FREEZE_LIMIT nicht drankommt, und wo er gerade steckt. Ein Hintergrund-
+    Thread liest dafür den Python-Stapel des UI-Threads; gesammelt je Stelle mit Anzahl und längster Dauer."""
+
+    def __init__(self, root, parent=None):
+        super().__init__(parent)
+        import threading
+        from PySide6.QtCore import QTimer
+        self.root = str(root)
+        self.spots: dict[str, list[float]] = {}  # Stelle -> [Anzahl, längste ms, Summe ms]
+        self._beat = time.monotonic()
+        self._main = threading.get_ident()
+        self._running = True
+        self._timer = QTimer(self, interval=int(FREEZE_TICK * 1000))
+        self._timer.timeout.connect(self._alive)
+        self._timer.start()
+        self._thread = threading.Thread(target=self._watch, name="PopWin-Hängerwache", daemon=True)
+        self._thread.start()
+
+    def _alive(self) -> None:
+        self._beat = time.monotonic()
+
+    def stop(self) -> None:
+        self._running = False
+        self._timer.stop()
+
+    def _watch(self) -> None:
+        seen: dict[str, int] = {}
+        frozen_since = None
+        while self._running:
+            time.sleep(FREEZE_TICK)
+            beat = self._beat
+            gap = time.monotonic() - beat
+            if gap > FREEZE_LIMIT:
+                if frozen_since != beat:  # neuer Hänger
+                    frozen_since = beat
+                    frame = sys._current_frames().get(self._main)
+                    seen = {}
+                    spot = freeze_spot(frame, self.root)
+                    seen[spot] = seen.get(spot, 0) + 1
+                else:
+                    frame = sys._current_frames().get(self._main)
+                    spot = freeze_spot(frame, self.root)
+                    seen[spot] = seen.get(spot, 0) + 1
+                self._longest = gap
+            elif frozen_since is not None and seen:
+                self.record(max(seen, key=seen.get), getattr(self, "_longest", gap) * 1000)
+                frozen_since, seen = None, {}
+
+    def record(self, spot: str, ms: float) -> None:
+        entry = self.spots.setdefault(spot, [0, 0.0, 0.0])
+        entry[0] += 1
+        entry[1] = max(entry[1], ms)
+        entry[2] += ms
+        if entry[0] == 1 or entry[0] % 25 == 0:
+            log.warning("Oberfläche hing %d ms (%d. Mal) in %s", ms, entry[0], spot)
+
+    def report(self, limit: int = 10) -> list[str]:
+        ranked = sorted(self.spots.items(), key=lambda item: item[1][2], reverse=True)[:limit]
+        return [f"{int(count)}× bis {int(longest)} ms (zusammen {int(total)} ms): {spot}"
+                for spot, (count, longest, total) in ranked]
