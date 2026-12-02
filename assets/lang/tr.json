@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Bir uygulamayı açınca bildirimlerini kaldır",
   "Weitere Pakete hinzufügen …": "Başka paket ekle …",
   "oder hierher ziehen": "veya buraya sürükle",
-  "Integrieren, später neu starten": "Entegre et, sonra yeniden başlat",
   "{} Pakete importieren": "{} paketi içe aktar",
-  "Früher integrieren": "Daha önce entegre et",
-  "Später integrieren": "Daha sonra entegre et",
   "Aus der Liste nehmen": "Listeden çıkar",
-  "Schon integriert: {}": "Zaten entegre edildi: {}",
   "Neustart ausstehend": "Yeniden başlatma bekleniyor",
   "Jetzt neu starten": "Şimdi yeniden başlat",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Entegre edildi, PopWin yeniden başlayınca etkin olur: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Aynı anda birden çok paket: dosya penceresinde birkaçını seç, başkalarına çift tıkla ya da içe aktarma penceresine sürükle. PopWin onları birbirine dayandıkları sıraya koyar."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Aynı anda birden çok paket: dosya penceresinde birkaçını seç, başkalarına çift tıkla ya da içe aktarma penceresine sürükle. PopWin onları birbirine dayandıkları sıraya koyar.",
+  "Importieren, später neu starten": "İçe aktar, sonra yeniden başlat",
+  "Früher importieren": "Daha önce içe aktar",
+  "Später importieren": "Daha sonra içe aktar",
+  "Schon importiert: {}": "Zaten içe aktarıldı: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "İçe aktarıldı, PopWin yeniden başlayınca etkin olur: {}"
 }

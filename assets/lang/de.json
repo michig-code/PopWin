@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Beim Öffnen einer App ihre Benachrichtigungen entfernen",
   "Weitere Pakete hinzufügen …": "Weitere Pakete hinzufügen …",
   "oder hierher ziehen": "oder hierher ziehen",
-  "Integrieren, später neu starten": "Integrieren, später neu starten",
   "{} Pakete importieren": "{} Pakete importieren",
-  "Früher integrieren": "Früher integrieren",
-  "Später integrieren": "Später integrieren",
   "Aus der Liste nehmen": "Aus der Liste nehmen",
-  "Schon integriert: {}": "Schon integriert: {}",
   "Neustart ausstehend": "Neustart ausstehend",
   "Jetzt neu starten": "Jetzt neu starten",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integriert, wirkt nach dem Neustart von PopWin: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.",
+  "Importieren, später neu starten": "Importieren, später neu starten",
+  "Früher importieren": "Früher importieren",
+  "Später importieren": "Später importieren",
+  "Schon importiert: {}": "Schon importiert: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "Importiert, wirkt nach dem Neustart von PopWin: {}"
 }

@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Supprimer les notifications d’une app à son ouverture",
   "Weitere Pakete hinzufügen …": "Ajouter d’autres paquets …",
   "oder hierher ziehen": "ou glissez-les ici",
-  "Integrieren, später neu starten": "Intégrer, redémarrer plus tard",
   "{} Pakete importieren": "Importer {} paquets",
-  "Früher integrieren": "Intégrer plus tôt",
-  "Später integrieren": "Intégrer plus tard",
   "Aus der Liste nehmen": "Retirer de la liste",
-  "Schon integriert: {}": "Déjà intégrés : {}",
   "Neustart ausstehend": "Redémarrage en attente",
   "Jetzt neu starten": "Redémarrer maintenant",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Intégré, prend effet après le redémarrage de PopWin : {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Plusieurs paquets à la fois : sélectionnez-en plusieurs dans la boîte de dialogue, double-cliquez sur d’autres ou glissez-les sur la fenêtre d’import. PopWin les classe selon leur dépendance."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Plusieurs paquets à la fois : sélectionnez-en plusieurs dans la boîte de dialogue, double-cliquez sur d’autres ou glissez-les sur la fenêtre d’import. PopWin les classe selon leur dépendance.",
+  "Importieren, später neu starten": "Importer, redémarrer plus tard",
+  "Früher importieren": "Importer plus tôt",
+  "Später importieren": "Importer plus tard",
+  "Schon importiert: {}": "Déjà importés : {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "Importé, prend effet après le redémarrage de PopWin : {}"
 }

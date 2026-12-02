@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Meldingen van een app verwijderen zodra je hem opent",
   "Weitere Pakete hinzufügen …": "Meer pakketten toevoegen …",
   "oder hierher ziehen": "of sleep ze hierheen",
-  "Integrieren, später neu starten": "Integreren, later herstarten",
   "{} Pakete importieren": "{} pakketten importeren",
-  "Früher integrieren": "Eerder integreren",
-  "Später integrieren": "Later integreren",
   "Aus der Liste nehmen": "Uit de lijst halen",
-  "Schon integriert: {}": "Al geïntegreerd: {}",
   "Neustart ausstehend": "Herstart in afwachting",
   "Jetzt neu starten": "Nu herstarten",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Geïntegreerd, werkt na het herstarten van PopWin: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Meerdere pakketten tegelijk: kies er meerdere in het bestandsvenster, dubbelklik op meer of sleep ze naar het importvenster. PopWin zet ze in de volgorde waarin ze op elkaar voortbouwen."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Meerdere pakketten tegelijk: kies er meerdere in het bestandsvenster, dubbelklik op meer of sleep ze naar het importvenster. PopWin zet ze in de volgorde waarin ze op elkaar voortbouwen.",
+  "Importieren, später neu starten": "Importeren, later herstarten",
+  "Früher importieren": "Eerder importeren",
+  "Später importieren": "Later importeren",
+  "Schon importiert: {}": "Al geïmporteerd: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "Geïmporteerd, werkt na het herstarten van PopWin: {}"
 }

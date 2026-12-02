@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Rimuovi le notifiche di un'app quando la apri",
   "Weitere Pakete hinzufügen …": "Aggiungi altri pacchetti …",
   "oder hierher ziehen": "o trascinali qui",
-  "Integrieren, später neu starten": "Integra, riavvia più tardi",
   "{} Pakete importieren": "Importa {} pacchetti",
-  "Früher integrieren": "Integra prima",
-  "Später integrieren": "Integra dopo",
   "Aus der Liste nehmen": "Togli dall'elenco",
-  "Schon integriert: {}": "Già integrati: {}",
   "Neustart ausstehend": "Riavvio in sospeso",
   "Jetzt neu starten": "Riavvia ora",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integrato, ha effetto dopo il riavvio di PopWin: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Più pacchetti insieme: selezionane più di uno nella finestra dei file, fai doppio clic su altri o trascinali sulla finestra di importazione. PopWin li ordina in base a come dipendono l'uno dall'altro."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Più pacchetti insieme: selezionane più di uno nella finestra dei file, fai doppio clic su altri o trascinali sulla finestra di importazione. PopWin li ordina in base a come dipendono l'uno dall'altro.",
+  "Importieren, später neu starten": "Importa, riavvia più tardi",
+  "Früher importieren": "Importa prima",
+  "Später importieren": "Importa dopo",
+  "Schon importiert: {}": "Già importati: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "Importato, ha effetto dopo il riavvio di PopWin: {}"
 }

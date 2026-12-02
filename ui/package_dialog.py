@@ -60,7 +60,7 @@ def origin_text(package: package_import.Package) -> tuple[str, bool]:
 
 
 class PackageDialog(CenteredPanel):
-    """Ein oder mehrere Pakete: Vorschau in Integrationsreihenfolge, dann integrieren und gleich oder später neu
+    """Ein oder mehrere Pakete: Vorschau in Integrationsreihenfolge, dann importieren und gleich oder später neu
     starten. Weitere Pakete kommen per „Hinzufügen …“, Doppelklick oder Ziehen auf den Dialog dazu."""
 
     def __init__(self, ctx, packages: list[package_import.Package] | package_import.Package):
@@ -110,7 +110,7 @@ class PackageDialog(CenteredPanel):
         buttons = QHBoxLayout()
         cancel = QPushButton(i18n.translate("Abbrechen"), objectName="Secondary")
         cancel.clicked.connect(self.dismiss)
-        self.later = QPushButton(i18n.translate("Integrieren, später neu starten"), objectName="Secondary")
+        self.later = QPushButton(i18n.translate("Importieren, später neu starten"), objectName="Secondary")
         self.later.clicked.connect(lambda: self._import(restart=False))
         self.go = QPushButton(i18n.translate("Importieren und neu starten"), objectName="Primary")
         self.go.clicked.connect(lambda: self._import(restart=True))
@@ -209,8 +209,8 @@ class PackageDialog(CenteredPanel):
         name = QLabel((f"{index + 1}. " if count > 1 else "") + package.name, objectName="Heading", wordWrap=True)
         top.addWidget(name, 1)
         if count > 1:
-            for glyph, tip, action, enabled in (("↑", "Früher integrieren", lambda: self.shift(index, -1), index > 0),
-                                               ("↓", "Später integrieren", lambda: self.shift(index, 1), index < count - 1),
+            for glyph, tip, action, enabled in (("↑", "Früher importieren", lambda: self.shift(index, -1), index > 0),
+                                               ("↓", "Später importieren", lambda: self.shift(index, 1), index < count - 1),
                                                ("✕", "Aus der Liste nehmen", lambda: self.drop(index), True)):
                 button = QPushButton(glyph, objectName="Secondary")
                 button.setFixedWidth(34)
@@ -287,7 +287,7 @@ class PackageDialog(CenteredPanel):
             except OSError as exc:
                 text = i18n.translate("Der Import ist fehlgeschlagen, nichts wurde geändert: {}").replace("{}", str(exc))
                 if done:
-                    text += "\n\n" + i18n.translate("Schon integriert: {}").replace("{}", ", ".join(p.name for p in done))
+                    text += "\n\n" + i18n.translate("Schon importiert: {}").replace("{}", ", ".join(p.name for p in done))
                 QMessageBox.warning(self, "PopWin", text)
                 break
             done.append(package)
@@ -319,7 +319,7 @@ def _clear_layout(layout) -> None:
 
 
 class RestartHint(ThemedWindow):
-    """Unten rechts: Pakete sind integriert, wirken aber erst nach einem Neustart von PopWin."""
+    """Unten rechts: Pakete sind importiert, wirken aber erst nach einem Neustart von PopWin."""
 
     def __init__(self, ctx):
         flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -348,7 +348,7 @@ class RestartHint(ThemedWindow):
         box.addWidget(now, 0, Qt.AlignmentFlag.AlignLeft)
 
     def show_names(self, names: list[str]) -> None:
-        self.detail.setText(i18n.translate("Integriert, wirkt nach dem Neustart von PopWin: {}").replace(
+        self.detail.setText(i18n.translate("Importiert, wirkt nach dem Neustart von PopWin: {}").replace(
             "{}", ", ".join(names)))
         self.apply_theme()
         self.adjustSize()

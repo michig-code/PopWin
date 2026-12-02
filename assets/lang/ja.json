@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "アプリを開いたらその通知を消す",
   "Weitere Pakete hinzufügen …": "パッケージを追加 …",
   "oder hierher ziehen": "またはここにドラッグ",
-  "Integrieren, später neu starten": "統合して後で再起動",
   "{} Pakete importieren": "{} 個のパッケージをインポート",
-  "Früher integrieren": "先に統合",
-  "Später integrieren": "後で統合",
   "Aus der Liste nehmen": "リストから外す",
-  "Schon integriert: {}": "統合済み: {}",
   "Neustart ausstehend": "再起動待ち",
   "Jetzt neu starten": "今すぐ再起動",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "統合済み。PopWin の再起動後に有効: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "複数のパッケージを一度に: ファイルダイアログで複数選択するか、さらにダブルクリックするか、インポート画面にドラッグします。PopWin は依存関係の順に並べます。"
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "複数のパッケージを一度に: ファイルダイアログで複数選択するか、さらにダブルクリックするか、インポート画面にドラッグします。PopWin は依存関係の順に並べます。",
+  "Importieren, später neu starten": "インポートして後で再起動",
+  "Früher importieren": "先にインポート",
+  "Später importieren": "後でインポート",
+  "Schon importiert: {}": "インポート済み: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "インポート済み。PopWin の再起動後に有効: {}"
 }

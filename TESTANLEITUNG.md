@@ -353,7 +353,7 @@ und die Qt-Teile ohne Bildschirm.
 3. Zwei Pakete (z. B. 22 und 23) im Dateidialog zusammen wählen, auch absichtlich falsch herum: Der Dialog zeigt
    „2 Pakete importieren“ in der richtigen Reihenfolge, ohne Rückfragen. Mit ↑/↓ umsortieren, mit ✕ entfernen.
 4. Bei offenem Dialog ein weiteres Paket doppelklicken oder auf den Dialog ziehen: Es kommt dazu.
-5. „Integrieren, später neu starten“: Hinweis „Neustart ausstehend“ unten rechts mit „Jetzt neu starten“; dieselbe
+5. „Importieren, später neu starten“: Hinweis „Neustart ausstehend“ unten rechts mit „Jetzt neu starten“; dieselbe
    Zeile unter Einstellungen › Start & Updates › Pakete. Nach dem Neustart ist beides weg und die Pakete wirken.
 
 ## Änderungsnotizen (Version 4.5.0)

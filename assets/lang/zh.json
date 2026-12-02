@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "打开应用时移除其通知",
   "Weitere Pakete hinzufügen …": "添加更多包 …",
   "oder hierher ziehen": "或拖到这里",
-  "Integrieren, später neu starten": "集成，稍后重启",
   "{} Pakete importieren": "导入 {} 个包",
-  "Früher integrieren": "提前集成",
-  "Später integrieren": "延后集成",
   "Aus der Liste nehmen": "从列表移除",
-  "Schon integriert: {}": "已集成：{}",
   "Neustart ausstehend": "等待重启",
   "Jetzt neu starten": "立即重启",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "已集成，PopWin 重启后生效：{}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "一次导入多个包：在文件对话框中多选、继续双击其他包，或把它们拖到导入窗口。PopWin 会按依赖顺序排列。"
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "一次导入多个包：在文件对话框中多选、继续双击其他包，或把它们拖到导入窗口。PopWin 会按依赖顺序排列。",
+  "Importieren, später neu starten": "导入，稍后重启",
+  "Früher importieren": "提前导入",
+  "Später importieren": "延后导入",
+  "Schon importiert: {}": "已导入：{}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "已导入，PopWin 重启后生效：{}"
 }

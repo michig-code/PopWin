@@ -1896,14 +1896,14 @@
   "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remove an app's notifications when you open it",
   "Weitere Pakete hinzufügen …": "Add more packages …",
   "oder hierher ziehen": "or drag them here",
-  "Integrieren, später neu starten": "Integrate, restart later",
   "{} Pakete importieren": "Import {} packages",
-  "Früher integrieren": "Integrate earlier",
-  "Später integrieren": "Integrate later",
   "Aus der Liste nehmen": "Remove from the list",
-  "Schon integriert: {}": "Already integrated: {}",
   "Neustart ausstehend": "Restart pending",
   "Jetzt neu starten": "Restart now",
-  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integrated, takes effect after PopWin restarts: {}",
-  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Several packages at once: select several in the file dialog, double-click more, or drag them onto the import dialog. PopWin orders them the way they build on each other."
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Several packages at once: select several in the file dialog, double-click more, or drag them onto the import dialog. PopWin orders them the way they build on each other.",
+  "Importieren, später neu starten": "Import, restart later",
+  "Früher importieren": "Import earlier",
+  "Später importieren": "Import later",
+  "Schon importiert: {}": "Already imported: {}",
+  "Importiert, wirkt nach dem Neustart von PopWin: {}": "Imported, takes effect after PopWin restarts: {}"
 }

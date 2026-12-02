@@ -2687,8 +2687,8 @@ class SettingsWindow(NativeWindow):
         from core import package_import
         from core.paths import PACKAGE_BACKUPS
         waiting = package_import.restart_pending(PACKAGE_BACKUPS)
-        if waiting:  # integriert, aber PopWin läuft noch mit dem alten Stand
-            form.addRow(page.text(i18n.translate("Integriert, wirkt nach dem Neustart von PopWin: {}").replace(
+        if waiting:  # importiert, aber PopWin läuft noch mit dem alten Stand
+            form.addRow(page.text(i18n.translate("Importiert, wirkt nach dem Neustart von PopWin: {}").replace(
                 "{}", ", ".join(waiting))))
             now = QPushButton("Jetzt neu starten", objectName="Primary")
             now.clicked.connect(self.ctx.restart_ui)
