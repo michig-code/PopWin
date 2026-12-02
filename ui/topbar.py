@@ -327,6 +327,7 @@ class TopBar(BarWindow):
         self.center = QLabel(self.root, objectName="CenterLabel")
         self.center.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        OpensCalendar(ctx, self.center)  # steht die Uhr in der Mitte, öffnet ein Klick darauf den Kalender
 
         self.chevron = IconButton(G.CHEVRON_UP, "Versteckte Symbole")
         self._tray_was_open = False
@@ -636,7 +637,11 @@ class TopBar(BarWindow):
         self.time_label.setText(now)
         self.date_label.setText(date)
         mode = self.option("center")
-        if self.option("clock_place") == "top_center":
+        clock_here = self.option("clock_place") == "top_center"
+        # Nur die Uhr ist anklickbar; ein Fenstertitel in der Mitte bleibt durchlässig für Klicks auf die Leiste.
+        if self.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) == clock_here:
+            self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not clock_here)
+        if clock_here:
             self.center.setText(format_center(QDateTime.currentDateTime(), self.option("clock_seconds"), self.option("clock_style")))
         elif mode == "title":
             # Nur dort, wo das Fenster liegt: Der Titel gehört nicht auf die anderen Bildschirme.

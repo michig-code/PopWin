@@ -8588,6 +8588,23 @@ class HolidaysAndCalendar(unittest.TestCase):
         self.assertEqual(wheel_months(0, -40), (0, -40))  # Touchpad: kleine Schritte sammeln sich
         self.assertEqual(wheel_months(-80, -40), (1, 0))
 
+    def test_clock_in_the_top_centre_opens_the_calendar(self):
+        from PySide6.QtTest import QTest
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        ctx.config.set_monitor(None, "clock_place", "top_center")
+        bar = TopBar(ctx, QGuiApplication.primaryScreen(), "top")
+        bar.show()
+        bar._tick()
+        self.assertFalse(bar.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        QTest.mouseClick(bar.center, Qt.MouseButton.LeftButton)
+        self.assertTrue(ctx.calendar.isVisible())
+        ctx.calendar.hide()
+        ctx.config.set_monitor(None, "clock_place", "top_right")
+        bar._tick()  # zeigt die Mitte wieder den Fenstertitel, gehen Klicks durch sie hindurch
+        self.assertTrue(bar.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        bar.close()
+
     def test_new_appointment_goes_to_windows(self):
         from datetime import date as day_type, datetime as moment
         from PySide6.QtTest import QTest
