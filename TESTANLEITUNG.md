@@ -239,6 +239,9 @@ und die Qt-Teile ohne Bildschirm.
     die Karte sitzt bündig und mittig auf ihr. Zuklappen: Die Taskbar wird wieder schmal. Bei Pille am Bildschirmrand
     bleibt die Karte ganz sichtbar.
 12. Die große Karte steht beim Aufklappen genau dort, wo die Pille ist, und ragt nach oben über die Taskbar hinaus.
+12a. Übergang: Cover, Titel und Knöpfe der Pille fliegen an ihren Platz in der Karte, das Cover wird zum Hintergrund,
+     Wellen und Zeiten blenden zuletzt ein. Die Taskbar wird in einem Schritt unter der Karte breiter, nichts flackert
+     über den Icons daneben, und die Karte federt nur nach oben nach. Zuklappen läuft rückwärts.
 13. Rechtsklick auf die Pille und auf die offene Karte: Ein Menü mit den Player-Einstellungen erscheint. Karte auf
     „Farbkarte“ stellen und „Mehrere Apps gestapelt zeigen“ ausschalten: Beim nächsten Öffnen gilt beides.
 
