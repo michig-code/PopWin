@@ -780,6 +780,7 @@ class PopupPanel(ThemedWindow):
 
     WINDOW_KIND = Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint
     CENTERED = False  # waagerecht in der Bildschirmmitte statt am Knopf
+    UNDER_ANCHOR = False  # waagerecht mittig unter (oder über) dem Knopf statt an seiner linken Kante
     ANIM_SCALE = 0.85
     ANIM_MAX_REDUCED = 80
     ANIM_MAX_DURATION = 0
@@ -876,7 +877,12 @@ class PopupPanel(ThemedWindow):
             return
         # --- [Antigravity Ende: Sidebar Support] ---
         top_left = anchor.mapToGlobal(QPoint(0, 0)) - QPoint(0, offset)
-        x = screen.center().x() - self.width() // 2 if self.CENTERED else top_left.x()
+        if self.CENTERED:
+            x = screen.center().x() - self.width() // 2
+        elif self.UNDER_ANCHOR:
+            x = top_left.x() + anchor.width() // 2 - self.width() // 2
+        else:
+            x = top_left.x()
         x = min(max(x, screen.left() + 4), screen.right() - self.width() - 4)
         below = top_left.y() + anchor.height() + 6
         opens_below = below + self.height() <= screen.bottom()

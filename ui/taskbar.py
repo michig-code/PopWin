@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,  # [Antigravity]
@@ -913,6 +913,7 @@ class Dock(BarWindow):
         self.clock.hide()
         OpensCalendar(ctx, self.clock)
         self.pill: ClockPill | None = None
+        self._held = False  # Player klappt auf: Fenster steht auf Endbreite, nur der Inhalt wächst (hold_wide)
         self._pill_timer = QTimer(self, interval=200)
         self._pill_timer.timeout.connect(self._follow_pill)
         self._clock_at = ""
@@ -1091,8 +1092,80 @@ class Dock(BarWindow):
     # --- [Antigravity Ende: Sidebar Support] ---
 
     def _fit_width(self) -> None:
-        if self._area and self._fits_content():
+        if self._area and self._fits_content() and not self._held:
             self.apply_geometry()
+
+    # --- Player klappt auf: die Leiste wächst, ohne dass sich ihr Fenster bewegt ------------
+    def hold_wide(self, extra: int) -> bool:
+        """Fenster einmal auf die Endbreite (Inhalt plus `extra` px), der ganze Inhalt steht mittig darin. Während der
+        Animation wächst dann nur der Inhalt samt gemaltem Hintergrund; Fenster und Maske ändern sich nicht. Pro Bild
+        verschieben und neu zuschneiden ließ die Leiste und die Pille unter Windows zittern."""
+        if self._held:
+            return True
+        if not self._area or not self._fits_content() or self.edge in ("left", "right"):
+            return False
+        left, right, y, size = self._area
+        layout = self.root.layout()
+        layout.invalidate()
+        ratio = self.bar_screen.devicePixelRatio()
+        width = min(round((layout.sizeHint().width() + max(0, extra)) * ratio), right - left)
+        self._held = True
+        self._base_margins = layout.contentsMargins()
+        self._place(aligned_x(self.option("dock_align"), left, right, width), y, width, size)
+        self._round_corners()
+        self.recenter()
+        return True
+
+    def recenter(self) -> None:
+        """Während hold_wide: gleich breite Ränder links und rechts halten den ganzen Inhalt mittig im Fenster."""
+        if not self._held:
+            return
+        layout = self.root.layout()
+        base = self._base_margins
+        layout.setContentsMargins(base.left(), base.top(), base.right(), base.bottom())
+        layout.invalidate()
+        free = max(0, self.root.width() - layout.sizeHint().width())
+        layout.setContentsMargins(base.left() + free // 2, base.top(), base.right() + free - free // 2, base.bottom())
+        layout.activate()
+        self.update()
+
+    def release_wide(self) -> None:
+        """Animation vorbei: Ränder zurück und das Fenster einmal wieder genau so breit wie der Inhalt."""
+        if not self._held:
+            return
+        self._held = False
+        layout = self.root.layout()
+        layout.setContentsMargins(self._base_margins)
+        layout.invalidate()
+        layout.activate()  # sonst hält Qt die alte Mindestbreite fest und das Fenster bleibt breit
+        if self.layout() is not None:
+            self.layout().activate()
+        self._align_icons()
+        self.apply_geometry()
+        self._round_corners()
+        self.update()
+
+    def backdrop_rect(self) -> QRectF:
+        """Die gemalte Leiste: sonst das ganze Fenster, während hold_wide nur so breit wie der Inhalt. Gemessen über
+        die Einträge der Zeile, nicht über alle Kinder: Überlagerungen wie die Task-Markierungen gehen über alles."""
+        if not self._held:
+            return QRectF(self.rect())
+        layout = self.root.layout()
+        spacers = {self.lead, self.trail, self.pad, self.pad_end}
+        area = QRect()
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget()
+            if widget is not None and (widget in spacers or not widget.isVisible()):
+                continue
+            rect = item.geometry()
+            if rect.width() > 0:
+                area = rect if area.isNull() else area.united(rect)
+        if area.isNull():
+            return QRectF(self.rect())
+        offset = self.root.mapTo(self, QPoint(0, 0)).x()
+        margins = self._base_margins
+        return QRectF(offset + area.left() - margins.left(), 0, area.width() + margins.left() + margins.right(), self.height())
 
     def set_theme_name(self, name: str) -> None:
         self.trash.theme_name = name
@@ -1161,12 +1234,13 @@ class Dock(BarWindow):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.backdrop_color())
+        area = self.backdrop_rect()  # während der Player aufklappt nur so breit wie der Inhalt
         if self.floating():  # feiner heller Rand wie bei einer Glas-Pille
             light = self.ctx.theme.mode == "light"
             painter.setPen(QColor(0, 0, 0, 40) if light else QColor(255, 255, 255, 34))
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         else:
-            painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+            painter.drawRoundedRect(area, radius, radius)
         painter.end()
 
     def resizeEvent(self, event) -> None:
@@ -1388,6 +1462,8 @@ class Dock(BarWindow):
 
     def _align_icons(self) -> None:
         """Verteilt in der vollen Breite den freien Platz um die Icons."""
+        if self._held:  # Fenster auf Endbreite: der Inhalt bleibt mittig zwischen den Dehn-Abständen
+            return
         align = self.option("dock_align")
         full = not self._fits_content()
         self.lead.setVisible(full and align != "left")

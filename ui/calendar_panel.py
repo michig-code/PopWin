@@ -3,15 +3,23 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QEvent, QObject, QLocale, Qt
-from PySide6.QtWidgets import QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QLocale, QPoint, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QPainter, QPixmap, QRegion
+from PySide6.QtWidgets import (
+    QButtonGroup, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget,
+)
 
 from core import i18n
-from core.calendar_events import AppointmentLoader
+from core import win_api
+from core.calendar_events import CALENDAR_APP, AppointmentAdder, AppointmentLoader
 from core.holidays import holidays, iso_week, month_grid
-from ui.base import G, IconButton, PopupPanel, set_prop
+from ui.animation import duration_of
+from ui.base import G, IconButton, PopupPanel, set_prop, themed_menu
 
 MAX_ROWS = 6  # so viele Termine stehen unter dem Kalender, der Rest als „… und N weitere“
+WEEK_WIDTH = 28  # Spalte mit der Kalenderwoche
+DAY_SIZE = (38, 34)
+WHEEL_STEP = 120  # ein Raster des Mausrads blättert einen Monat; Touchpads liefern kleinere Schritte, die sich sammeln
 
 
 def shift_month(year: int, month: int, step: int) -> tuple[int, int]:
@@ -19,8 +27,72 @@ def shift_month(year: int, month: int, step: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
+def wheel_months(collected: int, delta: int) -> tuple[int, int]:
+    """Gesammelte Raddrehung plus `delta` → (zu blätternde Monate, Rest). Nach unten drehen blättert vorwärts."""
+    total = collected + delta
+    months = -int(total / WHEEL_STEP)  # Richtung Null runden, der Rest bleibt für den nächsten Dreh
+    return months, total + months * WHEEL_STEP
+
+
+def snap(widget: QWidget) -> QPixmap:
+    """Bild der Monatsansicht auf durchsichtigem Grund, ohne den Hintergrund des Panels."""
+    ratio = widget.devicePixelRatioF()
+    pixmap = QPixmap(max(1, round(widget.width() * ratio)), max(1, round(widget.height() * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    widget.render(pixmap, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    return pixmap
+
+
+class MonthSlide(QWidget):
+    """Der alte Monat gleitet hinaus, der neue von der anderen Seite herein, wie beim Scrollen."""
+
+    def __init__(self, host: QWidget, old: QPixmap, new: QPixmap, forward: bool):
+        super().__init__(host.parentWidget())
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.old, self.new, self.forward = old, new, forward
+        self.progress = 0.0
+        self.setGeometry(host.geometry())
+        self.raise_()
+        self.show()
+
+    def set_progress(self, value: float) -> None:
+        self.progress = value
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setClipRect(self.rect())
+        height = self.height()
+        direction = -1 if self.forward else 1  # vorwärts: der alte Monat geht nach oben, der neue kommt von unten
+        shift = round(direction * height * self.progress)
+        painter.setOpacity(1.0 - self.progress * 0.6)
+        painter.drawPixmap(QRectF(0, shift, self.width(), height), self.old, QRectF(self.old.rect()))
+        painter.setOpacity(0.4 + self.progress * 0.6)
+        painter.drawPixmap(QRectF(0, shift - direction * height, self.width(), height), self.new, QRectF(self.new.rect()))
+        painter.end()
+
+
+class EventLabel(QLabel):
+    """Ein Termin in der Liste unter dem Kalender; ein Klick öffnet die Kalender-App von Windows."""
+
+    def __init__(self, text: str, opened):
+        super().__init__(text, objectName="CalEvent", wordWrap=True)
+        self._opened = opened
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(i18n.translate("In der Kalender-App öffnen"))
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._opened()
+        super().mouseReleaseEvent(event)
+
+
 class CalendarPanel(PopupPanel):
-    """Klappt an der Uhr auf, die man angeklickt hat. Termine werden pro angezeigtem Monat einmal gelesen."""
+    """Klappt mittig an der Uhr auf, die man angeklickt hat. Termine werden pro angezeigtem Monat einmal gelesen.
+    Mausrad und Touchpad blättern weich durch die Monate."""
+    UNDER_ANCHOR = True
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -46,31 +118,47 @@ class CalendarPanel(PopupPanel):
         head.addWidget(forward)
         self.body.addLayout(head)
 
-        self.grid = QGridLayout()
+        header = QGridLayout()  # Wochentage stehen fest, nur die Tage gleiten beim Blättern
+        header.setSpacing(2)
+        self.month_view = QWidget(self.panel)  # eigenes Widget, damit es beim Blättern als Ganzes gleiten kann
+        self.grid = QGridLayout(self.month_view)
+        self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(2)
+        self._wheel = 0
+        self._slide: MonthSlide | None = None
+        self._slide_animation: QVariantAnimation | None = None
         locale = QLocale()
         week_label = QLabel("KW", objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter)
-        self.grid.addWidget(week_label, 0, 0)
+        week_label.setFixedWidth(WEEK_WIDTH)
+        header.addWidget(week_label, 0, 0)
         for column in range(7):
             name = locale.dayName(column + 1, QLocale.FormatType.ShortFormat)  # Qt zählt ab Montag = 1
-            self.grid.addWidget(QLabel(name, objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter), 0, column + 1)
+            label = QLabel(name, objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter)
+            label.setFixedWidth(DAY_SIZE[0])  # gleiche Spalten wie die Tage darunter
+            header.addWidget(label, 0, column + 1)
+        self.body.addLayout(header)
         self.weeks: list[QLabel] = []
         self.cells: list[QToolButton] = []
         group = QButtonGroup(self)
+        group.setExclusive(False)  # die Markierung setzt _mark; exklusiv hielte die Gruppe sonst den alten Platz fest
         for row in range(6):
             week = QLabel(objectName="CalWeek", alignment=Qt.AlignmentFlag.AlignCenter)
+            week.setFixedWidth(WEEK_WIDTH)
             self.grid.addWidget(week, row + 1, 0)
             self.weeks.append(week)
             for column in range(7):
-                cell = QToolButton(self.panel, objectName="CalDay")
+                cell = QToolButton(self.month_view, objectName="CalDay")
                 cell.setCheckable(True)
                 cell.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                cell.setFixedSize(38, 34)
+                cell.setFixedSize(*DAY_SIZE)
                 cell.clicked.connect(lambda _checked=False, index=len(self.cells): self._pick(index))
+                cell.installEventFilter(self)  # Doppelklick legt einen Termin an
+                cell.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                cell.customContextMenuRequested.connect(lambda _pos, index=len(self.cells): self._day_menu(index))
                 group.addButton(cell)
                 self.grid.addWidget(cell, row + 1, column + 1)
                 self.cells.append(cell)
-        self.body.addLayout(self.grid)
+        self.body.addWidget(self.month_view)
 
         self.day_title = QLabel(objectName="Heading")
         self.body.addWidget(self.day_title)
@@ -80,6 +168,7 @@ class CalendarPanel(PopupPanel):
         self.note = QLabel(objectName="Muted", wordWrap=True)
         self.body.addWidget(self.note)
         self._days: list[date] = []
+        self._adder: AppointmentAdder | None = None
 
     # --- Bedienung -------------------------------------------------------------
     def toggle_at(self, anchor: QWidget, prepare=None) -> None:
@@ -90,9 +179,57 @@ class CalendarPanel(PopupPanel):
             self._load()
 
     def turn(self, step: int) -> None:
+        if not step:
+            return
+        self._end_slide()
+        animate = self.isVisible() and duration_of(self.ctx.config) > 0
+        old = snap(self.month_view) if animate else None
         self.year, self.month = shift_month(self.year, self.month, step)
         self._fill()
         self._load()
+        if old is not None:
+            self._start_slide(old, step > 0)
+
+    def wheelEvent(self, event) -> None:
+        """Mausrad oder Touchpad: weich durch die Monate blättern."""
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        months, self._wheel = wheel_months(self._wheel, delta)
+        for _ in range(abs(months)):  # schnell gedreht: jeder Monat einzeln, die laufende Bewegung wird abgeschlossen
+            self.turn(1 if months > 0 else -1)
+        event.accept()
+
+    def _start_slide(self, old: QPixmap, forward: bool) -> None:
+        self.layout().activate()
+        new = snap(self.month_view)
+        hidden = QGraphicsOpacityEffect(self.month_view)
+        hidden.setOpacity(0.0)  # die echten Tage warten unsichtbar, bis die Bilder angekommen sind
+        self.month_view.setGraphicsEffect(hidden)
+        self._slide = MonthSlide(self.month_view, old, new, forward)
+        animation = self._slide_animation = QVariantAnimation(self)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(max(140, round(duration_of(self.ctx.config) * 1.1)))
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.valueChanged.connect(lambda value: self._slide.set_progress(float(value)) if self._slide else None)
+        animation.finished.connect(self._end_slide)
+        animation.start()
+
+    def _end_slide(self) -> None:
+        animation, self._slide_animation = self._slide_animation, None
+        if animation is not None:
+            animation.stop()
+            animation.deleteLater()
+        slide, self._slide = self._slide, None
+        if slide is not None:
+            slide.hide()
+            slide.deleteLater()
+        if self.month_view.graphicsEffect() is not None:
+            self.month_view.setGraphicsEffect(None)
+
+    def hideEvent(self, event) -> None:
+        self._end_slide()
+        self._wheel = 0
+        super().hideEvent(event)
 
     def show_today(self, load: bool = True) -> None:
         today = date.today()
@@ -108,7 +245,47 @@ class CalendarPanel(PopupPanel):
             self._fill()
             self._load()
         else:
+            self._mark()
             self._fill_day()
+
+    # --- Termine anlegen und öffnen ---------------------------------------------------
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonDblClick and watched in self.cells:
+            self.add_appointment(self._days[self.cells.index(watched)])
+            return True
+        return super().eventFilter(watched, event)
+
+    def _day_menu(self, index: int) -> None:
+        day = self._days[index]
+        menu = themed_menu(self.ctx, self)
+        menu.addAction(i18n.translate("Termin hinzufügen"), lambda: self.add_appointment(day))
+        menu.popup(self.cells[index].mapToGlobal(self.cells[index].rect().center()))
+
+    def add_appointment(self, day: date) -> None:
+        """Neuer ganztägiger Termin am `day` über Windows: Termindialog oder, wenn Windows ihn verweigert, eine
+        .ics-Datei, die die Kalender-App zum Speichern anbietet. Danach liest der Kalender die Termine neu."""
+        if self._adder is not None and self._adder.isRunning():
+            return
+        self.selected = day
+        self._mark()
+        self._adder = AppointmentAdder(day, self)
+        self._adder.finished_with.connect(self._added)
+        self._adder.start()
+
+    def _added(self, result: str) -> None:
+        if result and result != "dialog":
+            win_api.shell_open(result)
+        self._loaded_for = None  # beim nächsten Öffnen oder Blättern die Termine neu lesen
+        if self.isVisible():
+            self._load()
+
+    def _open_calendar_app(self) -> None:
+        win_api.shell_open(CALENDAR_APP)
+        self.dismiss()
+
+    def _mark(self) -> None:
+        for cell, day in zip(self.cells, self._days):
+            cell.setChecked(day == self.selected)
 
     # --- Inhalt ------------------------------------------------------------------
     def _state(self) -> str:
@@ -128,11 +305,12 @@ class CalendarPanel(PopupPanel):
         self._days = [day for week in month_grid(self.year, self.month) for day in week]
         for row in range(6):
             self.weeks[row].setText(str(iso_week(self._days[row * 7])))
+        self._mark()
         for cell, day in zip(self.cells, self._days):
             marked = bool(self.appointments.get(day))
             cell.setText(f"{day.day}\n•" if marked else str(day.day))
-            cell.setChecked(day == self.selected)
-            cell.setToolTip(i18n.translate(free[day]) if day in free else "")
+            hint = i18n.translate("Doppelklick oder Rechtsklick: Termin hinzufügen")
+            cell.setToolTip(f"{i18n.translate(free[day])}\n{hint}" if day in free else hint)
             set_prop(cell, "today", day == today)
             set_prop(cell, "other", day.month != self.month)
             set_prop(cell, "holiday", day in free or day.weekday() == 6)
@@ -146,16 +324,17 @@ class CalendarPanel(PopupPanel):
         day = self.selected
         locale = QLocale()
         self.day_title.setText(locale.toString(day, QLocale.FormatType.LongFormat))
-        rows: list[str] = []
+        rows: list[tuple[str, bool]] = []  # (Text, ist ein Termin aus Windows)
         free = self._holidays()
         if day in free:
-            rows.append(i18n.translate(free[day]))
-        rows += [item.label(i18n.translate("Ganztägig"), i18n.translate("(ohne Titel)"))
+            rows.append((i18n.translate(free[day]), False))
+        rows += [(item.label(i18n.translate("Ganztägig"), i18n.translate("(ohne Titel)")), True)
                  for item in self.appointments.get(day, [])]
         if not rows:
-            rows.append(i18n.translate("Keine Termine"))
-        for text in rows[:MAX_ROWS]:
-            self.list.addWidget(QLabel(text, objectName="CalEvent", wordWrap=True))
+            rows.append((i18n.translate("Keine Termine"), False))
+        for text, appointment in rows[:MAX_ROWS]:
+            self.list.addWidget(EventLabel(text, self._open_calendar_app) if appointment
+                                else QLabel(text, objectName="CalEvent", wordWrap=True))
         if len(rows) > MAX_ROWS:
             self.list.addWidget(QLabel(i18n.translate("… und {} weitere").replace("{}", str(len(rows) - MAX_ROWS)),
                                        objectName="Muted"))

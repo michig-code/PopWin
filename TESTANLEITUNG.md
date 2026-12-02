@@ -241,9 +241,22 @@ und die Qt-Teile ohne Bildschirm.
 12. Die große Karte steht beim Aufklappen genau dort, wo die Pille ist, und ragt nach oben über die Taskbar hinaus.
 12a. Übergang: Cover, Titel und Knöpfe der Pille fliegen an ihren Platz in der Karte, das Cover wird zum Hintergrund,
      Wellen und Zeiten blenden zuletzt ein. Die Taskbar wird gleichzeitig weich breiter (und beim Zuklappen weich
-     wieder schmal), nichts flackert über den Icons daneben, und die Karte federt nur nach oben nach. Zuklappen läuft rückwärts.
+     wieder schmal), ohne zu zittern: Pille und Icons bleiben ruhig an ihrem Platz, nichts flackert über den Icons
+     daneben, und die Karte federt nur nach oben nach. Zuklappen läuft rückwärts.
 13. Rechtsklick auf die Pille und auf die offene Karte: Ein Menü mit den Player-Einstellungen erscheint. Karte auf
     „Farbkarte“ stellen und „Mehrere Apps gestapelt zeigen“ ausschalten: Beim nächsten Öffnen gilt beides.
+
+### 10.y Kalender
+
+1. Auf die Uhr in der Topbar klicken: Der Kalender öffnet sich mittig unter der Uhr. Bei der Uhr in der Taskbar mittig
+   darüber. Steht die Uhr am Rand, bleibt der Kalender ganz sichtbar.
+2. Mit dem Mausrad oder Touchpad im Kalender scrollen: Die Monate gleiten weich nach oben oder unten weiter, die Zeile
+   mit den Wochentagen bleibt stehen. Auch die Pfeile oben gleiten.
+3. Schnell drehen: Jeder Monat kommt einzeln, nichts bleibt hängen. Markiert ist immer nur der gewählte Tag.
+4. Doppelklick auf einen Tag (oder Rechtsklick → „Termin hinzufügen“): Der Windows-Termindialog öffnet sich mit
+   einem ganztägigen Termin an diesem Tag. Lässt Windows den Dialog nicht zu, öffnet sich stattdessen die
+   Kalender-App (Outlook/Kalender) mit dem Termin zum Speichern. Nach dem Speichern zeigt der Kalender ihn an.
+5. Auf einen Termin in der Liste unter dem Kalender klicken: Die Kalender-App von Windows öffnet sich.
 
 ## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
 

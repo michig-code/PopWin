@@ -8581,6 +8581,66 @@ class SettingsUndo(unittest.TestCase):
 
 
 class HolidaysAndCalendar(unittest.TestCase):
+    def test_wheel_scrolls_month_by_month(self):
+        from ui.calendar_panel import wheel_months
+        self.assertEqual(wheel_months(0, -120), (1, 0))  # nach unten drehen: nächster Monat
+        self.assertEqual(wheel_months(0, 240), (-2, 0))
+        self.assertEqual(wheel_months(0, -40), (0, -40))  # Touchpad: kleine Schritte sammeln sich
+        self.assertEqual(wheel_months(-80, -40), (1, 0))
+
+    def test_new_appointment_goes_to_windows(self):
+        from datetime import date as day_type, datetime as moment
+        from PySide6.QtTest import QTest
+        from core import calendar_events
+        text = calendar_events.ics_text(day_type(2026, 12, 24), moment(2026, 12, 2, 8, 0))
+        self.assertIn("DTSTART;VALUE=DATE:20261224", text)
+        self.assertIn("DTEND;VALUE=DATE:20261225", text)  # ganztägig: bis zum nächsten Tag
+        self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        calendar = ctx.calendar
+        calendar.show_today(load=False)
+        opened = []
+        with unittest.mock.patch.object(calendar_events, "_show_add", side_effect=OSError("kein Fenster")), \
+                unittest.mock.patch.object(win_api, "shell_open", side_effect=lambda target, *a: opened.append(target)):
+            cell = calendar.cells[10]
+            QTest.mouseDClick(cell, Qt.MouseButton.LeftButton)
+            calendar._adder.wait(3000)
+            QApplication.processEvents()
+            self.assertTrue(opened and opened[-1].endswith(f"{calendar._days[10]:%Y-%m-%d}.ics"))  # Ersatzweg: .ics
+            self.assertEqual(calendar.selected, calendar._days[10])
+            calendar._open_calendar_app()
+            self.assertEqual(opened[-1], calendar_events.CALENDAR_APP)
+
+    def test_calendar_opens_centred_and_slides(self):
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        ctx.config.set("animations.enabled", True)
+        calendar = ctx.calendar
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        bar = QWidget()
+        bar.setGeometry(room.left(), room.top(), room.width(), 32)
+        clock = QLabel("Mi., 2. Dezember 07:33", bar)
+        clock.setGeometry(room.width() // 2 - 90, 4, 180, 24)
+        bar.show()
+        calendar.toggle_at(clock)
+        centre = clock.mapToGlobal(QPoint(clock.width() // 2, 0)).x()
+        self.assertLessEqual(abs(calendar.x() + calendar.width() // 2 - centre), 1)  # mittig unter der Uhr
+        start = (calendar.year, calendar.month)
+        calendar.turn(1)
+        self.assertIsNotNone(calendar._slide)  # der Monat gleitet weich weiter
+        calendar.turn(-1)  # schnell zurück: der laufende Wechsel wird sauber abgeschlossen
+        calendar._end_slide()
+        self.assertEqual((calendar.year, calendar.month), start)
+        self.assertIsNone(calendar.month_view.graphicsEffect())
+        checked = [cell for cell in calendar.cells if cell.isChecked()]
+        self.assertEqual(len(checked), 1)  # genau der gewählte Tag, kein alter Platz bleibt markiert
+        calendar.turn(1)
+        calendar._end_slide()
+        self.assertTrue(all(not cell.isChecked() or day == calendar.selected
+                            for cell, day in zip(calendar.cells, calendar._days)))
+        bar.close()
+
     def test_easter_and_federal_holidays(self):
         from core.holidays import easter, holidays
         self.assertEqual(easter(2026), date(2026, 4, 5))
@@ -8704,6 +8764,33 @@ class OnePlayerLogic(unittest.TestCase):
                 self.assertLessEqual(abs(card_left + front.width() / 2 - pill_centre), 1)
             popup.dismiss()
             bar.close()
+
+    def test_floating_taskbar_holds_still_while_the_card_grows(self):
+        ctx = ResetContext()
+        ctx.windows = lambda: []
+        for field, value in (("dock_floating", True), ("media_style", "oneui_pill"), ("show_media", True)):
+            ctx.config.set_monitor(None, field, value)
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.show()
+        dock._area = (0, 800, 740, 56)
+        dock.media.update_media({"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True})
+        dock.media.show()
+        dock.apply_geometry()
+        narrow = dock._placed
+        pill = dock.media.one
+        placed = []
+        with unittest.mock.patch.object(win_api, "place_window", side_effect=lambda *a: placed.append(a[1:])):
+            self.assertTrue(dock.hold_wide(130))
+            centre = pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x()
+            for width in range(252, 382, 2):  # die Box wächst in geraden Schritten, das Fenster bleibt stehen
+                pill._set_slot(width)
+                self.assertEqual(pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x(), centre)
+            self.assertEqual(len(placed), 1)
+            self.assertLessEqual(dock.backdrop_rect().width(), dock.width())
+            pill._set_slot(250)
+            dock.release_wide()
+        self.assertEqual(dock._placed, narrow)  # danach wieder genau so breit wie vorher
+        dock.close()
 
     def test_morph_bounces_only_away_from_the_bar(self):
         from PySide6.QtCore import QRectF
