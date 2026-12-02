@@ -38,6 +38,7 @@
 58. **Presets und Profile vereint:** Profile mit „Alle Einstellungen“, dauerhaft übernehmen, Export und Import.
 59. **Paket importieren für alle:** signierte .popwinpkg-Pakete, Vorschau, Rückfrage bei eigenen Änderungen, Rückgängig, Overlay in der EXE.
 60. **Nova-Chatverlauf:** Das Plus behält den alten Chat, Tab „Verlauf“ zum Weiterführen, Umbenennen, Anheften und Löschen; lange Chats fasst Nova zusammen.
+61. **Songtexte:** zeitgenaue Lyrics von LRCLIB im Medien-Widget (je nach Größe), eigenes Widget „Songtext“ und in der Player-Karte; Apple-Music-Stil, Klick springt zur Zeile.
 
 ## Ideen für später
 

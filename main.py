@@ -56,6 +56,7 @@ from core.version import VERSION  # noqa: E402
 from core.paths import DATA_DIR, LOG_DIR, app_command, app_shortcut  # noqa: E402
 from core.app_index import AppIndex  # noqa: E402
 from core.media_controller import MediaController  # noqa: E402
+from core.lyrics import LyricsService  # noqa: E402
 from core.process_trim import ProcessTrimmer  # noqa: E402
 from core.monitor_manager import MonitorManager, native_rect, screen_key  # noqa: E402
 from core.nova_controller import NovaController  # noqa: E402
@@ -109,6 +110,7 @@ class PopWinApp(QObject):
         self.status = SystemStatus(self)
         self.status.check_online = lambda: self.config.get("privacy.online_check")
         self.media = MediaController(self)
+        self.lyrics = LyricsService(self.config, parent=self)  # Songtext zum laufenden Song (core/lyrics.py)
         self.apps = AppIndex(self)
         self.focus = FocusTimer(self)
         self.last_media: dict | None = None
@@ -129,6 +131,7 @@ class PopWinApp(QObject):
 
         self.config.set("mode", win_api.system_mode(), notify=False)
         self.media.updated.connect(self._remember_media)
+        self.media.updated.connect(self.lyrics.follow)
         self.status.updated.connect(self._follow_system_mode)
 
         # Dateisuche und Zwischenablage-Verlauf der Suche; beide bleiben leer, solange ihre Einstellung aus ist.

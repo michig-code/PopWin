@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "Plus rozpoczyna nowy czat, a poprzedni zostaje w karcie „Historia”. Gdy czat robi się długi, Nova krótko streszcza starszą część i nadal wie, o co chodziło. Wszystkie wiadomości pozostają czytelne i na tym komputerze.",
   "Alle Nova-Chats löschen": "Usuń wszystkie czaty Novy",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Otwieranie, wygląd, strona, szerokość, historia, pytania z wyszukiwania",
-  "1 Nachricht": "1 wiadomość"
+  "1 Nachricht": "1 wiadomość",
+  "Songtext wird gesucht …": "Szukanie tekstu …",
+  "Kein Songtext gefunden": "Nie znaleziono tekstu",
+  "Instrumental": "Instrumentalny",
+  "Songtext zeigen": "Pokaż tekst",
+  "Was gerade läuft, mit Steuerung und Songtext": "Co gra, ze sterowaniem i tekstem",
+  "Songtext": "Tekst piosenki",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "Tekst bieżącej piosenki z wyróżnioną śpiewaną linią",
+  "Hintergrund aus den Cover-Farben": "Tło w kolorach okładki",
+  "Songtexte": "Teksty piosenek",
+  "Songtext zum laufenden Song zeigen": "Pokazuj tekst bieżącej piosenki",
+  "Songtexte online bei LRCLIB suchen": "Szukaj tekstów online w LRCLIB",
+  "Songtext in der Player-Karte": "Tekst na karcie odtwarzacza",
+  "Andere Zeilen unscharf": "Rozmyj pozostałe linie",
+  "Songtext verschieben": "Przesuń tekst",
+  "Gemerkte Songtexte löschen": "Usuń zapisane teksty",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Teksty pojawiają się w widżecie multimediów, widżecie „Tekst piosenki” i na karcie odtwarzacza, tylko przy muzyce. Do LRCLIB (lrclib.net) trafiają tytuł i wykonawca; znalezione teksty zostają na tym komputerze. Plus przesuwa tekst do przodu, gdy się spóźnia. Kliknięcie linii przeskakuje do niej."
 }

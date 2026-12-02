@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "Le plus démarre une nouvelle discussion ; l’ancienne reste dans l’onglet « Historique ». Quand une discussion devient longue, Nova résume brièvement la partie ancienne et sait ainsi toujours de quoi il s’agissait. Tous les messages restent lisibles et sur ce PC.",
   "Alle Nova-Chats löschen": "Supprimer toutes les discussions Nova",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Ouverture, apparence, côté, largeur, historique, questions depuis la recherche",
-  "1 Nachricht": "1 message"
+  "1 Nachricht": "1 message",
+  "Songtext wird gesucht …": "Recherche des paroles …",
+  "Kein Songtext gefunden": "Aucunes paroles trouvées",
+  "Instrumental": "Instrumental",
+  "Songtext zeigen": "Afficher les paroles",
+  "Was gerade läuft, mit Steuerung und Songtext": "Ce qui joue, avec commandes et paroles",
+  "Songtext": "Paroles",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "Les paroles du morceau en cours, la ligne chantée mise en avant",
+  "Hintergrund aus den Cover-Farben": "Fond aux couleurs de la pochette",
+  "Songtexte": "Paroles",
+  "Songtext zum laufenden Song zeigen": "Afficher les paroles du morceau en cours",
+  "Songtexte online bei LRCLIB suchen": "Chercher les paroles en ligne sur LRCLIB",
+  "Songtext in der Player-Karte": "Paroles dans la carte du lecteur",
+  "Andere Zeilen unscharf": "Flouter les autres lignes",
+  "Songtext verschieben": "Décaler les paroles",
+  "Gemerkte Songtexte löschen": "Supprimer les paroles enregistrées",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Les paroles apparaissent dans le widget Médias, le widget « Paroles » et la carte du lecteur, uniquement pour la musique. Le titre et l’artiste sont envoyés à LRCLIB (lrclib.net) ; les paroles trouvées restent sur ce PC. Plus avance les paroles si elles sont en retard. Un clic sur une ligne y saute."
 }

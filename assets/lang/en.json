@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "The plus starts a new chat; the old one stays in the “History” tab. When a chat gets long, Nova briefly summarizes the older part so she still knows what it was about. All messages stay readable and on this PC.",
   "Alle Nova-Chats löschen": "Delete all Nova chats",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Opening, look, side, width, history, questions from search",
-  "1 Nachricht": "1 message"
+  "1 Nachricht": "1 message",
+  "Songtext wird gesucht …": "Looking for lyrics …",
+  "Kein Songtext gefunden": "No lyrics found",
+  "Instrumental": "Instrumental",
+  "Songtext zeigen": "Show lyrics",
+  "Was gerade läuft, mit Steuerung und Songtext": "What's playing, with controls and lyrics",
+  "Songtext": "Lyrics",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "Lyrics of the current song, the sung line highlighted",
+  "Hintergrund aus den Cover-Farben": "Background from the cover colors",
+  "Songtexte": "Lyrics",
+  "Songtext zum laufenden Song zeigen": "Show lyrics for the current song",
+  "Songtexte online bei LRCLIB suchen": "Search lyrics online at LRCLIB",
+  "Songtext in der Player-Karte": "Lyrics in the player card",
+  "Andere Zeilen unscharf": "Blur the other lines",
+  "Songtext verschieben": "Shift lyrics",
+  "Gemerkte Songtexte löschen": "Delete saved lyrics",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Lyrics appear in the media widget, the “Lyrics” widget and the player card, for music only. Title and artist are sent to LRCLIB (lrclib.net); lyrics found stay on this PC. Plus moves the lyrics earlier if they lag behind. Clicking a line jumps there."
 }

@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "Artı yeni bir sohbet başlatır, eskisi “Geçmiş” sekmesinde kalır. Bir sohbet uzadığında Nova eski kısmı kısaca özetler ve böylece konunun ne olduğunu hatırlar. Tüm mesajlar okunabilir kalır ve bu bilgisayarda durur.",
   "Alle Nova-Chats löschen": "Tüm Nova sohbetlerini sil",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Açılış, görünüm, taraf, genişlik, geçmiş, aramadan sorular",
-  "1 Nachricht": "1 mesaj"
+  "1 Nachricht": "1 mesaj",
+  "Songtext wird gesucht …": "Şarkı sözü aranıyor …",
+  "Kein Songtext gefunden": "Şarkı sözü bulunamadı",
+  "Instrumental": "Enstrümantal",
+  "Songtext zeigen": "Şarkı sözünü göster",
+  "Was gerade läuft, mit Steuerung und Songtext": "Çalan, kontroller ve şarkı sözüyle",
+  "Songtext": "Şarkı sözü",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "Çalan şarkının sözleri, söylenen satır vurgulu",
+  "Hintergrund aus den Cover-Farben": "Kapak renklerinden arka plan",
+  "Songtexte": "Şarkı sözleri",
+  "Songtext zum laufenden Song zeigen": "Çalan şarkının sözlerini göster",
+  "Songtexte online bei LRCLIB suchen": "Şarkı sözlerini LRCLIB'de çevrimiçi ara",
+  "Songtext in der Player-Karte": "Oynatıcı kartında şarkı sözü",
+  "Andere Zeilen unscharf": "Diğer satırları bulanıklaştır",
+  "Songtext verschieben": "Şarkı sözünü kaydır",
+  "Gemerkte Songtexte löschen": "Kayıtlı şarkı sözlerini sil",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Şarkı sözleri yalnızca müzikte medya widget'ında, “Şarkı sözü” widget'ında ve oynatıcı kartında görünür. Bunun için başlık ve sanatçı LRCLIB'e (lrclib.net) gönderilir; bulunan sözler bu bilgisayarda kalır. Artı, geride kalan sözleri öne alır. Bir satıra tıklamak oraya atlar."
 }

@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "Il più avvia una nuova chat; quella vecchia resta nella scheda «Cronologia». Quando una chat diventa lunga, Nova riassume brevemente la parte precedente e così sa ancora di cosa si parlava. Tutti i messaggi restano leggibili e su questo PC.",
   "Alle Nova-Chats löschen": "Elimina tutte le chat di Nova",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Apertura, aspetto, lato, larghezza, cronologia, domande dalla ricerca",
-  "1 Nachricht": "1 messaggio"
+  "1 Nachricht": "1 messaggio",
+  "Songtext wird gesucht …": "Ricerca del testo …",
+  "Kein Songtext gefunden": "Nessun testo trovato",
+  "Instrumental": "Strumentale",
+  "Songtext zeigen": "Mostra il testo",
+  "Was gerade läuft, mit Steuerung und Songtext": "Cosa è in riproduzione, con controlli e testo",
+  "Songtext": "Testo",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "Il testo del brano in corso, con la riga cantata evidenziata",
+  "Hintergrund aus den Cover-Farben": "Sfondo con i colori della copertina",
+  "Songtexte": "Testi",
+  "Songtext zum laufenden Song zeigen": "Mostra il testo del brano in corso",
+  "Songtexte online bei LRCLIB suchen": "Cerca i testi online su LRCLIB",
+  "Songtext in der Player-Karte": "Testo nella scheda del player",
+  "Andere Zeilen unscharf": "Sfoca le altre righe",
+  "Songtext verschieben": "Sposta il testo",
+  "Gemerkte Songtexte löschen": "Elimina i testi salvati",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "I testi compaiono nel widget Media, nel widget «Testo» e nella scheda del player, solo per la musica. A LRCLIB (lrclib.net) vengono inviati titolo e artista; i testi trovati restano su questo PC. Più anticipa il testo se è in ritardo. Un clic su una riga salta lì."
 }

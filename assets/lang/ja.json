@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "プラスで新しいチャットを始めると、前のチャットは「履歴」タブに残ります。チャットが長くなると、Nova は古い部分を短く要約し、何の話だったかを覚えておきます。すべてのメッセージは読めるまま、この PC に残ります。",
   "Alle Nova-Chats löschen": "Nova のチャットをすべて削除",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "開き方、外観、表示位置、幅、履歴、検索からの質問",
-  "1 Nachricht": "1 件のメッセージ"
+  "1 Nachricht": "1 件のメッセージ",
+  "Songtext wird gesucht …": "歌詞を検索中 …",
+  "Kein Songtext gefunden": "歌詞が見つかりません",
+  "Instrumental": "インストゥルメンタル",
+  "Songtext zeigen": "歌詞を表示",
+  "Was gerade läuft, mit Steuerung und Songtext": "再生中の曲、操作と歌詞つき",
+  "Songtext": "歌詞",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "再生中の曲の歌詞。歌われている行を強調",
+  "Hintergrund aus den Cover-Farben": "カバーの色で背景",
+  "Songtexte": "歌詞",
+  "Songtext zum laufenden Song zeigen": "再生中の曲の歌詞を表示",
+  "Songtexte online bei LRCLIB suchen": "LRCLIB でオンライン検索",
+  "Songtext in der Player-Karte": "プレーヤーカードに歌詞",
+  "Andere Zeilen unscharf": "ほかの行をぼかす",
+  "Songtext verschieben": "歌詞のタイミング調整",
+  "Gemerkte Songtexte löschen": "保存した歌詞を削除",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌詞は音楽の再生時のみ、メディアウィジェット、「歌詞」ウィジェット、プレーヤーカードに表示されます。そのためにタイトルとアーティストが LRCLIB (lrclib.net) に送信されます。見つかった歌詞はこの PC に保存されます。プラスにすると、遅れている歌詞を早めます。行をクリックするとその位置へ移動します。"
 }

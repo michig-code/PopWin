@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "O mais inicia um novo chat; o antigo fica na aba “Histórico”. Quando um chat fica longo, a Nova resume brevemente a parte mais antiga e assim continua sabendo do que se tratava. Todas as mensagens continuam legíveis e neste PC.",
   "Alle Nova-Chats löschen": "Excluir todos os chats da Nova",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Abertura, aparência, lado, largura, histórico, perguntas da pesquisa",
-  "1 Nachricht": "1 mensagem"
+  "1 Nachricht": "1 mensagem",
+  "Songtext wird gesucht …": "Procurando a letra …",
+  "Kein Songtext gefunden": "Nenhuma letra encontrada",
+  "Instrumental": "Instrumental",
+  "Songtext zeigen": "Mostrar letra",
+  "Was gerade läuft, mit Steuerung und Songtext": "O que está tocando, com controles e letra",
+  "Songtext": "Letra",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "A letra da música atual, com a linha cantada em destaque",
+  "Hintergrund aus den Cover-Farben": "Fundo com as cores da capa",
+  "Songtexte": "Letras",
+  "Songtext zum laufenden Song zeigen": "Mostrar a letra da música atual",
+  "Songtexte online bei LRCLIB suchen": "Procurar letras online no LRCLIB",
+  "Songtext in der Player-Karte": "Letra no cartão do player",
+  "Andere Zeilen unscharf": "Desfocar as outras linhas",
+  "Songtext verschieben": "Deslocar a letra",
+  "Gemerkte Songtexte löschen": "Excluir letras salvas",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "As letras aparecem no widget de mídia, no widget “Letra” e no cartão do player, só com música. Para isso, título e artista vão para o LRCLIB (lrclib.net); as letras encontradas ficam neste PC. Mais adianta a letra se ela estiver atrasada. Um clique numa linha pula para lá."
 }

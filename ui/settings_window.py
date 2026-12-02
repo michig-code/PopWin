@@ -2091,6 +2091,18 @@ class SettingsWindow(NativeWindow):
             "grey": "Ausgegraut zeigen", "hide": "Ausblenden"}))
         player.note("Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, "
                   "der Knopf ist deshalb immer ausgegraut oder ausgeblendet.")
+        form = player.group("Songtexte")
+        form.addRow(self._check("lyrics.enabled", "Songtext zum laufenden Song zeigen"))
+        form.addRow(self._check("lyrics.online", "Songtexte online bei LRCLIB suchen"))
+        form.addRow(self._check("lyrics.card", "Songtext in der Player-Karte"))
+        form.addRow(self._check("lyrics.blur", "Andere Zeilen unscharf"))
+        form.addRow("Songtext verschieben", self._spin("lyrics.offset_ms", -3000, 3000, " ms"))
+        forget = QPushButton("Gemerkte Songtexte löschen", objectName="Secondary")
+        forget.clicked.connect(self.ctx.lyrics.forget)
+        form.addRow(forget)
+        player.note("Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. "
+                    "An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. "
+                    "Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.")
         self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())

@@ -79,6 +79,9 @@ DEFAULTS: dict[str, Any] = {
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
     # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
     "packages": {"delete_source": False},
+    # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
+    # card = Songtext-Knopf in der One-UI-Karte, blur = gedimmte Zeilen unscharf
+    "lyrics": {"enabled": True, "online": True, "offset_ms": 0, "card": True, "blur": True},
     # Frei belegte Tastenkürzel (core/shortcuts.py): bindings Aktion -> Kürzel, apps und snippets je {keys, target/text}
     "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage

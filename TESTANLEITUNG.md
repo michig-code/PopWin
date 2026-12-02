@@ -325,6 +325,20 @@ und die Qt-Teile ohne Bildschirm.
    Nova › Chat › „Lange Chats zusammenfassen“ aus: kein Hinweis, Nova vergisst den Anfang wie bisher.
 7. Ist der Tab „Artefakte“ abgeschaltet, sind „Chat“ und „Verlauf“ trotzdem da.
 
+## 14. Songtexte (Branch claude/songtext-widget)
+
+1. Spotify (oder YouTube Music) spielen. Medien-Widget: Unter dem Player erscheinen nach kurzer Suche ein paar Zeilen,
+   die gesungene hell, die anderen gedimmt und unscharf; beim Zeilenwechsel gleitet die Liste weich mit.
+2. Medien-Widget per Eckgriff niedrig ziehen (unter 260 px): nur die aktuelle Zeile, darunter klein die nächste.
+   Hoch ziehen (ab 380 px): die ganze Liste.
+3. Widget „Songtext“ hinzufügen: ganzer Text, Hintergrund aus den Cover-Farben. Mausrad scrollt von Hand, nach 4 s
+   läuft es wieder mit. Klick auf eine Zeile springt im Song dorthin.
+4. Gesangspause/Vorspiel: drei Punkte füllen sich und atmen.
+5. One-UI-Karte: unter der Wellenleiste die aktuelle Zeile (Einstellung „Songtext in der Player-Karte“).
+6. Netflix/YouTube-Video oder Podcast: kein Songtext, normaler Player.
+7. Einstellungen › Player › Songtexte: Verschieben (+/− ms) wenn der Text hinterherhinkt; „online suchen“ aus →
+   nur schon gemerkte Texte.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

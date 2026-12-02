@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "点加号开始新聊天，旧聊天保留在“历史”标签页中。聊天变长时，Nova 会简要汇总较早的部分，从而仍然记得聊过什么。所有消息都可阅读，并保存在这台电脑上。",
   "Alle Nova-Chats löschen": "删除所有 Nova 聊天",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "打开方式、外观、位置、宽度、历史、来自搜索的问题",
-  "1 Nachricht": "1 条消息"
+  "1 Nachricht": "1 条消息",
+  "Songtext wird gesucht …": "正在查找歌词 …",
+  "Kein Songtext gefunden": "未找到歌词",
+  "Instrumental": "纯音乐",
+  "Songtext zeigen": "显示歌词",
+  "Was gerade läuft, mit Steuerung und Songtext": "正在播放的内容，含控制和歌词",
+  "Songtext": "歌词",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "当前歌曲的歌词，正在演唱的一行高亮显示",
+  "Hintergrund aus den Cover-Farben": "使用封面颜色作为背景",
+  "Songtexte": "歌词",
+  "Songtext zum laufenden Song zeigen": "显示当前歌曲的歌词",
+  "Songtexte online bei LRCLIB suchen": "在 LRCLIB 在线查找歌词",
+  "Songtext in der Player-Karte": "在播放器卡片中显示歌词",
+  "Andere Zeilen unscharf": "模糊其他行",
+  "Songtext verschieben": "调整歌词时间",
+  "Gemerkte Songtexte löschen": "删除已保存的歌词",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌词只在播放音乐时显示在媒体小组件、“歌词”小组件和播放器卡片中。为此会把标题和艺人发送到 LRCLIB (lrclib.net)；找到的歌词保存在这台电脑上。正值会让落后的歌词提前。点击某一行会跳到那里。"
 }

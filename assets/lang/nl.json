@@ -1876,5 +1876,21 @@
   "Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.": "Met het plusje begin je een nieuwe chat; de oude blijft in het tabblad ‘Geschiedenis’. Wordt een chat lang, dan vat Nova het oudere deel kort samen en weet ze nog waar het over ging. Alle berichten blijven leesbaar en op deze pc.",
   "Alle Nova-Chats löschen": "Alle Nova-chats verwijderen",
   "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche": "Openen, uiterlijk, zijde, breedte, geschiedenis, vragen vanuit zoeken",
-  "1 Nachricht": "1 bericht"
+  "1 Nachricht": "1 bericht",
+  "Songtext wird gesucht …": "Songtekst zoeken …",
+  "Kein Songtext gefunden": "Geen songtekst gevonden",
+  "Instrumental": "Instrumentaal",
+  "Songtext zeigen": "Songtekst tonen",
+  "Was gerade läuft, mit Steuerung und Songtext": "Wat er speelt, met bediening en songtekst",
+  "Songtext": "Songtekst",
+  "Der Text zum laufenden Song, die gesungene Zeile hervorgehoben": "De tekst van het huidige nummer, de gezongen regel uitgelicht",
+  "Hintergrund aus den Cover-Farben": "Achtergrond in de kleuren van de hoes",
+  "Songtexte": "Songteksten",
+  "Songtext zum laufenden Song zeigen": "Songtekst van het huidige nummer tonen",
+  "Songtexte online bei LRCLIB suchen": "Songteksten online zoeken bij LRCLIB",
+  "Songtext in der Player-Karte": "Songtekst in de spelerkaart",
+  "Andere Zeilen unscharf": "Andere regels vervagen",
+  "Songtext verschieben": "Songtekst verschuiven",
+  "Gemerkte Songtexte löschen": "Opgeslagen songteksten verwijderen",
+  "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Songteksten verschijnen in de media-widget, de widget ‘Songtekst’ en de spelerkaart, alleen bij muziek. Daarvoor gaan titel en artiest naar LRCLIB (lrclib.net); gevonden teksten blijven op deze pc. Plus zet de tekst naar voren als hij achterloopt. Een klik op een regel springt ernaartoe."
 }

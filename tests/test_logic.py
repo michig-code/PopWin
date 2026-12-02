@@ -9483,6 +9483,90 @@ class ThemeColorButtonStylesheet(unittest.TestCase):
         self.assertTrue(button.styleSheet().rstrip().endswith("}"))
 
 
+class SongLyrics(unittest.TestCase):
+    def test_lrc_with_offset_repeats_and_pauses(self):
+        from core.lyrics import parse_lrc
+        lines = parse_lrc("[offset:+500]\n[00:01.00][00:10.50]Hallo\n[00:05.20]Welt\n[00:07.00]\n[ar:x]\n[00:20.00]")
+        self.assertEqual(lines, [(0.5, "Hallo"), (4.7, "Welt"), (6.5, ""), (10.0, "Hallo")])
+
+    def test_line_and_pause_at_a_position(self):
+        from core.lyrics import line_at, pause_at
+        lines = [(8.0, "a"), (11.0, "b"), (14.0, ""), (25.0, "c")]
+        times = [t for t, _ in lines]
+        self.assertEqual([line_at(times, p) for p in (2, 8, 12.9, 30)], [-1, 0, 1, 3])
+        self.assertEqual(pause_at(lines, 3), (0.0, 8.0))  # Vorspiel
+        self.assertEqual(pause_at(lines, 20), (14.0, 25.0))
+        self.assertIsNone(pause_at(lines, 9))
+
+    def test_search_terms_drop_video_noise(self):
+        from core.lyrics import search_terms
+        self.assertEqual(search_terms("Rick Astley - Never Gonna Give You Up (Official Video)", "RickAstleyVEVO"),
+                         ("Never Gonna Give You Up", "Rick Astley"))
+        self.assertEqual(search_terms("Numb (Official Music Video) [4K UPGRADE] – Linkin Park", "Linkin Park"),
+                         ("Numb", "Linkin Park"))
+        self.assertEqual(search_terms("Bohemian Rhapsody - Remastered 2011", "Queen"), ("Bohemian Rhapsody", "Queen"))
+
+    def test_only_music_gets_lyrics(self):
+        from core.lyrics import lyrics_wanted
+        self.assertTrue(lyrics_wanted({"title": "x", "app": "Spotify.exe", "duration": 200}))
+        self.assertFalse(lyrics_wanted({"title": "x", "app": "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", "duration": 200}))
+        self.assertFalse(lyrics_wanted({"title": "Folge 12", "app": "Spotify.exe", "duration": 3600}))  # Podcast
+
+    def test_best_result_matches_length_and_prefers_synced(self):
+        from core.lyrics import pick_result
+        results = [{"trackName": "Numb", "artistName": "Linkin Park", "duration": 186, "plainLyrics": "p"},
+                   {"trackName": "Numb", "artistName": "Linkin Park", "duration": 187, "syncedLyrics": "[00:01.00]s"},
+                   {"trackName": "Numb", "artistName": "Linkin Park", "duration": 240, "syncedLyrics": "[00:01.00]x"},
+                   {"trackName": "Anderes", "artistName": "Linkin Park", "duration": 186, "syncedLyrics": "[00:01.00]y"}]
+        self.assertEqual(pick_result(results, "Numb", "Linkin Park", 186)["syncedLyrics"], "[00:01.00]s")
+        self.assertIsNone(pick_result(results[3:], "Numb", "Linkin Park", 186))
+
+    def test_service_searches_once_and_remembers(self):
+        from core import lyrics
+        calls = []
+
+        def answer(title, artist, duration):
+            calls.append(title)
+            return lyrics.Lyrics([(1.0, "Hallo")], True)
+        config = unittest.mock.Mock()
+        config.get = lambda key, default=None: default
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(lyrics, "fetch", answer):
+            service = lyrics.LyricsService(config, lyrics.LyricsCache(Path(folder)))
+            media = {"title": "Song", "artist": "Band", "duration": 200, "app": "Spotify.exe"}
+            service.follow(media)
+            for _ in range(100):
+                QApplication.processEvents()
+                if service.state["status"] != "searching":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(service.state["status"], "found")
+            fresh = lyrics.LyricsService(config, lyrics.LyricsCache(Path(folder)))
+            fresh.follow(media)  # aus dem Speicher, ohne neue Suche
+            self.assertEqual((fresh.state["status"], calls), ("found", ["Song"]))
+            service.follow({**media, "app": "Netflix"})
+            self.assertEqual(service.state["status"], "off")
+
+    def test_lyrics_mode_follows_widget_height(self):
+        from ui.widgets.media import lyrics_mode
+        self.assertEqual([lyrics_mode(h) for h in (0, 200, 300, 500)], ["lines", "line", "lines", "full"])
+
+    def test_view_highlights_the_sung_line(self):
+        from core.lyrics import Lyrics, song_key
+        from ui.lyrics_view import LyricsView
+        ctx = ResetContext()
+        view = LyricsView(ctx, "full")
+        view.resize(300, 300)
+        view.set_media({"title": "Song", "artist": "Band", "duration": 200, "position": 12.0, "playing": False,
+                        "read_at": time.monotonic(), "app": "x"})
+        view.set_state({"key": song_key("Song", "Band", 200), "status": "found",
+                        "lyrics": Lyrics([(8.0, "a"), (11.0, "b"), (14.0, "c")], True)})
+        self.assertTrue(view.available)
+        view.show()
+        view._frame()
+        self.assertEqual(view._current, 1)
+        view.close()
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

@@ -7,6 +7,7 @@ from PySide6.QtCore import QTimer
 from core import win_api
 from ui.widgets.base import DeskletWindow
 from ui.widgets.clock import ClockWidget
+from ui.widgets.lyrics import LyricsWidget
 from ui.widgets.media import MediaWidget
 from ui.widgets.metrics import CpuWidget, GpuWidget, NetworkWidget, RamWidget
 from ui.widgets.notes import NotesWidget
@@ -28,6 +29,7 @@ WIDGET_TYPES: dict[str, type[DeskletWindow]] = {
     "uptime": UptimeWidget,
     "notes": NotesWidget,
     "media": MediaWidget,
+    "lyrics": LyricsWidget,
 }
 WIDGET_LABELS = {kind: cls.TITLE for kind, cls in WIDGET_TYPES.items()}
 
