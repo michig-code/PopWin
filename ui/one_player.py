@@ -1142,8 +1142,6 @@ class PlayerPopup(PopupPanel):
         self._closing = False  # wieder geöffnet, während sie noch zuging
         self._set_margins((BOUNCE_ROOM,) * 4)
         self._anchor = anchor  # vor rebuild: die Leiste bestimmt, auf welcher Seite die hinteren Karten stehen
-        if isinstance(anchor, OnePill):
-            anchor.widen(True, 0)  # in einem Schritt, verdeckt von der wachsenden Karte: kein Ruckeln der Leiste
         self.rebuild()
         self.show_at(anchor, bar_gap=8)
         self.animator._animation.stop()  # statt Einblenden wächst die Karte aus der Pille, siehe _grow_to
@@ -1158,6 +1156,8 @@ class PlayerPopup(PopupPanel):
         self._progress = 0.0
         self._start_layer()
         self._shape(0.0)
+        if isinstance(anchor, OnePill):  # die Leiste wird gleichzeitig mit der Karte weich breiter
+            anchor.widen(True, open_close_ms(duration_of(self.ctx.config))[0])
 
     def _center_on(self, anchor: QWidget, edge: str) -> None:
         """Die große Karte mittig über die Pille (bei einer Seitenleiste mittig daneben), damit sie gleichmäßig aus ihr
@@ -1357,6 +1357,9 @@ class PlayerPopup(PopupPanel):
         self._closing = True
         self._finish_swap()
         self._start_layer()  # Standbild der Karten, das in die Pille zurückschrumpft
+        anchor = getattr(self, "_anchor", None)
+        if isinstance(anchor, OnePill):  # und die Leiste wird gleichzeitig weich wieder schmal
+            anchor.widen(False, open_close_ms(duration_of(self.ctx.config))[1])
 
         def gone() -> None:
             self._closing = False
@@ -1371,7 +1374,7 @@ class PlayerPopup(PopupPanel):
         anchor = getattr(self, "_anchor", None)
         if isinstance(anchor, OnePill):
             if anchor._slot_wide:
-                anchor.widen(False, 0)  # die Leiste wird erst jetzt wieder schmal, in einem Schritt
+                anchor.widen(False, 0)  # falls die Leiste noch breit ist (etwa ohne Schließ-Animation versteckt)
             anchor.set_hollow(False)  # die Karte ist wieder die Pille
         self._set_margins((BOUNCE_ROOM,) * 4)
         super().hideEvent(event)
@@ -1540,22 +1543,25 @@ class OnePill(QWidget):
         animation.start()
 
     def _set_slot(self, width: int) -> None:
+        """Ein Schritt beim Verbreitern: nur die Box und das Fenster der Leiste, so wenig Arbeit wie möglich pro Bild."""
         self.box.setFixedWidth(width)
         self.box.updateGeometry()  # sonst rechnet das Layout der Leiste noch mit der alten Breite
         self.setGeometry(self.box.rect())
         self._refit_bar()
-        QTimer.singleShot(0, self._refit_bar)  # nach Qts eigenem Nachrechnen noch einmal messen
         self.slot_moved.emit()
 
     def _refit_bar(self) -> None:
         bar = self.window()
         if not shiboken6.isValid(bar):
             return
-        for name in ("_align_icons", "_fit_width"):  # mittige Icons neu verteilen, schmale Leiste mitwachsen lassen
-            if hasattr(bar, name):
-                getattr(bar, name)()
+        fits = getattr(bar, "_fits_content", lambda: True)()
+        if not fits and hasattr(bar, "_align_icons"):  # nur eine Leiste über die ganze Breite verteilt ihre Icons neu
+            bar._align_icons()
+        if hasattr(bar, "_fit_width"):  # eine schmale Leiste wächst mit
+            bar._fit_width()
 
     def _slot_done(self) -> None:
+        QTimer.singleShot(0, self._refit_bar)  # nach Qts eigenem Nachrechnen noch einmal messen, dann stimmt es sicher
         if not self._slot_wide:
             self._home_width = 0  # wieder die normale Pille; ihre Breite bestimmt ab jetzt wieder die Box
 
