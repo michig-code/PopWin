@@ -264,8 +264,9 @@ class LyricsCache:
 
 
 class LyricsService(QObject):
-    """Folgt dem laufenden Song und meldet `changed(state)`. state: {"key", "status", "lyrics"}; status ist
-    "off" (kein Song oder kein Musikstück), "searching", "found" oder "none"."""
+    """Songtexte für beliebig viele Songs gleichzeitig (mehrere Player). `changed(state)` meldet jede Änderung;
+    state: {"key", "status", "lyrics"}, status ist "off", "searching", "found" oder "none". `state` ist der Stand des
+    Songs, den Windows gerade als aktuell meldet (für Widgets), `state_for(media)` der eines beliebigen."""
     changed = Signal(object)
     _done = Signal(str, object, bool)  # Schlüssel, Lyrics oder None, merken?
 
@@ -274,54 +275,78 @@ class LyricsService(QObject):
         self.config = config
         self.cache = cache or LyricsCache()
         self.state: dict = {"key": "", "status": "off", "lyrics": None}
+        self.states: dict[str, dict] = {}  # je Song, nur im Speicher
         self._asked: set[str] = set()  # in dieser Sitzung schon gesucht (auch bei Netzfehler nicht dauernd neu)
         self._done.connect(self._finished)
 
     def enabled(self) -> bool:
         return bool(self.config.get("lyrics.enabled", True))
 
-    def follow(self, media: dict | None) -> None:
+    def key_of(self, media: dict | None) -> str:
         if not self.enabled() or not lyrics_wanted(media):
-            self._set("", "off", None)
-            return
-        key = song_key(media["title"], media.get("artist", ""), float(media.get("duration") or 0))
-        if key == self.state["key"]:
-            return
+            return ""
+        return song_key(media["title"], media.get("artist", ""), float(media.get("duration") or 0))
+
+    def state_for(self, media: dict | None) -> dict:
+        key = self.key_of(media)
+        return self.states.get(key, {"key": key, "status": "off", "lyrics": None}) if key else \
+            {"key": "", "status": "off", "lyrics": None}
+
+    def request(self, media: dict | None) -> dict:
+        """Songtext für diesen Song besorgen (Speicher, sonst im Hintergrund suchen) und den Stand liefern."""
+        key = self.key_of(media)
+        if not key:
+            return {"key": "", "status": "off", "lyrics": None}
+        if key in self.states:
+            return self.states[key]
         known, lyrics = self.cache.get(key)
         if known:
-            self._set(key, "found" if lyrics else "none", lyrics)
-            return
+            return self._set(key, "found" if lyrics else "none", lyrics)
         if not self.config.get("lyrics.online", True) or key in self._asked:
-            self._set(key, "none", None)
-            return
+            return self._set(key, "none", None)
         self._asked.add(key)
-        self._set(key, "searching", None)
+        state = self._set(key, "searching", None)
         title, artist, duration = media["title"], media.get("artist", ""), float(media.get("duration") or 0)
         threading.Thread(target=self._search, args=(key, title, artist, duration), daemon=True,
                          name="Songtext").start()
+        return state
+
+    def follow(self, media: dict | None) -> None:
+        """Der Song, den Windows als aktuell meldet (Medien-Widget, Widget „Songtext“)."""
+        state = self.request(media)
+        if state is not self.state:
+            self.state = state
+            if not state["key"]:
+                self.changed.emit(state)
 
     def _search(self, key: str, title: str, artist: str, duration: float) -> None:
         try:
-            self._done.emit(key, fetch(title, artist, duration), True)
+            found, remember = fetch(title, artist, duration), True
         except OSError as exc:
             log.info("Songtext nicht geladen: %s", exc)
-            self._done.emit(key, None, False)
+            found, remember = None, False
+        try:
+            self._done.emit(key, found, remember)
+        except RuntimeError:  # PopWin wurde inzwischen beendet
+            pass
 
     def _finished(self, key: str, lyrics, remember: bool) -> None:
         if remember:
             self.cache.put(key, lyrics)
-        if key == self.state["key"]:
-            self._set(key, "found" if lyrics else "none", lyrics)
+        self._set(key, "found" if lyrics else "none", lyrics)
 
-    def _set(self, key: str, status: str, lyrics) -> None:
-        if (key, status, lyrics) == (self.state["key"], self.state["status"], self.state["lyrics"]):
-            return
-        self.state = {"key": key, "status": status, "lyrics": lyrics}
-        self.changed.emit(self.state)
+    def _set(self, key: str, status: str, lyrics) -> dict:
+        state = {"key": key, "status": status, "lyrics": lyrics}
+        self.states[key] = state
+        if self.state.get("key") == key:
+            self.state = state
+        self.changed.emit(state)
+        return state
 
     def forget(self) -> None:
         """Gemerkte Songtexte löschen (Einstellungen)."""
         self.cache.clear()
         self._asked.clear()
+        self.states.clear()
         self.state = {"key": "", "status": "off", "lyrics": None}
         self.changed.emit(self.state)

@@ -219,6 +219,7 @@ class ResetContext(popwin_main.PopWinApp):
         self.nova.memory = Memory(folder / "memory.json")  # Novas echtes Gedächtnis bleibt unberührt
         self.nova.toolbox.memory = self.nova.memory
         self.nova.use_artifacts(ArtifactStore(folder / "artifacts"))  # und ihre echten Artefakte auch
+        self.config.data["lyrics"]["online"] = False  # Tests fragen nie lrclib.net
         self.config.data["nova"]["reserve_space"] = False  # sonst schrumpfte jeder Test den echten Arbeitsbereich
         self.nova.log = ChatLog(folder / "chat.json")
         self.wallpaper.sync = lambda: None  # ein Test darf nie echte Programme wie Wallpaper Engine starten oder beenden
@@ -9567,6 +9568,38 @@ class SongLyrics(unittest.TestCase):
             self.assertEqual((fresh.state["status"], calls), ("found", ["Song"]))
             service.follow({**media, "app": "Netflix"})
             self.assertEqual(service.state["status"], "off")
+
+    def test_two_players_keep_their_own_lyrics(self):
+        from core import lyrics
+        config = unittest.mock.Mock()
+        config.get = lambda key, default=None: default
+        with tempfile.TemporaryDirectory() as folder:
+            cache = lyrics.LyricsCache(Path(folder))
+            first = {"title": "Flügel", "artist": "Sido", "duration": 172, "app": "Spotify.exe"}
+            second = {"title": "It's Finally Time", "artist": "Jambrie", "duration": 150, "app": "chrome"}
+            cache.put(lyrics.song_key("Flügel", "Sido", 172), lyrics.Lyrics([(1.0, "Sido")], True))
+            cache.put(lyrics.song_key("It's Finally Time", "Jambrie", 150), lyrics.Lyrics([(1.0, "Jambrie")], True))
+            service = lyrics.LyricsService(config, cache)
+            service.follow(second)  # Windows nennt Jambrie „aktuell“
+            self.assertEqual(service.request(first)["lyrics"].lines, [(1.0, "Sido")])
+            self.assertEqual(service.state_for(second)["lyrics"].lines, [(1.0, "Jambrie")])
+            self.assertEqual(service.state["key"], lyrics.song_key("It's Finally Time", "Jambrie", 150))
+
+    def test_card_shows_lyrics_of_its_own_app_after_a_swap(self):
+        from core import lyrics
+        ctx = ResetContext()
+        with tempfile.TemporaryDirectory() as folder:
+            ctx.lyrics.cache = lyrics.LyricsCache(Path(folder))
+            ctx.lyrics.cache.put(lyrics.song_key("Flügel", "Sido", 172), lyrics.Lyrics([(1.0, "Sido")], True))
+            ctx.lyrics.follow({"title": "Other", "artist": "X", "duration": 150, "app": "chrome"})  # andere App aktuell
+            window = QWidget()
+            window.show()  # Popup offen: so baut der Tausch die Karten neu
+            card = one_player.PlayerCard(ctx, "waves", parent=window)
+            card.set_session({"title": "Flügel", "artist": "Sido", "duration": 172, "position": 10, "playing": True,
+                              "read_at": time.monotonic(), "app": "Spotify.exe"})
+            self.assertTrue(card.lyrics.available)
+            self.assertFalse(card.lyrics.isHidden())
+            window.close()
 
     def test_lyrics_mode_follows_widget_height(self):
         from ui.widgets.media import lyrics_mode

@@ -70,7 +70,7 @@ class LyricsView(QWidget):
     """Zeigt den Songtext zum laufenden Song. `available_changed(bool)`: Es gibt (k)einen Text zu zeigen."""
     available_changed = Signal(bool)
 
-    def __init__(self, ctx, mode: str = "full", backdrop: bool = False, parent=None):
+    def __init__(self, ctx, mode: str = "full", backdrop: bool = False, parent=None, own_media: bool = False):
         super().__init__(parent)
         self.ctx = ctx
         self.mode = mode if mode in SIZES else "full"
@@ -96,14 +96,16 @@ class LyricsView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, not backdrop)
         self._timer = QTimer(self, interval=FRAME_MS)
         self._timer.timeout.connect(self._frame)
-        service = getattr(ctx, "lyrics", None)
-        if service is not None:
-            service.changed.connect(self.set_state)
-            self.state = dict(service.state)
-        if getattr(ctx, "media", None) is not None:
+        # own_media: der Song kommt nur über set_media (Player-Karte mit ihrer eigenen App), sonst der aktuelle Song
+        self.service = getattr(ctx, "lyrics", None)
+        if self.service is not None:
+            self.service.changed.connect(self._service_changed)
+        if not own_media and getattr(ctx, "media", None) is not None:
             ctx.media.updated.connect(self.set_media)
-        self.set_media(getattr(ctx, "last_media", None))
-        self.set_state(self.state)
+        if not own_media:
+            self.set_media(getattr(ctx, "last_media", None))
+        else:
+            self.set_state(self.state)
 
     # --- Eingang --------------------------------------------------------------------
     def set_mode(self, mode: str) -> None:
@@ -115,7 +117,6 @@ class LyricsView(QWidget):
     def set_media(self, media: dict | None) -> None:
         if not shiboken6.isValid(self):
             return
-        self.media = media
         data = media.get("thumbnail", b"") if isinstance(media, dict) else b""
         data = data if isinstance(data, (bytes, bytearray)) else b""
         media = media if isinstance(media, dict) else None
@@ -125,7 +126,21 @@ class LyricsView(QWidget):
             from ui.one_player import cover_pixmap, palette_from_image
             cover = cover_pixmap(data) if data else QPixmap()
             self.colours = palette_from_image(cover.toImage()) if not cover.isNull() else []
-        self._wake()
+        if self.service is not None:
+            self.set_state(self.service.request(media))  # gemerkt: sofort, sonst kommt er über changed nach
+        else:
+            self.set_state(self.state)
+
+    def _service_changed(self, state: dict) -> None:
+        """Nur den Stand des eigenen Songs übernehmen; andere Player haben ihre eigenen Songtexte."""
+        if shiboken6.isValid(self) and state.get("key") == self._own_key():
+            self.set_state(state)
+
+    def _own_key(self) -> str:
+        media = self.media or {}
+        if not media.get("title"):
+            return ""
+        return song_key(media["title"], media.get("artist", ""), float(media.get("duration") or 0))
 
     def set_state(self, state: dict) -> None:
         if not shiboken6.isValid(self):
@@ -145,10 +160,8 @@ class LyricsView(QWidget):
         self._wake()
 
     def _matches_media(self) -> bool:
-        media = self.media or {}
-        if not media.get("title"):
-            return False
-        return song_key(media["title"], media.get("artist", ""), float(media.get("duration") or 0)) == self.state.get("key")
+        key = self._own_key()
+        return bool(key) and key == self.state.get("key")
 
     @property
     def available(self) -> bool:

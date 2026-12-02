@@ -620,7 +620,9 @@ class PlayerCard(QWidget):
         self.lyrics = None
         if not compact and self.ctx.config.get("lyrics.card", True):
             from ui.lyrics_view import LyricsView
-            self.lyrics = LyricsView(self.ctx, "line", parent=self)  # gesungene Zeile, darunter klein die nächste
+            # gesungene Zeile, darunter klein die nächste; Song und Zeit kommen von der App dieser Karte
+            self.lyrics = LyricsView(self.ctx, "line", parent=self, own_media=True)
+            self._lyrics_placed = False
             self.lyrics.setFixedHeight(48)
             self.lyrics.hide()
             self.lyrics.available_changed.connect(lambda _on: self._show_lyrics())
@@ -708,15 +710,20 @@ class PlayerCard(QWidget):
         else:
             self._ticker.stop()
         self._show_device(device_name().name)
+        if self.lyrics is not None:
+            self.lyrics.set_media(session)
         self._show_lyrics()
         self.update()
 
     def _show_lyrics(self) -> None:
-        """Nur bei geschlossener Karte ein- oder ausblenden: offen würde sie sonst mitten in der Animation springen."""
-        if self.lyrics is None or not shiboken6.isValid(self.lyrics) or self.window().isVisible():
+        """Eine neue Karte (auch nach dem Tausch) setzt die Zeile sofort; danach nur noch bei geschlossener Karte,
+        offen würde sie sonst mitten in der Animation springen."""
+        if self.lyrics is None or not shiboken6.isValid(self.lyrics):
             return
-        same_song = self.session.get("title") == (self.lyrics.media or {}).get("title")
-        self.lyrics.setVisible(self.lyrics.available and same_song)
+        if self._lyrics_placed and self.window().isVisible():
+            return
+        self._lyrics_placed = True
+        self.lyrics.setVisible(self.lyrics.available)
 
     def _show_device(self, name: str) -> None:
         """Nur den gemerkten Namen zeigen; gelesen wird im Hintergrund (AudioDeviceName), nie beim Öffnen."""
