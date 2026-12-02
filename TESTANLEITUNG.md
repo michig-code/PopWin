@@ -235,6 +235,9 @@ und die Qt-Teile ohne Bildschirm.
    Die Karten tauschen animiert die Plätze.
 10. Spotify wählen und zuklappen: Die Pille zeigt Spotify, ihre Knöpfe steuern Spotify. Spotify pausieren, während
     Crunchyroll spielt: Die Pille zeigt Crunchyroll.
+11. Aufklappen mit schmaler oder schwebender Taskbar: Die Taskbar wird unter der Karte weich auf Kartenbreite breiter,
+    die Karte sitzt bündig und mittig auf ihr. Zuklappen: Die Taskbar wird wieder schmal. Bei Pille am Bildschirmrand
+    bleibt die Karte ganz sichtbar.
 
 ## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
 

@@ -1048,6 +1048,8 @@ class PlayerPopup(PopupPanel):
         self._progress = 0.0
         self._start_layer()
         self._shape(0.0)
+        if isinstance(anchor, OnePill):
+            anchor.widen(True, open_close_ms(duration_of(self.ctx.config))[0])
 
     def _center_on(self, anchor: QWidget, edge: str) -> None:
         """Die große Karte mittig über die Pille (bei einer Seitenleiste mittig daneben), damit sie gleichmäßig aus ihr
@@ -1063,7 +1065,18 @@ class PlayerPopup(PopupPanel):
         stack = self._card_rect().toRect()
         pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
         room = anchor.screen().availableGeometry()
+        bar = anchor.window()
+        bar_rect = QRect(bar.mapToGlobal(QPoint(0, 0)), bar.size())
         x, y = self.x(), self.y()
+        # Die große Karte sitzt bündig auf der Leiste, wie aus ihr herausgedrückt.
+        if edge == "left":
+            x = bar_rect.right() + 1 - card.left()
+        elif edge == "right":
+            x = bar_rect.left() - 1 - card.right()
+        elif edge == "top":
+            y = bar_rect.bottom() + 1 - card.top()
+        else:
+            y = bar_rect.top() - 1 - card.bottom()
         if edge in ("left", "right"):
             y = pill.center().y() - card.center().y()
             y = min(max(y, room.top() + 4 - stack.top()), room.bottom() - 4 - stack.bottom())
@@ -1071,6 +1084,18 @@ class PlayerPopup(PopupPanel):
             x = pill.center().x() - card.center().x()
             x = min(max(x, room.left() + 4 - stack.left()), room.right() - 4 - stack.right())
         self.move(x, y)
+
+    def follow_slot(self) -> None:
+        """Der Platz der Pille wird breiter oder schmaler: Karte waagerecht mittig darüber halten."""
+        anchor = getattr(self, "_anchor", None)
+        if anchor is None or not self.isVisible() or not self.cards:
+            return
+        front = self.cards[0]
+        card_centre = front.mapToGlobal(QPoint(0, 0)).x() + front.width() / 2
+        pill_centre = anchor.mapToGlobal(QPoint(0, 0)).x() + anchor.width() / 2
+        shift = round(pill_centre - card_centre)
+        if shift:
+            self.move(self.x() + shift, self.y())
 
     def _set_margins(self, margins: tuple) -> None:
         self._margins = tuple(int(m) for m in margins)
@@ -1133,7 +1158,11 @@ class PlayerPopup(PopupPanel):
         if anchor is None:
             full = self._card_rect()
             return QRectF(full.center().x() - 40, full.bottom() - 30, 80, 30)
-        return QRectF(QPointF(self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))), QSizeF(anchor.size()))
+        rect = QRectF(QPointF(self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))), QSizeF(anchor.size()))
+        home = anchor.home_width() if isinstance(anchor, OnePill) else anchor.width()
+        if home < rect.width():  # ihr Platz ist für die Karte verbreitert; die Pille selbst steht mittig darin
+            rect = QRectF(rect.center().x() - home / 2, rect.top(), home, rect.height())
+        return rect
 
     def _shape(self, size: float) -> None:
         """Größe der Verwandlung: 0 = Pille, 1 = Karte, etwas über 1 = kurz übers Ziel hinaus (Bounce)."""
@@ -1195,7 +1224,9 @@ class PlayerPopup(PopupPanel):
         self._closing = True
         self._finish_swap()
         self._start_layer()  # Standbild der Karten, das in die Pille zurückschrumpft
-
+        anchor = getattr(self, "_anchor", None)
+        if isinstance(anchor, OnePill):
+            anchor.widen(False, open_close_ms(duration_of(self.ctx.config))[1])
         def gone() -> None:
             self._closing = False
             self.hide()
@@ -1209,6 +1240,8 @@ class PlayerPopup(PopupPanel):
         anchor = getattr(self, "_anchor", None)
         if isinstance(anchor, OnePill):
             anchor.set_hollow(False)  # die Karte ist wieder die Pille
+            if anchor._slot_wide:
+                anchor.widen(False, 0)  # ohne Schließ-Animation versteckt: Platz sofort zurück
         self._set_margins((BOUNCE_ROOM,) * 4)
         super().hideEvent(event)
 
@@ -1246,6 +1279,7 @@ class PlayerPopup(PopupPanel):
 # --- Die Pille in der Taskbar ------------------------------------------------------------
 class OnePill(QWidget):
     """Geschlossener Player in der Taskbar. Lebt in der Now-Playing-Box, damit Reihenfolge und Symbolleiste gleich bleiben."""
+    slot_moved = Signal()  # der Platz der Pille wurde breiter oder schmaler; die Karte darüber bleibt mittig
 
     def __init__(self, ctx, box: QWidget):
         super().__init__(box)
@@ -1261,6 +1295,9 @@ class OnePill(QWidget):
         self._dragging = False
         self.popup: PlayerPopup | None = None
         self.hollow = False
+        self._home_width = 0  # Breite der Pille, solange ihr Platz für die Karte verbreitert ist
+        self._slot_wide = False
+        self._slot_animation: QVariantAnimation | None = None
         self.chosen = ""  # in der Karte gewählte App
         self._windows_media: dict | None = None  # was Windows als aktuell meldet
         self._all_sessions: list[dict] = []
@@ -1303,12 +1340,61 @@ class OnePill(QWidget):
             self.setGraphicsEffect(None)
 
     def snapshot(self) -> QPixmap:
-        """Bild der Pille, auch wenn sie gerade leer ist (für die Verwandlung zurück)."""
-        hollow = self.hollow
+        """Bild der Pille in ihrer normalen Breite, auch wenn sie gerade leer und ihr Platz breiter ist."""
+        hollow, size = self.hollow, self.size()
         self.set_hollow(False)
+        self.resize(self.home_width(), size.height())
         pixmap = self.grab()
+        self.resize(size)
         self.set_hollow(hollow)
         return pixmap
+
+    def home_width(self) -> int:
+        """Breite der Pille, wenn ihr Platz nicht für die Karte verbreitert ist."""
+        return self._home_width or self.box.width()
+
+    def widen(self, wide: bool, duration: int) -> None:
+        """Platz der Pille in der Taskbar weich auf Kartenbreite ziehen (wide) oder zurück. Eine Taskbar, die nur so
+        breit wie ihr Inhalt ist, wächst dabei mit; die Höhe bleibt. Seitenleisten bleiben, wie sie sind."""
+        if self._edge() in ("left", "right"):
+            return
+        if wide and not self._home_width:
+            self._home_width = self.box.width()
+        if not self._home_width:
+            return
+        target = max(self._home_width, CARD_WIDTH) if wide else self._home_width
+        animation = self._slot_animation
+        if animation is None:
+            animation = self._slot_animation = QVariantAnimation(self)
+            animation.setEasingCurve(QEasingCurve.Type.OutCubic)  # die Leiste gleitet, sie federt nicht
+            animation.valueChanged.connect(lambda value: self._set_slot(round(float(value))))
+            animation.finished.connect(self._slot_done)
+        animation.stop()
+        self._slot_wide = wide
+        if self.box.width() == target:  # schon richtig breit (etwa eine Leiste über die ganze Breite): nichts bewegen
+            self._slot_done()
+            return
+        if duration <= 0:
+            self._set_slot(target)
+            self._slot_done()
+            return
+        animation.setStartValue(float(self.box.width()))
+        animation.setEndValue(float(target))
+        animation.setDuration(duration)
+        animation.start()
+
+    def _set_slot(self, width: int) -> None:
+        self.box.setFixedWidth(width)
+        self.setGeometry(self.box.rect())
+        bar = self.window()
+        for name in ("_align_icons", "_fit_width"):  # mittige Icons neu verteilen, schmale Leiste mitwachsen lassen
+            if hasattr(bar, name):
+                getattr(bar, name)()
+        self.slot_moved.emit()
+
+    def _slot_done(self) -> None:
+        if not self._slot_wide:
+            self._home_width = 0  # wieder die normale Pille; ihre Breite bestimmt ab jetzt wieder die Box
 
     def set_style(self, style: str) -> None:
         self.style_name = style
@@ -1371,6 +1457,7 @@ class OnePill(QWidget):
             self.popup = PlayerPopup(self.ctx, getattr(self.window(), "theme_name", ""))
             self.window().destroyed.connect(self.popup.deleteLater)
             self.popup.front_changed.connect(self.choose)
+            self.slot_moved.connect(self.popup.follow_slot)
         if fresh or not self.popup.sessions:  # danach hält sessions_updated die Karten aktuell
             sessions = [self.media] if self.media else []
             self.popup.set_sessions(getattr(self.ctx.media, "last_sessions", None) or sessions)
