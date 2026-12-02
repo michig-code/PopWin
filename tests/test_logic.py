@@ -9032,6 +9032,14 @@ class DesktopRaisedAndQuietLog(unittest.TestCase):
 class SettingsLikeWindows(unittest.TestCase):
     """Einstellungen wie in Windows 11: links nur Kategorien, Kacheln zu den Unterseiten, Pfad oben, nichts doppelt."""
 
+    def test_search_hits_are_opaque(self):
+        ctx = ResetContext()
+        window = SettingsWindow(ctx)
+        window.apply_theme()
+        style = window.hits.styleSheet()
+        self.assertRegex(style, r"background: #[0-9a-f]{6};")  # deckend, ohne Alpha
+        self.assertEqual(window.hits.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
     def setUp(self):
         self.window = SettingsWindow(ResetContext())
         self.tabs = self.window.tabs

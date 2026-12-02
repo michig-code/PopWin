@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
     QGroupBox, QHBoxLayout, QLabel,
@@ -674,6 +674,9 @@ class SettingsWindow(NativeWindow):
         self.tabs.setCurrentIndex(self.overview_tab)
 
         self.hits = QListWidget(self, objectName="SearchHits")
+        self.hits.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.hits.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.hits.setTextElideMode(Qt.TextElideMode.ElideMiddle)  # lange Pfade in der Mitte kürzen
         self.hits.hide()
         self.hits.itemClicked.connect(self._open_hit)
         self.search.installEventFilter(self)
@@ -786,6 +789,7 @@ class SettingsWindow(NativeWindow):
 
     def apply_theme(self) -> None:
         super().apply_theme()
+        self._style_hits()
         qss = self.styleSheet()
         if "#SettingsHeader" not in qss:
             self.setStyleSheet(qss + "\n" + _SETTINGS_FALLBACK_QSS)
@@ -804,10 +808,21 @@ class SettingsWindow(NativeWindow):
         self._update_header(self.tabs.currentIndex())
 
     # --- Suche in den Einstellungen ------------------------------------------------
+    def _style_hits(self) -> None:
+        """Die Trefferliste liegt über dem Inhalt: deckend, sonst scheint das Fenster durch (Blur)."""
+        light = self.ctx.theme.mode == "light"
+        tint = (self.ctx.theme.tint() or "").lstrip("#")  # #RRGGBBAA wie bei set_blur
+        colour = QColor("#F3F3F3" if light else "#202020")
+        if len(tint) == 8 and int(tint[6:], 16) > 0:  # ein Theme mit eigenem Ton: dessen Farbe, nur deckend
+            colour = QColor("#" + tint[:6])
+        self.hits.setStyleSheet(f"#SearchHits {{ background: {colour.name()}; border: 1px solid "
+                                f"rgba(128, 128, 128, 0.45); border-radius: 8px; padding: 4px; }}")
+
     def _place_hits(self) -> None:
-        self.hits.setFixedWidth(max(260, self.search.width()))
+        self.hits.setFixedWidth(max(380, self.search.width()))  # Pfade wie „System › Start & Updates › …“
         self.hits.setFixedHeight(min(self.hits.count(), 9) * 32 + 8)
-        self.hits.move(self.search.mapTo(self, QPoint(0, self.search.height() + 4)))
+        corner = self.search.mapTo(self, QPoint(self.search.width(), self.search.height() + 4))
+        self.hits.move(max(4, corner.x() - self.hits.width()), corner.y())  # rechtsbündig unter dem Suchfeld
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -845,6 +860,7 @@ class SettingsWindow(NativeWindow):
             return
         for label, index, widget in self._matches(query):
             item = QListWidgetItem(label)
+            item.setToolTip(label)
             item.setData(Qt.ItemDataRole.UserRole, (index, widget))
             self.hits.addItem(item)
         if not self.hits.count():
