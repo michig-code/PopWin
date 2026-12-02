@@ -8705,6 +8705,33 @@ class OnePlayerLogic(unittest.TestCase):
             popup.dismiss()
             bar.close()
 
+    def test_floating_taskbar_holds_still_while_the_card_grows(self):
+        ctx = ResetContext()
+        ctx.windows = lambda: []
+        for field, value in (("dock_floating", True), ("media_style", "oneui_pill"), ("show_media", True)):
+            ctx.config.set_monitor(None, field, value)
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.show()
+        dock._area = (0, 800, 740, 56)
+        dock.media.update_media({"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True})
+        dock.media.show()
+        dock.apply_geometry()
+        narrow = dock._placed
+        pill = dock.media.one
+        placed = []
+        with unittest.mock.patch.object(win_api, "place_window", side_effect=lambda *a: placed.append(a[1:])):
+            self.assertTrue(dock.hold_wide(130))
+            centre = pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x()
+            for width in range(252, 382, 2):  # die Box wächst in geraden Schritten, das Fenster bleibt stehen
+                pill._set_slot(width)
+                self.assertEqual(pill.mapToGlobal(QPoint(pill.width() // 2, 0)).x(), centre)
+            self.assertEqual(len(placed), 1)
+            self.assertLessEqual(dock.backdrop_rect().width(), dock.width())
+            pill._set_slot(250)
+            dock.release_wide()
+        self.assertEqual(dock._placed, narrow)  # danach wieder genau so breit wie vorher
+        dock.close()
+
     def test_morph_bounces_only_away_from_the_bar(self):
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QPixmap

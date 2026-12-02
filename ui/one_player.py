@@ -1522,11 +1522,15 @@ class OnePill(QWidget):
         if not self._home_width:
             return
         target = max(self._home_width, CARD_WIDTH) if wide else self._home_width
+        bar = self.window()
+        if wide and hasattr(bar, "hold_wide"):  # Fenster der Leiste einmal auf Endbreite, dann wächst nur der Inhalt
+            bar.hold_wide(target - self.box.width())
         animation = self._slot_animation
         if animation is None:
             animation = self._slot_animation = QVariantAnimation(self)
             animation.setEasingCurve(QEasingCurve.Type.OutCubic)  # die Leiste gleitet, sie federt nicht
-            animation.valueChanged.connect(lambda value: self._set_slot(round(float(value))))
+            # gerade Schritte: der Inhalt steht mittig, ungerade ließen ihn um ein halbes Pixel hin und her springen
+            animation.valueChanged.connect(lambda value: self._set_slot(2 * round(float(value) / 2)))
             animation.finished.connect(self._slot_done)
         animation.stop()
         self._slot_wide = wide
@@ -1543,11 +1547,17 @@ class OnePill(QWidget):
         animation.start()
 
     def _set_slot(self, width: int) -> None:
-        """Ein Schritt beim Verbreitern: nur die Box und das Fenster der Leiste, so wenig Arbeit wie möglich pro Bild."""
+        """Ein Schritt beim Verbreitern. Hält die Leiste ihr Fenster fest (hold_wide), wächst nur ihr Inhalt."""
+        if width == self.box.width():
+            return
         self.box.setFixedWidth(width)
         self.box.updateGeometry()  # sonst rechnet das Layout der Leiste noch mit der alten Breite
         self.setGeometry(self.box.rect())
-        self._refit_bar()
+        bar = self.window()
+        if getattr(bar, "_held", False):
+            bar.recenter()  # nur Inhalt mittig halten und Hintergrund nachziehen, das Fenster bleibt, wie es ist
+        else:
+            self._refit_bar()
         self.slot_moved.emit()
 
     def _refit_bar(self) -> None:
@@ -1561,9 +1571,12 @@ class OnePill(QWidget):
             bar._fit_width()
 
     def _slot_done(self) -> None:
-        QTimer.singleShot(0, self._refit_bar)  # nach Qts eigenem Nachrechnen noch einmal messen, dann stimmt es sicher
         if not self._slot_wide:
             self._home_width = 0  # wieder die normale Pille; ihre Breite bestimmt ab jetzt wieder die Box
+            bar = self.window()
+            if hasattr(bar, "release_wide"):
+                bar.release_wide()  # einmal wieder genau so breit wie der Inhalt
+        QTimer.singleShot(0, self._refit_bar)  # nach Qts eigenem Nachrechnen noch einmal messen, dann stimmt es sicher
 
     def set_style(self, style: str) -> None:
         self.style_name = style
