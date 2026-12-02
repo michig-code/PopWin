@@ -203,6 +203,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,  # Nein im Setup: Knöpfe und Tastenkürzel weg, Nova wartet in den Einstellungen
         "hotkey": "ctrl+alt+n",
         "economy": "sparsam",
+        "summarize": True,  # lange Chats: älteren Teil zusammenfassen statt vergessen
         "from_search": True,
         "side": "right",
         "screen": "cursor",  # cursor, primary oder ein bestimmter Bildschirm

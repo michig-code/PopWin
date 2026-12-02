@@ -37,8 +37,59 @@ SENTENCE_END = re.compile(r"[.!?…:]+[\"')\]]*\s|\n+")
 PAUSE = re.compile(r"[,;]\s|\s-\s")
 
 
+class Summarizer(QThread):
+    """Fasst im Hintergrund den älteren Teil eines Chats zusammen. `done(chat_id, bis, text)`; leer bei Fehler."""
+    done = Signal(str, int, str)
+
+    def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None):
+        super().__init__(parent)
+        self.key, self.models, self.prompt, self.chat_id, self.end = key, models, prompt, chat_id, end
+
+    def run(self) -> None:
+        try:
+            from core.gemini_client import generate
+            text, _model = generate(self.key, self.models, self.prompt, SUMMARY_PROMPT)
+        except Exception as exc:  # ohne Zusammenfassung kürzt Nova wie bisher einfach von vorn
+            log.info("Chat nicht zusammengefasst: %s", exc)
+            text = ""
+        self.done.emit(self.chat_id, self.end, text or "")
+
+
 def is_key_error(message: str) -> bool:
     return "API-Key ist ungültig" in message
+
+
+SUMMARY_SLACK = 10  # so viele Nachrichten über der Grenze, bevor Nova zusammenfasst
+SUMMARY_MARK = "[Zusammenfassung des bisherigen Chats]"
+SUMMARY_PROMPT = (
+    "Fasse das folgende Gespräch zwischen dem Host und dir (Nova) knapp auf Deutsch zusammen, höchstens 200 Wörter. "
+    "Behalte Fakten über den Host, Entscheidungen, Ergebnisse und offene Aufgaben; lass Höflichkeiten weg. "
+    "Schreibe nur die Zusammenfassung.")
+
+
+def summary_plan(messages: list[dict], summarized: int, limit: int) -> tuple[int, int] | None:
+    """Welche Nachrichten (von, bis) jetzt in die Zusammenfassung wandern, oder None. Die neuere Hälfte der Grenze
+    bleibt wörtlich; das Ende liegt vor einer Nachricht des Hosts, damit Nova danach mit seiner Frage weitermacht."""
+    if len(messages) - summarized <= limit + SUMMARY_SLACK:
+        return None
+    end = len(messages) - limit // 2
+    while end > summarized and messages[end]["role"] != "user":
+        end -= 1
+    return (summarized, end) if end > summarized else None
+
+
+def history_entries(messages: list[dict], summary: str, summarized: int) -> list[tuple[str, str]]:
+    """(Rolle, Text) für die KI: erst die Zusammenfassung des älteren Teils, dann die neueren Nachrichten wörtlich."""
+    entries = []
+    if summary:
+        entries += [("user", f"{SUMMARY_MARK}\n{summary}"), ("model", "Verstanden, ich kenne den bisherigen Verlauf.")]
+        messages = messages[summarized:]
+    entries += [("user" if message["role"] == "user" else "model", message["text"]) for message in messages]
+    return entries
+
+
+def has_summary(contents: list) -> bool:
+    return bool(contents) and any((part.text or "").startswith(SUMMARY_MARK) for part in contents[0].parts)
 
 
 def trim_history(contents: list, limit: int) -> list:
@@ -342,6 +393,8 @@ class NovaController(QObject):
     user_message = Signal(str)
     finished = Signal()
     cleared = Signal()
+    history_changed = Signal()  # Chats im Verlauf neu, gelöscht, umbenannt oder angeheftet
+    summary_changed = Signal()
     artifacts_changed = Signal()
     notice = Signal(str, str, str)  # Titel, Meldung, Kennung des Artefakts
     connection_wanted = Signal(str)  # Nova bittet den Host, die Keys einer Verbindung einzutragen
@@ -403,13 +456,21 @@ class NovaController(QObject):
     def _run_on_main(self, call) -> None:
         call()
 
+    def history_limit(self) -> int:
+        return HISTORY_LIMITS.get(self.ctx.config.get("nova.economy"), HISTORY_LIMITS["sparsam"])
+
     def _history(self) -> list:
         from google.genai import types
-        if self.contents is None:  # nach einem Neustart kennt Nova den sichtbaren Chat wieder
-            self.contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part(text=m["text"])])
-                             for m in self.log.messages]
-        limit = HISTORY_LIMITS.get(self.ctx.config.get("nova.economy"), HISTORY_LIMITS["sparsam"])
-        self.contents = trim_history(self.contents, limit)
+        if self.contents is None:  # nach einem Neustart oder Chatwechsel kennt Nova den sichtbaren Chat wieder
+            chat = self.log.chat
+            self.contents = [types.Content(role=role, parts=[types.Part(text=text)])
+                             for role, text in history_entries(chat["messages"], chat.get("summary", ""),
+                                                               chat.get("summarized", 0))]
+        limit = self.history_limit()
+        if has_summary(self.contents):  # die Zusammenfassung bleibt vorn, gekürzt wird nur dahinter
+            self.contents = self.contents[:2] + trim_history(self.contents[2:], limit)
+        else:
+            self.contents = trim_history(self.contents, limit)
         return self.contents
 
     def ask(self, text: str) -> None:
@@ -504,6 +565,7 @@ class NovaController(QObject):
             turn.contents.append(types.Content(role="model", parts=[types.Part(text=turn.answer.strip())]))
         if turn.answer.strip() and not turn.discarded:
             self.log.add("nova", turn.answer.strip())
+            self._summarize_later()
         if self._speaking():
             self.speech.finish()
         turn.deleteLater()
@@ -519,7 +581,36 @@ class NovaController(QObject):
         if self._speaking():
             self.speech.stop()
 
-    def new_chat(self) -> None:
+    # --- Langer Chat: älteren Teil zusammenfassen --------------------------------------
+    def _summarize_later(self) -> None:
+        """Nach einer Antwort im Hintergrund: Ist der Chat zu lang geworden, fasst Nova den älteren Teil zusammen."""
+        if not self.ctx.config.get("nova.summarize", True) or getattr(self, "_summarizer", None) is not None:
+            return
+        chat = self.log.chat
+        plan = summary_plan(chat["messages"], chat.get("summarized", 0), self.history_limit())
+        key = self.api_key()
+        if plan is None or not key:
+            return
+        start, end = plan
+        lines = [f"{'Host' if m['role'] == 'user' else 'Nova'}: {m['text']}" for m in chat["messages"][start:end]]
+        before = chat.get("summary", "")
+        prompt = (f"Bisherige Zusammenfassung:\n{before}\n\n" if before else "") + "Neue Nachrichten:\n" + "\n".join(lines)
+        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self)
+        worker.done.connect(self._summarized)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _summarized(self, chat_id: str, end: int, text: str) -> None:
+        self._summarizer = None
+        if not text or chat_id != self.log.active_id:  # inzwischen anderer Chat: nichts überschreiben
+            return
+        self.log.set_summary(text.strip(), end)
+        if not self.busy:
+            self.contents = None  # beim nächsten Mal mit Zusammenfassung neu aufbauen
+        self.summary_changed.emit()
+
+    # --- Chats ---------------------------------------------------------------------------
+    def _drop_turn(self) -> None:
         self.cancel()
         turn = self.turn
         if turn:
@@ -532,8 +623,47 @@ class NovaController(QObject):
                     getattr(turn, name).disconnect(getattr(self, name))
         self.contents = None
         self.allowed_now.clear()
-        self.log.clear()
+
+    def new_chat(self) -> None:
+        """Plus: neuer Chat, der bisherige bleibt im Verlauf."""
+        self._drop_turn()
+        self.log.new()
         self.cleared.emit()
+        self.history_changed.emit()
+
+    def open_chat(self, chat_id: str) -> None:
+        """Einen Chat aus dem Verlauf wieder öffnen und darin weiterschreiben."""
+        if chat_id == self.log.active_id:
+            return
+        self._drop_turn()
+        self.log.open(chat_id)
+        self.cleared.emit()
+        self.history_changed.emit()
+
+    def rename_chat(self, chat_id: str, title: str) -> None:
+        self.log.rename(chat_id, title)
+        self.history_changed.emit()
+
+    def pin_chat(self, chat_id: str, pinned: bool) -> None:
+        self.log.pin(chat_id, pinned)
+        self.history_changed.emit()
+
+    def delete_chat(self, chat_id: str) -> None:
+        """Einen Chat löschen; war es der offene, beginnt ein neuer."""
+        if chat_id == self.log.active_id:
+            self._drop_turn()
+            self.log.delete(chat_id)
+            self.cleared.emit()
+        else:
+            self.log.delete(chat_id)
+        self.history_changed.emit()
+
+    def forget_all_chats(self) -> None:
+        """Datenschutz: alle Chats löschen."""
+        self._drop_turn()
+        self.log.delete_all()
+        self.cleared.emit()
+        self.history_changed.emit()
 
     @property
     def connections(self):

@@ -16,6 +16,7 @@ from ui.animation import is_reduced
 from ui.base import G, IconButton, PopupPanel, set_prop
 from ui.notification_panel import EDGE_GAP, plain_label
 from ui.nova_artifacts_view import ArtifactsView, ConnectionForm, NovaNotice
+from ui.nova_history_view import HistoryView
 from ui.nova_visuals import NovaOrb, NovaSpawn, classic_backdrop
 from ui.search_actions import VoiceInput
 
@@ -26,6 +27,12 @@ QPushButton#NovaTab {{ background: transparent; border: none; border-bottom: 2px
 QPushButton#NovaTab:hover {{ color: rgba(255, 255, 255, 0.9); }}
 QPushButton#NovaTab:checked {{ color: #ffffff; border-bottom: 2px solid {accent}; }}
 """
+HISTORY_STYLE = """
+#NovaChatRow {{ background: transparent; border-radius: 8px; }}
+#NovaChatRow:hover {{ background: rgba(255, 255, 255, 0.07); }}
+#NovaChatRow[active="true"] {{ background: rgba(255, 255, 255, 0.10); border-left: 2px solid {accent}; }}
+"""
+CHAT, ARTIFACTS, HISTORY = 0, 1, 2
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
 SLIDE_MS = 420
@@ -152,6 +159,7 @@ class NovaPanel(PopupPanel):
         self.reply: ChatText | None = None
         self.reply_text = ""
         self.greeting: QLabel | None = None
+        self.summary_note: QLabel | None = None
         self.cards: list[ApprovalCard] = []
         self._loaded = False
         self._stick = True
@@ -192,6 +200,9 @@ class NovaPanel(PopupPanel):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.area)
         self.pages.addWidget(self.artifacts)
+        self.history = HistoryView(ctx, self.nova)
+        self.history.opened.connect(lambda: self.show_page(CHAT))
+        self.pages.addWidget(self.history)
         self.body.addWidget(self.pages, 1)
         self.key_card = self._key_card()
         self.body.addWidget(self.key_card)
@@ -204,6 +215,7 @@ class NovaPanel(PopupPanel):
         self.nova.user_message.connect(self._on_user)
         self.nova.busy_changed.connect(self._on_busy)
         self.nova.cleared.connect(self._on_cleared)
+        self.nova.summary_changed.connect(self._show_summary)
         self.voice.state_changed.connect(self._on_recording)
         self.voice.text_ready.connect(self._dictated)
         self.voice.partial.connect(self._on_partial)
@@ -242,13 +254,13 @@ class NovaPanel(PopupPanel):
         return head
 
     def _tab_row(self) -> QWidget:
-        """Chat und Artefakte: zwei Seiten im selben Panel."""
+        """Chat, Artefakte und Verlauf: Seiten im selben Panel."""
         row_widget = QWidget()
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
         self.tabs = []
-        for index, label in enumerate(("Chat", "Artefakte")):
+        for index, label in enumerate(("Chat", "Artefakte", "Verlauf")):
             tab = QPushButton(label, objectName="NovaTab")
             tab.setCheckable(True)
             tab.setChecked(index == 0)
@@ -264,8 +276,10 @@ class NovaPanel(PopupPanel):
         self.pages.setCurrentIndex(index)
         for number, tab in enumerate(self.tabs):
             tab.setChecked(number == index)
-        if index == 1:
+        if index == ARTIFACTS:
             self.artifacts.rebuild()
+        elif index == HISTORY:
+            self.history.rebuild()
 
     def show_artifact(self, artifact_id: str) -> None:
         """Vom Hinweis aus: Nova öffnen und gleich das Artefakt zeigen, das etwas gefunden hat."""
@@ -354,10 +368,13 @@ class NovaPanel(PopupPanel):
         self.head_box.setContentsMargins(*((10, 4, 8, 4) if look else (0, 0, 0, 0)))
         self.orb.colors = self.spawn.colors = self.colors()
         self._backdrop = classic_backdrop(self.size(), self.devicePixelRatio(), self.colors()) if look else None
-        self.tab_row.setStyleSheet(TAB_STYLE.format(accent=self.colors()["accent"]))
-        self.tab_row.setVisible(bool(self.ctx.config.get("nova.artifacts_tab")))
-        if not self.tab_row.isVisible():
-            self.show_page(0)
+        accent = self.colors()["accent"]
+        self.tab_row.setStyleSheet(TAB_STYLE.format(accent=accent))
+        self.history.setStyleSheet(HISTORY_STYLE.format(accent=accent))
+        artifacts = bool(self.ctx.config.get("nova.artifacts_tab"))  # Chat und Verlauf sind immer da
+        self.tabs[ARTIFACTS].setVisible(artifacts)
+        if not artifacts and self.pages.currentIndex() == ARTIFACTS:
+            self.show_page(CHAT)
         self.panel.update()
 
     def eventFilter(self, watched, event) -> bool:
@@ -462,6 +479,7 @@ class NovaPanel(PopupPanel):
         self._loaded = True
         self._built_width = self.ctx.config.get("nova.width")
         self._built_look = self.look()
+        self._show_summary()
         for message in self.nova.log.messages:
             if message["role"] == "user":
                 self._add_user(message["text"])
@@ -471,8 +489,19 @@ class NovaPanel(PopupPanel):
             self.greeting = plain_label(GREETING, "Muted")
             self._add(self.greeting)
 
+    def _show_summary(self) -> None:
+        """Oben im Chat: Hinweis, dass Nova den älteren Teil nur noch als Zusammenfassung kennt."""
+        summary = self.nova.log.chat.get("summary", "")
+        if not summary or not self._loaded:
+            return
+        if self.summary_note is None:
+            self.summary_note = plain_label("Ältere Nachrichten sind zusammengefasst", "Muted")
+            self.summary_note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            self.list.insertWidget(0, self.summary_note)
+        self.summary_note.setToolTip(summary)
+
     def _clear_rows(self) -> None:
-        self.reply = self.greeting = None
+        self.reply = self.greeting = self.summary_note = None
         self.cards = []
         while self.list.count() > 1:
             item = self.list.takeAt(0)

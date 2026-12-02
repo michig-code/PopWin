@@ -112,7 +112,7 @@ from core import theme_manager
 from core.theme_manager import NOVA_CLASSICS, PRESETS
 from terminal.widget import PADDING, TerminalWidget
 from core.nova_brain import ChatLog, Memory
-from core.nova_controller import NovaTurn, is_key_error, strip_images, trim_history
+from core.nova_controller import NovaTurn, history_entries, is_key_error, strip_images, summary_plan, trim_history
 from core import nova_artifacts, nova_voice, nova_watch
 from core.nova_artifacts import ArtifactStore
 from core.nova_connections import Connections
@@ -1408,12 +1408,62 @@ class Nova(unittest.TestCase):
             path.write_text("kein json", encoding="utf-8")
             self.assertEqual(ChatLog(path).messages, [])
 
-    def test_saved_chat_stays_small(self):
+    def test_saved_chat_stays_bounded(self):
+        """Lange Chats bleiben ganz erhalten (Nova kennt sie über die Zusammenfassung), nur riesige werden gekappt."""
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(nova_brain, "MAX_CHAT_MESSAGES", 50):
+            log = ChatLog(Path(folder) / "chat.json")
+            for number in range(55):
+                log.add("user", str(number))
+            reloaded = ChatLog(Path(folder) / "chat.json").messages
+            self.assertEqual((len(reloaded), reloaded[0]["text"]), (50, "5"))
+
+    def test_chats_switch_rename_pin_and_delete(self):
         with tempfile.TemporaryDirectory() as folder:
             log = ChatLog(Path(folder) / "chat.json")
-            for number in range(nova_brain.SAVED_MESSAGES + 5):
-                log.add("user", str(number))
-            self.assertEqual(len(ChatLog(Path(folder) / "chat.json").messages), nova_brain.SAVED_MESSAGES)
+            log.new()  # leer: es entsteht kein zweiter leerer Chat
+            log.add("user", "Erster Chat")
+            first = log.active_id
+            log.new()
+            log.add("user", "Zweiter Chat")
+            second = log.active_id
+            self.assertNotEqual(first, second)
+            self.assertEqual(ChatLog(Path(folder) / "chat.json").active_id, second)  # bleibt über den Neustart offen
+            log.pin(first, True)
+            self.assertEqual([chat["id"] for chat in log.chats()], [first, second])  # angeheftet zuerst
+            log.rename(second, "  Umbenannt  ")
+            self.assertTrue(log.open(first))
+            self.assertEqual(log.messages[0]["text"], "Erster Chat")
+            self.assertEqual([chat["title"] for chat in log.chats()], ["Erster Chat", "Umbenannt"])
+            log.delete(first)  # der offene: danach ist ein neuer, leerer offen
+            self.assertEqual((log.messages, [chat["id"] for chat in log.chats()]), ([], [second]))
+            log.delete_all()
+            self.assertEqual(log.chats(), [])
+
+    def test_old_chat_file_becomes_the_first_chat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "chat.json"
+            path.write_text(json.dumps([{"role": "user", "text": "Alt"}, {"role": "nova", "text": "Ja"}]), encoding="utf-8")
+            log = ChatLog(path)
+            self.assertEqual([m["text"] for m in log.messages], ["Alt", "Ja"])
+            self.assertEqual([chat["title"] for chat in log.chats()], ["Alt"])
+            self.assertFalse(path.exists())
+
+    def test_summary_plan_keeps_the_recent_part(self):
+        chat = [{"role": "user" if n % 2 == 0 else "nova", "text": str(n)} for n in range(40)]
+        self.assertIsNone(summary_plan(chat[:30], 0, 24))  # 30 ≤ 24 + 10: noch nichts zu tun
+        start, end = summary_plan(chat, 0, 24)
+        self.assertEqual((start, end), (0, 28))  # die neuere Hälfte der Grenze bleibt wörtlich
+        self.assertEqual(chat[end]["role"], "user")  # danach geht es mit einer Frage des Hosts weiter
+        self.assertIsNone(summary_plan(chat, 28, 24))
+        self.assertEqual(summary_plan(chat + chat, 28, 24), (28, 68))
+
+    def test_history_starts_with_the_summary(self):
+        chat = [{"role": "user", "text": "a"}, {"role": "nova", "text": "b"}, {"role": "user", "text": "c"}]
+        self.assertEqual(history_entries(chat, "", 0), [("user", "a"), ("model", "b"), ("user", "c")])
+        entries = history_entries(chat, "Es ging um a und b.", 2)
+        self.assertEqual([role for role, _text in entries], ["user", "model", "user"])
+        self.assertIn("Es ging um a und b.", entries[0][1])
+        self.assertEqual(entries[-1], ("user", "c"))
 
     def test_prompt_holds_persona_rules_and_facts(self):
         with unittest.mock.patch.object(nova_brain, "CUSTOM_PERSONA", Path("nonexistent")):
@@ -1583,13 +1633,64 @@ class Nova(unittest.TestCase):
         self.panel._rebuild()
         self.assertEqual(self.panel.list.count() - 1, 2)
 
-    def test_new_chat_forgets_everything(self):
+    def test_new_chat_keeps_the_old_one_in_the_history(self):
         self.ctx.nova.log.add("user", "Hallo")
         self.ctx.nova._history()
         self.ctx.nova.new_chat()
         self.assertEqual(self.ctx.nova.log.messages, [])
+        self.assertEqual([chat["title"] for chat in self.ctx.nova.log.chats()], ["Hallo"])  # im Verlauf
         self.assertIsNone(self.ctx.nova.contents)
         self.assertEqual(self.panel.list.count() - 1, 1)  # nur die Begrüßung
+
+    def test_history_tab_opens_an_old_chat(self):
+        nova = self.ctx.nova
+        nova.log.add("user", "Alter Chat")
+        old = nova.log.active_id
+        nova.new_chat()
+        nova.log.add("user", "Neuer Chat")
+        self.panel.show_page(2)
+        rows = [row for row in self.panel.history.findChildren(QWidget) if row.objectName() == "NovaChatRow"]
+        self.assertEqual(len(rows), 2)
+        next(row for row in rows if row.chat_id == old).clicked.emit(old)
+        self.assertEqual((nova.log.active_id, self.panel.pages.currentIndex()), (old, 0))
+        self.assertIsNone(nova.contents)  # Nova baut den Verlauf des alten Chats neu auf
+        self.assertEqual([part.text for c in nova._history() for part in c.parts], ["Alter Chat"])
+
+    def test_summary_note_and_history_after_summarizing(self):
+        nova = self.ctx.nova
+        for number in range(4):
+            nova.log.add("user" if number % 2 == 0 else "nova", str(number))
+        nova.log.set_summary("Kurz gesagt: Zahlen.", 2)
+        self.panel._rebuild()
+        self.assertEqual(self.panel.summary_note.toolTip(), "Kurz gesagt: Zahlen.")
+        texts = [part.text for c in nova._history() for part in c.parts]
+        self.assertIn("Kurz gesagt: Zahlen.", texts[0])
+        self.assertEqual(texts[2:], ["2", "3"])
+
+    def test_long_chat_gets_summarized_in_the_background(self):
+        nova = self.ctx.nova
+        for number in range(40):
+            nova.log.add("user" if number % 2 == 0 else "nova", str(number))
+        seen = []
+        fake = lambda key, models, prompt, system: seen.append(prompt) or ("Zusammenfassung", "m")
+        with unittest.mock.patch("core.gemini_client.generate", fake), \
+                unittest.mock.patch.object(nova, "api_key", lambda: "key"):
+            nova._summarize_later()
+            worker = nova._summarizer
+            worker.wait(5000)
+            QApplication.processEvents()
+        self.assertIn("Host: 0", seen[0])
+        self.assertNotIn("Host: 28", seen[0])  # der neuere Teil bleibt wörtlich
+        self.assertEqual((nova.log.chat["summary"], nova.log.chat["summarized"]), ("Zusammenfassung", 28))
+        self.assertIsNone(nova._summarizer)
+
+    def test_summarized_answer_lands_only_in_its_own_chat(self):
+        nova = self.ctx.nova
+        nova.log.add("user", "a")
+        nova._summarized("anderer-chat", 1, "falsch")
+        self.assertEqual(nova.log.chat["summary"], "")
+        nova._summarized(nova.log.active_id, 1, "richtig")
+        self.assertEqual((nova.log.chat["summary"], nova.log.chat["summarized"]), ("richtig", 1))
 
     def test_every_classic_look_fills_all_colors(self):
         for name in NOVA_CLASSICS:

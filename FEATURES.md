@@ -37,6 +37,7 @@
 57. **Einstellungen wie in Windows 11:** neun Kategorien, Kacheln zu Unterseiten, klickbarer Pfad, nichts mehr doppelt.
 58. **Presets und Profile vereint:** Profile mit „Alle Einstellungen“, dauerhaft übernehmen, Export und Import.
 59. **Paket importieren für alle:** signierte .popwinpkg-Pakete, Vorschau, Rückfrage bei eigenen Änderungen, Rückgängig, Overlay in der EXE.
+60. **Nova-Chatverlauf:** Das Plus behält den alten Chat, Tab „Verlauf“ zum Weiterführen, Umbenennen, Anheften und Löschen; lange Chats fasst Nova zusammen.
 
 ## Ideen für später
 

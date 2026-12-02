@@ -1962,7 +1962,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.allow_input", "Maus und Tastatur benutzen, nach deiner Erlaubnis"))
         forget = QPushButton("Novas Gedächtnis löschen", objectName="Danger")
         forget.clicked.connect(self._forget_memory)
-        chat = QPushButton("Chat-Verlauf löschen", objectName="Secondary")
+        chat = QPushButton("Alle Nova-Chats löschen", objectName="Secondary")
         chat.clicked.connect(self._forget_chat)
         form.addRow(forget)
         form.addRow(chat)
@@ -1979,8 +1979,8 @@ class SettingsWindow(NativeWindow):
             self.ctx.nova.memory.clear()
 
     def _forget_chat(self) -> None:
-        if QMessageBox.question(self, "PopWin", "Den Chat-Verlauf mit Nova löschen?") == QMessageBox.StandardButton.Yes:
-            self.ctx.nova.new_chat()
+        if QMessageBox.question(self, "PopWin", "Alle Chats mit Nova löschen? Das lässt sich nicht rückgängig machen.") == QMessageBox.StandardButton.Yes:
+            self.ctx.nova.forget_all_chats()
 
     def _beta_page(self) -> Page:
         page = Page()
@@ -2324,6 +2324,10 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.listen_live", "Live zeigen, was Nova verstanden hat"))
         form.addRow(self._check("nova.listen_followup", "Fragt Nova zurück, hört sie gleich wieder zu"))
         page.note("Das Mikrofon ist nur offen, solange du sprichst. Ein Klick auf das Mikrofon heißt: fertig gesprochen.")
+        form = page.group("Chats")
+        form.addRow(self._check("nova.summarize", "Lange Chats zusammenfassen"))
+        page.note("Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den "
+                  "älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.")
         form = page.group("Artefakte")
         form.addRow(self._check("nova.artifacts_tab", "Tab „Artefakte“ im Nova-Panel"))
         form.addRow(self._check("nova.artifacts_notify", "Hinweis zeigen, wenn eine Überwachung etwas Neues findet"))
@@ -2338,7 +2342,7 @@ class SettingsWindow(NativeWindow):
                   "Windows-Anmeldespeicher, Nova sieht sie nie.")
         nova = self.tabs.addTab(hub, "Nova", G.NOVA, "Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen")
         for title, glyph, note, groups in (
-                ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Fragen aus der Suche", ("Chat",)),
+                ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche", ("Chat", "Chats")),
                 ("Stimme und Sprechen", G.VOLUME, "Ob und wie Nova spricht und zuhört", ("Stimme", "Sprechen")),
                 ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeit & Charakter",)),
                 ("Artefakte und Verbindungen", G.LIST, "Aufgaben, Notizen, Überwachungen und Dienste",

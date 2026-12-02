@@ -310,6 +310,21 @@ und die Qt-Teile ohne Bildschirm.
      läuft es wieder, die Pakete sind abgeschaltet und liegen in overlay-aus-…; die Diagnose nennt den Grund.
    - Nach einem Update der EXE sind alte Pakete abgeschaltet.
 
+## 13. Nova-Chatverlauf (Branch claude/nova-chatverlauf)
+
+1. Ein paar Nachrichten mit Nova schreiben, dann das Plus drücken: Ein neuer, leerer Chat beginnt. Im Tab „Verlauf“
+   steht der alte Chat mit Titel (erste Frage), Uhrzeit und Anzahl der Nachrichten.
+2. Den alten Chat im Verlauf anklicken: Er öffnet sich im Tab „Chat“. Weiterschreiben: Nova weiß, worum es ging.
+3. Rechtsklick auf einen Chat: Umbenennen, Anheften (steht danach oben, mit 📌), Lösen, Löschen. Den offenen Chat
+   löschen → ein neuer, leerer Chat ist offen.
+4. „Alle Chats löschen“ unten im Verlauf und Datenschutz › „Alle Nova-Chats löschen“: Rückfrage, danach ist der
+   Verlauf leer.
+5. Erster Start nach dem Update: Der bisherige Chat erscheint als erster Eintrag im Verlauf (aus `chat.json`).
+6. Langer Chat (bei „Sparsam“ mehr als etwa 34 Nachrichten): Nach einer Antwort steht oben im Chat „Ältere Nachrichten
+   sind zusammengefasst“, der Tooltip zeigt die Zusammenfassung. Nach etwas vom Anfang fragen: Nova weiß es noch.
+   Nova › Chat › „Lange Chats zusammenfassen“ aus: kein Hinweis, Nova vergisst den Anfang wie bisher.
+7. Ist der Tab „Artefakte“ abgeschaltet, sind „Chat“ und „Verlauf“ trotzdem da.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**
@@ -340,7 +355,7 @@ und die Qt-Teile ohne Bildschirm.
 3. **Build:** PyInstaller-Lauf, Größe und Startfähigkeit der `.exe` ungetestet.
 4. **Installer/Deinstaller:** Registry-Einträge, Autostart und Aufräumen nur durch Codelesen geprüft. Unter UAC/Nicht-Admin bitte beide Fälle testen.
 5. **`tests/test_logic.py`** kennt die übernommenen Features nicht und kann noch alte Annahmen enthalten (z. B. Version 3.6, Titelleiste). Ein Testlauf kann daher Fehlalarme melden und deckt Teil 8 nicht ab.
-6. **Persönliche Daten im Quellordner:** `nova/data/.env` (API-Key), `chat.json`, `memory.json`, `config/*.json` liegen im Ordner. Im Release sind sie ausgeschlossen. Wird der Ordner als ZIP geteilt, vorher entfernen und den Key erneuern.
+6. **Persönliche Daten im Quellordner:** `nova/data/.env` (API-Key), `chats/`, `memory.json`, `config/*.json` liegen im Ordner. Im Release sind sie ausgeschlossen. Wird der Ordner als ZIP geteilt, vorher entfernen und den Key erneuern.
 7. **OneDrive:** Der Projektordner liegt in OneDrive. Die Python-Umgebung liegt seit 4.5.0 bewusst außerhalb davon. Sync-Sperren können den Projektordner trotzdem verlangsamen. Für den Dauerbetrieb den Ordner außerhalb von OneDrive nutzen.
 8. **Schwache PCs, Mehr-Monitor-DPI und die neue Design-Optik** sind nur am echten Gerät beurteilbar.
 9. Hat ein PC schon eine PopWin-Ausgabe über 4.5.0 installiert, fragt das Setup nach „Trotzdem installieren“.
