@@ -9108,7 +9108,7 @@ class PackageImport(unittest.TestCase):
 
     SECRET = bytes(range(32))
 
-    def build(self, folder, files, base=None, deleted=(), version=2, sign=False, tamper=False):
+    def build(self, folder, files, base=None, deleted=(), version=2, sign=False, tamper=False, name="Test"):
         import hashlib
         import json
         import zipfile
@@ -9120,13 +9120,13 @@ class PackageImport(unittest.TestCase):
                 old = (base or {}).get(path)
                 entry["base_sha256"] = hashlib.sha256(old).hexdigest() if old is not None else None
             entries.append(entry)
-        manifest = {"format": pi.FORMAT, "version": version, "name": "Test", "files": entries, "deleted": list(deleted),
+        manifest = {"format": pi.FORMAT, "version": version, "name": name, "files": entries, "deleted": list(deleted),
                     "changelog": ["Neu"]}
         if sign:
             manifest = pi.sign_manifest(manifest, "test", self.SECRET)
         if tamper:
             manifest["name"] = "Verändert"
-        target = folder / "paket.popwinpkg"
+        target = folder / ("paket.popwinpkg" if name == "Test" else f"{name}.popwinpkg")
         with zipfile.ZipFile(target, "w") as archive:
             archive.writestr(pi.MANIFEST, json.dumps(manifest))
             for path, data in files.items():
@@ -9240,7 +9240,7 @@ class PackageImport(unittest.TestCase):
                 unittest.mock.patch("ui.package_dialog.PACKAGE_BACKUPS", folder / "backups"):
             dialog = PackageDialog(ctx, pi.read(path))
             self.assertFalse(dialog.go.isEnabled())  # unsigniert und eine eigene Änderung: erst entscheiden
-            choice = dialog.choices["ui/mine.py"]
+            choice = dialog.choices[(str(path), "ui/mine.py")]
             choice.setCurrentIndex(choice.findData(KEEP))
             self.assertFalse(dialog.go.isEnabled())
             dialog.trust.setChecked(True)
@@ -9252,6 +9252,39 @@ class PackageImport(unittest.TestCase):
         self.assertEqual((root / "ui" / "new.py").read_bytes(), b"frisch")
         self.assertTrue(path.exists())  # Original bleibt ab Werk liegen
         self.assertEqual(TAKE, "take")
+
+    def test_queue_orders_chained_packages_and_restarts_later(self):
+        from core import package_import as pi
+        from ui.package_dialog import PackageDialog
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "a.py").write_bytes(b"v1")
+        first, keys = self.build(folder, {"ui/a.py": b"v2"}, base={"ui/a.py": b"v1"}, sign=True, name="eins")
+        second, _ = self.build(folder, {"ui/a.py": b"v3"}, base={"ui/a.py": b"v2"}, sign=True, name="zwei")
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys):
+            packages = [pi.read(second), pi.read(first)]  # falsch herum gewählt
+        self.assertEqual([p.name for p in pi.chain_order(packages)], ["eins", "zwei"])
+        ctx = ResetContext()
+        backups = folder / "backups"
+        with unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch("ui.package_dialog.PACKAGE_BACKUPS", backups), \
+                unittest.mock.patch("ui.package_dialog.show_restart_hint") as hint:
+            dialog = PackageDialog(ctx, packages)
+            self.assertEqual([p.name for p in dialog.packages], ["eins", "zwei"])
+            self.assertEqual([c.kind for c in dialog.plans[1]], ["update"])  # baut auf „eins“ auf, keine Rückfrage
+            self.assertTrue(dialog.later.isEnabled())
+            dialog.shift(1, -1)  # von Hand umsortiert: „zwei“ zuerst passt dann nicht mehr zur Platte
+            self.assertEqual([c.kind for c in dialog.plans[0]], ["local"])
+            dialog.shift(0, 1)
+            ctx.restart_ui = unittest.mock.MagicMock()
+            dialog._import(restart=False)
+            ctx.restart_ui.assert_not_called()
+            hint.assert_called_once()
+        self.assertEqual((root / "ui" / "a.py").read_bytes(), b"v3")
+        self.assertEqual(pi.restart_pending(backups), ["eins", "zwei"])
+        pi.clear_restart_pending(backups)
+        self.assertEqual(pi.restart_pending(backups), [])
 
     def test_double_click_argument(self):
         self.assertEqual(popwin_main.package_argument(["main.py", "--import-package", r"C:\x\a.popwinpkg"]),

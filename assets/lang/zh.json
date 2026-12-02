@@ -1893,5 +1893,17 @@
   "Songtext verschieben": "调整歌词时间",
   "Gemerkte Songtexte löschen": "删除已保存的歌词",
   "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "歌词只在播放音乐时显示在媒体小组件、“歌词”小组件和播放器卡片中。为此会把标题和艺人发送到 LRCLIB (lrclib.net)；找到的歌词保存在这台电脑上。正值会让落后的歌词提前。点击某一行会跳到那里。",
-  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "打开应用时移除其通知"
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "打开应用时移除其通知",
+  "Weitere Pakete hinzufügen …": "添加更多包 …",
+  "oder hierher ziehen": "或拖到这里",
+  "Integrieren, später neu starten": "集成，稍后重启",
+  "{} Pakete importieren": "导入 {} 个包",
+  "Früher integrieren": "提前集成",
+  "Später integrieren": "延后集成",
+  "Aus der Liste nehmen": "从列表移除",
+  "Schon integriert: {}": "已集成：{}",
+  "Neustart ausstehend": "等待重启",
+  "Jetzt neu starten": "立即重启",
+  "Integriert, wirkt nach dem Neustart von PopWin: {}": "已集成，PopWin 重启后生效：{}",
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "一次导入多个包：在文件对话框中多选、继续双击其他包，或把它们拖到导入窗口。PopWin 会按依赖顺序排列。"
 }

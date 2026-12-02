@@ -2684,6 +2684,17 @@ class SettingsWindow(NativeWindow):
         undoing.clicked.connect(lambda: self.ctx.undo_package())
         form.addRow(undoing)
         form.addRow(self._check("packages.delete_source", "Original-Paket nach dem Import löschen"))
+        from core import package_import
+        from core.paths import PACKAGE_BACKUPS
+        waiting = package_import.restart_pending(PACKAGE_BACKUPS)
+        if waiting:  # integriert, aber PopWin läuft noch mit dem alten Stand
+            form.addRow(page.text(i18n.translate("Integriert, wirkt nach dem Neustart von PopWin: {}").replace(
+                "{}", ", ".join(waiting))))
+            now = QPushButton("Jetzt neu starten", objectName="Primary")
+            now.clicked.connect(self.ctx.restart_ui)
+            form.addRow(now)
+        page.note("Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den "
+                  "Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.")
 
         form = page.group("Beenden")
         restart = QPushButton("PopWin neu starten", objectName="Secondary")

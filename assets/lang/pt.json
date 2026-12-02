@@ -1893,5 +1893,17 @@
   "Songtext verschieben": "Deslocar a letra",
   "Gemerkte Songtexte löschen": "Excluir letras salvas",
   "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "As letras aparecem no widget de mídia, no widget “Letra” e no cartão do player, só com música. Para isso, título e artista vão para o LRCLIB (lrclib.net); as letras encontradas ficam neste PC. Mais adianta a letra se ela estiver atrasada. Um clique numa linha pula para lá.",
-  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remover as notificações de um app ao abri-lo"
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remover as notificações de um app ao abri-lo",
+  "Weitere Pakete hinzufügen …": "Adicionar mais pacotes …",
+  "oder hierher ziehen": "ou arraste-os para cá",
+  "Integrieren, später neu starten": "Integrar, reiniciar depois",
+  "{} Pakete importieren": "Importar {} pacotes",
+  "Früher integrieren": "Integrar antes",
+  "Später integrieren": "Integrar depois",
+  "Aus der Liste nehmen": "Remover da lista",
+  "Schon integriert: {}": "Já integrados: {}",
+  "Neustart ausstehend": "Reinício pendente",
+  "Jetzt neu starten": "Reiniciar agora",
+  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integrado, vale após reiniciar o PopWin: {}",
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Vários pacotes de uma vez: escolha vários na janela de arquivos, clique duas vezes em mais ou arraste-os para a janela de importação. O PopWin os ordena conforme dependem uns dos outros."
 }

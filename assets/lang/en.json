@@ -1893,5 +1893,17 @@
   "Songtext verschieben": "Shift lyrics",
   "Gemerkte Songtexte löschen": "Delete saved lyrics",
   "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Lyrics appear in the media widget, the “Lyrics” widget and the player card, for music only. Title and artist are sent to LRCLIB (lrclib.net); lyrics found stay on this PC. Plus moves the lyrics earlier if they lag behind. Clicking a line jumps there.",
-  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remove an app's notifications when you open it"
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Remove an app's notifications when you open it",
+  "Weitere Pakete hinzufügen …": "Add more packages …",
+  "oder hierher ziehen": "or drag them here",
+  "Integrieren, später neu starten": "Integrate, restart later",
+  "{} Pakete importieren": "Import {} packages",
+  "Früher integrieren": "Integrate earlier",
+  "Später integrieren": "Integrate later",
+  "Aus der Liste nehmen": "Remove from the list",
+  "Schon integriert: {}": "Already integrated: {}",
+  "Neustart ausstehend": "Restart pending",
+  "Jetzt neu starten": "Restart now",
+  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integrated, takes effect after PopWin restarts: {}",
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Several packages at once: select several in the file dialog, double-click more, or drag them onto the import dialog. PopWin orders them the way they build on each other."
 }

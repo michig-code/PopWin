@@ -197,6 +197,9 @@ class PopWinApp(QObject):
             win_api.ensure_start_menu_entry(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
             win_api.move_autostart_link(*app_shortcut("main"))
             win_api.register_package_type(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
+            from core import package_import
+            from core.paths import PACKAGE_BACKUPS
+            package_import.clear_restart_pending(PACKAGE_BACKUPS)  # jetzt läuft der neue Stand
         except Exception as exc:  # die Oberfläche darf daran nie scheitern
             log.warning("Startmenü-Eintrag nicht anlegbar: %s", exc)
         try:  # Doppelklick auf ein Paket, während PopWin läuft

@@ -1893,5 +1893,17 @@
   "Songtext verschieben": "Songtext verschieben",
   "Gemerkte Songtexte löschen": "Gemerkte Songtexte löschen",
   "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.",
-  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Beim Öffnen einer App ihre Benachrichtigungen entfernen"
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Beim Öffnen einer App ihre Benachrichtigungen entfernen",
+  "Weitere Pakete hinzufügen …": "Weitere Pakete hinzufügen …",
+  "oder hierher ziehen": "oder hierher ziehen",
+  "Integrieren, später neu starten": "Integrieren, später neu starten",
+  "{} Pakete importieren": "{} Pakete importieren",
+  "Früher integrieren": "Früher integrieren",
+  "Später integrieren": "Später integrieren",
+  "Aus der Liste nehmen": "Aus der Liste nehmen",
+  "Schon integriert: {}": "Schon integriert: {}",
+  "Neustart ausstehend": "Neustart ausstehend",
+  "Jetzt neu starten": "Jetzt neu starten",
+  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Integriert, wirkt nach dem Neustart von PopWin: {}",
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen."
 }

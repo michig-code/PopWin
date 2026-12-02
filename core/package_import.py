@@ -15,6 +15,7 @@ import base64
 import difflib
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -25,6 +26,7 @@ from pathlib import Path, PurePosixPath
 
 from core import ed25519
 
+log = logging.getLogger(__name__)
 FORMAT = "popwin-feature"
 MANIFEST = "popwin-feature.json"
 SUFFIX = ".popwinpkg"
@@ -182,13 +184,21 @@ def read(source: Path) -> Package:
 
 
 # --- Plan ----------------------------------------------------------------------------------
-def plan(package: Package, root: Path) -> list[Change]:
-    """Was der Import an jeder Datei täte. „local“ heißt: selbst geändert, der Mensch entscheidet."""
+def _current(root: Path, path: str, pending: dict[str, bytes | None] | None) -> bytes | None:
+    """Stand einer Datei: wie ihn frühere Pakete der Warteschlange hinterlassen, sonst wie er auf der Platte liegt."""
+    if pending is not None and path in pending:
+        return pending[path]
+    target = root / path
+    return target.read_bytes() if target.is_file() else None
+
+
+def plan(package: Package, root: Path, pending: dict[str, bytes | None] | None = None) -> list[Change]:
+    """Was der Import an jeder Datei täte. „local“ heißt: selbst geändert, der Mensch entscheidet. `pending`: Stände,
+    die Pakete davor in der Warteschlange schon schreiben (Pfad -> Inhalt, None = gelöscht)."""
     changes = []
     entries = {entry["path"]: entry for entry in package.manifest["files"]}
     for path, data in package.files.items():
-        target = root / path
-        local = target.read_bytes() if target.is_file() else None
+        local = _current(root, path, pending)
         entry = entries[path]
         if local is None:
             kind = "new"
@@ -201,10 +211,66 @@ def plan(package: Package, root: Path) -> list[Change]:
             kind = "update"  # Format 1 kennt den Ausgangsstand nicht
         changes.append(Change(path, kind, local, data))
     for path in package.deleted:
-        target = root / path
-        if target.is_file():
-            changes.append(Change(path, "delete", target.read_bytes(), None))
+        local = _current(root, path, pending)
+        if local is not None:
+            changes.append(Change(path, "delete", local, None))
     return sorted(changes, key=lambda change: change.path)
+
+
+def after(changes: list[Change], keep: set[str], pending: dict[str, bytes | None]) -> dict[str, bytes | None]:
+    """Stände nach diesem Paket, für die Vorschau des nächsten in der Warteschlange."""
+    result = dict(pending)
+    for change in changes:
+        if change.kind != "same" and change.path not in keep:
+            result[change.path] = change.incoming
+    return result
+
+
+def chain_order(packages: list[Package]) -> list[Package]:
+    """Reihenfolge, in der die Pakete aufeinander aufbauen: B kommt nach A, wenn B als Ausgangsstand einer Datei genau
+    das erwartet, was A dort hinschreibt. Sonst bleibt die bisherige Reihenfolge (stabil)."""
+    produced = [{entry["path"]: entry.get("sha256") for entry in pkg.manifest.get("files", [])} for pkg in packages]
+    needs = [{entry["path"]: entry.get("base_sha256") for entry in pkg.manifest.get("files", [])} for pkg in packages]
+    before = {index: set() for index in range(len(packages))}
+    for later, wanted in enumerate(needs):
+        for earlier, made in enumerate(produced):
+            if earlier != later and any(base and made.get(path) == base for path, base in wanted.items()):
+                before[later].add(earlier)
+    ordered: list[int] = []
+    waiting = list(range(len(packages)))
+    while waiting:
+        ready = next((i for i in waiting if not (before[i] - set(ordered))), waiting[0])  # Kreis: einfach weiter
+        ordered.append(ready)
+        waiting.remove(ready)
+    return [packages[index] for index in ordered]
+
+
+# --- Neustart ausstehend --------------------------------------------------------------------
+PENDING_FILE = "neustart-ausstehend.json"
+
+
+def mark_restart_pending(backups: Path, names: list[str]) -> None:
+    """Pakete sind integriert, PopWin läuft aber noch mit dem alten Stand."""
+    target = Path(backups) / PENDING_FILE
+    known = restart_pending(backups)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(known + [n for n in names if n not in known], ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        log.info("Neustart-Merker nicht gespeichert: %s", exc)
+
+
+def restart_pending(backups: Path) -> list[str]:
+    try:
+        names = json.loads((Path(backups) / PENDING_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(name) for name in names] if isinstance(names, list) else []
+
+
+def clear_restart_pending(backups: Path) -> None:
+    """Beim Start: Jetzt läuft der neue Stand."""
+    (Path(backups) / PENDING_FILE).unlink(missing_ok=True)
 
 
 def diff_text(change: Change, context: int = 3) -> str:

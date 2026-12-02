@@ -718,6 +718,8 @@ SHELL_INTEGRATION_KEYS = (
     r"Software\Classes\Directory\shell\PopWinExplorer",
     r"Software\Classes\Directory\Background\shell\PopWinExplorer",
     r"Software\Classes\PopWin.Editor",
+    r"Software\Classes\PopWin.Package",  # Doppelklick auf .popwinpkg (core/win_api.register_package_type)
+    r"Software\Classes\.popwinpkg",
 )
 OPEN_WITH_ID = "PopWin.Editor"
 OPEN_WITH_TYPES = (".txt", ".md", ".log", ".ini", ".json", ".csv", ".ps1", ".xml")

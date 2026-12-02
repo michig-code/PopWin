@@ -1893,5 +1893,17 @@
   "Songtext verschieben": "Şarkı sözünü kaydır",
   "Gemerkte Songtexte löschen": "Kayıtlı şarkı sözlerini sil",
   "Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.": "Şarkı sözleri yalnızca müzikte medya widget'ında, “Şarkı sözü” widget'ında ve oynatıcı kartında görünür. Bunun için başlık ve sanatçı LRCLIB'e (lrclib.net) gönderilir; bulunan sözler bu bilgisayarda kalır. Artı, geride kalan sözleri öne alır. Bir satıra tıklamak oraya atlar.",
-  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Bir uygulamayı açınca bildirimlerini kaldır"
+  "Beim Öffnen einer App ihre Benachrichtigungen entfernen": "Bir uygulamayı açınca bildirimlerini kaldır",
+  "Weitere Pakete hinzufügen …": "Başka paket ekle …",
+  "oder hierher ziehen": "veya buraya sürükle",
+  "Integrieren, später neu starten": "Entegre et, sonra yeniden başlat",
+  "{} Pakete importieren": "{} paketi içe aktar",
+  "Früher integrieren": "Daha önce entegre et",
+  "Später integrieren": "Daha sonra entegre et",
+  "Aus der Liste nehmen": "Listeden çıkar",
+  "Schon integriert: {}": "Zaten entegre edildi: {}",
+  "Neustart ausstehend": "Yeniden başlatma bekleniyor",
+  "Jetzt neu starten": "Şimdi yeniden başlat",
+  "Integriert, wirkt nach dem Neustart von PopWin: {}": "Entegre edildi, PopWin yeniden başlayınca etkin olur: {}",
+  "Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.": "Aynı anda birden çok paket: dosya penceresinde birkaçını seç, başkalarına çift tıkla ya da içe aktarma penceresine sürükle. PopWin onları birbirine dayandıkları sıraya koyar."
 }

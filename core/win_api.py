@@ -2105,19 +2105,29 @@ _PACKAGE_ID = "PopWin.Package"
 
 
 def register_package_type(program: str, arguments: str, icon: str) -> None:
-    """.popwinpkg-Dateien per Doppelklick importieren. Nur für diesen Benutzer (HKCU), ohne Adminrechte."""
+    """.popwinpkg-Dateien per Doppelklick importieren, mit PopWin-Logo. Nur für diesen Benutzer (HKCU), ohne
+    Adminrechte. Hat sich etwas geändert, erfährt der Explorer es sofort (Symbole ohne Neuanmeldung)."""
     root = rf"Software\Classes\{_PACKAGE_ID}"
     from core.paths import PACKAGE_FLAG
     command = f'"{program}" {arguments} {PACKAGE_FLAG} "%1"'.replace("  ", " ")
+    wanted = {r"Software\Classes\.popwinpkg": _PACKAGE_ID, root: "PopWin-Paket", root + r"\DefaultIcon": icon,
+              root + r"\shell\open\command": command}
+    changed = False
     try:
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.popwinpkg") as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, _PACKAGE_ID)
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "PopWin-Paket")
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root + r"\DefaultIcon") as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, icon)
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root + r"\shell\open\command") as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+        for path, value in wanted.items():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                    if winreg.QueryValueEx(key, "")[0] == value:
+                        continue
+            except OSError:
+                pass
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+            changed = True
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.popwinpkg\OpenWithProgids") as key:
+            winreg.SetValueEx(key, _PACKAGE_ID, 0, winreg.REG_NONE, b"")  # auch unter „Öffnen mit“
+        if changed:
+            shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED: Explorer lädt Symbole neu
     except OSError as exc:
         log.debug("Dateityp .popwinpkg nicht eingetragen: %s", exc)
 

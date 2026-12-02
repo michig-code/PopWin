@@ -345,6 +345,17 @@ und die Qt-Teile ohne Bildschirm.
    Zahl verschwindet, auch Glocke/Topbar-Zähler und das Benachrichtigungs-Panel zeigen sie nicht mehr.
 2. Einstellungen › Benachrichtigungen › „Beim Öffnen einer App ihre Benachrichtigungen entfernen“ aus: Zahl bleibt.
 
+## 16. Mehrere Pakete, später neu starten, Doppelklick
+
+1. Explorer: Eine .popwinpkg-Datei zeigt das PopWin-Logo (nach dem ersten Start von PopWin, ggf. Explorer einmal
+   neu öffnen). Doppelklick öffnet den Import-Dialog.
+2. Hat Windows für .popwinpkg schon eine andere App gemerkt: Rechtsklick › Öffnen mit › PopWin, „Immer“ ankreuzen.
+3. Zwei Pakete (z. B. 22 und 23) im Dateidialog zusammen wählen, auch absichtlich falsch herum: Der Dialog zeigt
+   „2 Pakete importieren“ in der richtigen Reihenfolge, ohne Rückfragen. Mit ↑/↓ umsortieren, mit ✕ entfernen.
+4. Bei offenem Dialog ein weiteres Paket doppelklicken oder auf den Dialog ziehen: Es kommt dazu.
+5. „Integrieren, später neu starten“: Hinweis „Neustart ausstehend“ unten rechts mit „Jetzt neu starten“; dieselbe
+   Zeile unter Einstellungen › Start & Updates › Pakete. Nach dem Neustart ist beides weg und die Pakete wirken.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**
