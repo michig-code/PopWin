@@ -850,6 +850,55 @@ class CardSwap(QWidget):
         painter.end()
 
 
+PILL_LOOKS = {"oneui_pill": "One UI: Pille mit Titel", "oneui_slim": "One UI: nur Cover",
+              "full": "Klassisch: Cover, Titel und Knöpfe", "compact": "Klassisch: Titel und Knöpfe"}
+CARD_LOOKS = {"waves": "One UI Wellen", "color": "Farbkarte", "compact": "Kompakt"}
+
+
+def player_menu(ctx, parent: QWidget, theme_name: str = "", bar=None):
+    """Rechtsklick auf die Pille oder die Karte: die Player-Einstellungen direkt zum Umschalten."""
+    menu = themed_menu(ctx, parent, theme_name)
+    config = ctx.config
+    options = config.get("player") or {}
+
+    def choices(title: str, items: dict, current, store) -> None:
+        sub = menu.addMenu(i18n.translate(title))
+        for value, label in items.items():
+            action = sub.addAction(i18n.translate(label))
+            action.setCheckable(True)
+            action.setChecked(value == current)
+            action.triggered.connect(lambda _=False, v=value: store(v))
+
+    def toggle(target, label: str, key: str, default: bool = True) -> None:
+        action = target.addAction(i18n.translate(label))
+        action.setCheckable(True)
+        action.setChecked(bool(options.get(key, default)))
+        action.triggered.connect(lambda checked, k=key: config.set(f"player.{k}", checked))
+
+    screen = getattr(bar, "screen_id", None)
+    if bar is not None and hasattr(bar, "option"):
+        choices("Aussehen des Players", PILL_LOOKS, bar.option("media_style"),
+                lambda v: config.set_monitor(screen, "media_style", v))
+    choices("Aufgeklappte Karte", CARD_LOOKS, options.get("card", "waves"), lambda v: config.set("player.card", v))
+    toggle(menu, "Mehrere Apps gestapelt zeigen", "stacked")
+    opening = menu.addMenu(i18n.translate("Öffnen"))
+    toggle(opening, "Öffnen per Klick", "open_click")
+    toggle(opening, "Öffnen beim Verweilen", "open_hover")
+    toggle(opening, "Öffnen durch Hochziehen", "open_drag", False)
+    buttons = menu.addMenu(i18n.translate("Knöpfe"))
+    for key, label in (("seek", "Spul-Leiste mit Zeiten"), ("shuffle", "Knopf Zufallswiedergabe"),
+                       ("repeat", "Knopf Wiederholen"), ("plus", "Knopf „+“ (zur Playlist)"),
+                       ("device", "Audiogerät oben in der Karte")):
+        toggle(buttons, label, key)
+    choices("Knöpfe, die die App nicht kann", {"grey": "Ausgegraut zeigen", "hide": "Ausblenden"},
+            options.get("missing", "grey"), lambda v: config.set("player.missing", v))
+    menu.addSeparator()
+    menu.addAction(i18n.translate("Player-Einstellungen …"), lambda: ctx.open_settings_at("Player (One UI)"))
+    if bar is not None:
+        menu.addAction(i18n.translate("Taskbar-Einstellungen"), lambda: ctx.open_settings_at("Taskbar"))
+    return menu
+
+
 class GrowLayer(QWidget):
     """Die Pille verwandelt sich in die Karte: Ihr Bild blendet in die Karte über, während der sichtbare Ausschnitt von
     der Pille zur Karte wächst. Ersetzt die frühere Fenstermaske, die unter Windows manchmal Bildreste hinterließ."""
@@ -1065,18 +1114,16 @@ class PlayerPopup(PopupPanel):
         stack = self._card_rect().toRect()
         pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
         room = anchor.screen().availableGeometry()
-        bar = anchor.window()
-        bar_rect = QRect(bar.mapToGlobal(QPoint(0, 0)), bar.size())
         x, y = self.x(), self.y()
-        # Die große Karte sitzt bündig auf der Leiste, wie aus ihr herausgedrückt.
+        # Die große Karte steht genau dort, wo die Pille ist, und ragt von dort über die Leiste hinaus.
         if edge == "left":
-            x = bar_rect.right() + 1 - card.left()
+            x = pill.left() - card.left()
         elif edge == "right":
-            x = bar_rect.left() - 1 - card.right()
+            x = pill.right() - card.right()
         elif edge == "top":
-            y = bar_rect.bottom() + 1 - card.top()
+            y = pill.top() - card.top()
         else:
-            y = bar_rect.top() - 1 - card.bottom()
+            y = pill.bottom() - card.bottom()
         if edge in ("left", "right"):
             y = pill.center().y() - card.center().y()
             y = min(max(y, room.top() + 4 - stack.top()), room.bottom() - 4 - stack.bottom())
@@ -1244,6 +1291,13 @@ class PlayerPopup(PopupPanel):
                 anchor.widen(False, 0)  # ohne Schließ-Animation versteckt: Platz sofort zurück
         self._set_margins((BOUNCE_ROOM,) * 4)
         super().hideEvent(event)
+
+    def contextMenuEvent(self, event) -> None:
+        anchor = getattr(self, "_anchor", None)
+        bar = anchor.window() if anchor is not None else None
+        menu = player_menu(self.ctx, self, getattr(self, "theme_name", ""), bar)
+        menu.popup(event.globalPos())
+        event.accept()
 
     def mousePressEvent(self, event) -> None:
         """Klick auf die (leere) Pillen-Stelle schließt die Karte, falls Windows den Klick nicht durchreicht."""
@@ -1490,6 +1544,12 @@ class OnePill(QWidget):
     def leaveEvent(self, event) -> None:
         self._hover.stop()
         super().leaveEvent(event)
+
+    def contextMenuEvent(self, event) -> None:
+        bar = self.window()
+        menu = player_menu(self.ctx, self, getattr(bar, "theme_name", ""), bar)
+        menu.popup(event.globalPos())
+        event.accept()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

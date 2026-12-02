@@ -8705,6 +8705,19 @@ class OnePlayerLogic(unittest.TestCase):
             popup.dismiss()
             bar.close()
 
+    def test_right_click_lists_player_settings(self):
+        from core import i18n
+        ctx = ResetContext()
+        host = QWidget()  # muss leben bleiben, sonst nimmt Qt das Menü gleich mit
+        menu = one_player.player_menu(ctx, host)
+        named = {action.text(): action for action in menu.actions()}
+        self.assertIn(i18n.translate("Player-Einstellungen …"), named)
+        named[i18n.translate("Mehrere Apps gestapelt zeigen")].trigger()
+        self.assertFalse(ctx.config.get("player.stacked"))
+        card = named[i18n.translate("Aufgeklappte Karte")].menu()
+        next(action for action in card.actions() if action.text() == i18n.translate("Farbkarte")).trigger()
+        self.assertEqual(ctx.config.get("player.card"), "color")
+
     def test_taskbar_widens_under_the_card(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)
@@ -8721,7 +8734,8 @@ class OnePlayerLogic(unittest.TestCase):
         pill.toggle()
         self.assertEqual(box.width(), one_player.CARD_WIDTH)  # der Platz der Pille wird so breit wie die Karte
         front = popup.cards[0]
-        self.assertEqual(front.mapToGlobal(QPoint(0, front.height())).y(), bar.mapToGlobal(QPoint(0, 0)).y())  # bündig
+        # die große Karte steht dort, wo die Pille ist, und ragt nach oben über die Leiste hinaus
+        self.assertEqual(front.mapToGlobal(QPoint(0, front.height())).y(), pill.mapToGlobal(QPoint(0, pill.height())).y())
         popup.dismiss()
         self.assertEqual((box.width(), pill.width()), (250, 250))
         self.assertEqual(pill.snapshot().width(), 250)
