@@ -8588,6 +8588,30 @@ class HolidaysAndCalendar(unittest.TestCase):
         self.assertEqual(wheel_months(0, -40), (0, -40))  # Touchpad: kleine Schritte sammeln sich
         self.assertEqual(wheel_months(-80, -40), (1, 0))
 
+    def test_new_appointment_goes_to_windows(self):
+        from datetime import date as day_type, datetime as moment
+        from PySide6.QtTest import QTest
+        from core import calendar_events
+        text = calendar_events.ics_text(day_type(2026, 12, 24), moment(2026, 12, 2, 8, 0))
+        self.assertIn("DTSTART;VALUE=DATE:20261224", text)
+        self.assertIn("DTEND;VALUE=DATE:20261225", text)  # ganztägig: bis zum nächsten Tag
+        self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        calendar = ctx.calendar
+        calendar.show_today(load=False)
+        opened = []
+        with unittest.mock.patch.object(calendar_events, "_show_add", side_effect=OSError("kein Fenster")), \
+                unittest.mock.patch.object(win_api, "shell_open", side_effect=lambda target, *a: opened.append(target)):
+            cell = calendar.cells[10]
+            QTest.mouseDClick(cell, Qt.MouseButton.LeftButton)
+            calendar._adder.wait(3000)
+            QApplication.processEvents()
+            self.assertTrue(opened and opened[-1].endswith(f"{calendar._days[10]:%Y-%m-%d}.ics"))  # Ersatzweg: .ics
+            self.assertEqual(calendar.selected, calendar._days[10])
+            calendar._open_calendar_app()
+            self.assertEqual(opened[-1], calendar_events.CALENDAR_APP)
+
     def test_calendar_opens_centred_and_slides(self):
         ctx = ResetContext()
         ctx.config.set("calendar.appointments", False)

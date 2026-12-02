@@ -10,10 +10,11 @@ from PySide6.QtWidgets import (
 )
 
 from core import i18n
-from core.calendar_events import AppointmentLoader
+from core import win_api
+from core.calendar_events import CALENDAR_APP, AppointmentAdder, AppointmentLoader
 from core.holidays import holidays, iso_week, month_grid
 from ui.animation import duration_of
-from ui.base import G, IconButton, PopupPanel, set_prop
+from ui.base import G, IconButton, PopupPanel, set_prop, themed_menu
 
 MAX_ROWS = 6  # so viele Termine stehen unter dem Kalender, der Rest als „… und N weitere“
 WEEK_WIDTH = 28  # Spalte mit der Kalenderwoche
@@ -71,6 +72,21 @@ class MonthSlide(QWidget):
         painter.setOpacity(0.4 + self.progress * 0.6)
         painter.drawPixmap(QRectF(0, shift - direction * height, self.width(), height), self.new, QRectF(self.new.rect()))
         painter.end()
+
+
+class EventLabel(QLabel):
+    """Ein Termin in der Liste unter dem Kalender; ein Klick öffnet die Kalender-App von Windows."""
+
+    def __init__(self, text: str, opened):
+        super().__init__(text, objectName="CalEvent", wordWrap=True)
+        self._opened = opened
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(i18n.translate("In der Kalender-App öffnen"))
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._opened()
+        super().mouseReleaseEvent(event)
 
 
 class CalendarPanel(PopupPanel):
@@ -136,6 +152,9 @@ class CalendarPanel(PopupPanel):
                 cell.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 cell.setFixedSize(*DAY_SIZE)
                 cell.clicked.connect(lambda _checked=False, index=len(self.cells): self._pick(index))
+                cell.installEventFilter(self)  # Doppelklick legt einen Termin an
+                cell.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                cell.customContextMenuRequested.connect(lambda _pos, index=len(self.cells): self._day_menu(index))
                 group.addButton(cell)
                 self.grid.addWidget(cell, row + 1, column + 1)
                 self.cells.append(cell)
@@ -149,6 +168,7 @@ class CalendarPanel(PopupPanel):
         self.note = QLabel(objectName="Muted", wordWrap=True)
         self.body.addWidget(self.note)
         self._days: list[date] = []
+        self._adder: AppointmentAdder | None = None
 
     # --- Bedienung -------------------------------------------------------------
     def toggle_at(self, anchor: QWidget, prepare=None) -> None:
@@ -228,6 +248,41 @@ class CalendarPanel(PopupPanel):
             self._mark()
             self._fill_day()
 
+    # --- Termine anlegen und öffnen ---------------------------------------------------
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonDblClick and watched in self.cells:
+            self.add_appointment(self._days[self.cells.index(watched)])
+            return True
+        return super().eventFilter(watched, event)
+
+    def _day_menu(self, index: int) -> None:
+        day = self._days[index]
+        menu = themed_menu(self.ctx, self)
+        menu.addAction(i18n.translate("Termin hinzufügen"), lambda: self.add_appointment(day))
+        menu.popup(self.cells[index].mapToGlobal(self.cells[index].rect().center()))
+
+    def add_appointment(self, day: date) -> None:
+        """Neuer ganztägiger Termin am `day` über Windows: Termindialog oder, wenn Windows ihn verweigert, eine
+        .ics-Datei, die die Kalender-App zum Speichern anbietet. Danach liest der Kalender die Termine neu."""
+        if self._adder is not None and self._adder.isRunning():
+            return
+        self.selected = day
+        self._mark()
+        self._adder = AppointmentAdder(day, self)
+        self._adder.finished_with.connect(self._added)
+        self._adder.start()
+
+    def _added(self, result: str) -> None:
+        if result and result != "dialog":
+            win_api.shell_open(result)
+        self._loaded_for = None  # beim nächsten Öffnen oder Blättern die Termine neu lesen
+        if self.isVisible():
+            self._load()
+
+    def _open_calendar_app(self) -> None:
+        win_api.shell_open(CALENDAR_APP)
+        self.dismiss()
+
     def _mark(self) -> None:
         for cell, day in zip(self.cells, self._days):
             cell.setChecked(day == self.selected)
@@ -254,7 +309,8 @@ class CalendarPanel(PopupPanel):
         for cell, day in zip(self.cells, self._days):
             marked = bool(self.appointments.get(day))
             cell.setText(f"{day.day}\n•" if marked else str(day.day))
-            cell.setToolTip(i18n.translate(free[day]) if day in free else "")
+            hint = i18n.translate("Doppelklick oder Rechtsklick: Termin hinzufügen")
+            cell.setToolTip(f"{i18n.translate(free[day])}\n{hint}" if day in free else hint)
             set_prop(cell, "today", day == today)
             set_prop(cell, "other", day.month != self.month)
             set_prop(cell, "holiday", day in free or day.weekday() == 6)
@@ -268,16 +324,17 @@ class CalendarPanel(PopupPanel):
         day = self.selected
         locale = QLocale()
         self.day_title.setText(locale.toString(day, QLocale.FormatType.LongFormat))
-        rows: list[str] = []
+        rows: list[tuple[str, bool]] = []  # (Text, ist ein Termin aus Windows)
         free = self._holidays()
         if day in free:
-            rows.append(i18n.translate(free[day]))
-        rows += [item.label(i18n.translate("Ganztägig"), i18n.translate("(ohne Titel)"))
+            rows.append((i18n.translate(free[day]), False))
+        rows += [(item.label(i18n.translate("Ganztägig"), i18n.translate("(ohne Titel)")), True)
                  for item in self.appointments.get(day, [])]
         if not rows:
-            rows.append(i18n.translate("Keine Termine"))
-        for text in rows[:MAX_ROWS]:
-            self.list.addWidget(QLabel(text, objectName="CalEvent", wordWrap=True))
+            rows.append((i18n.translate("Keine Termine"), False))
+        for text, appointment in rows[:MAX_ROWS]:
+            self.list.addWidget(EventLabel(text, self._open_calendar_app) if appointment
+                                else QLabel(text, objectName="CalEvent", wordWrap=True))
         if len(rows) > MAX_ROWS:
             self.list.addWidget(QLabel(i18n.translate("… und {} weitere").replace("{}", str(len(rows) - MAX_ROWS)),
                                        objectName="Muted"))

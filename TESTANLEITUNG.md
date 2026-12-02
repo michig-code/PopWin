@@ -253,6 +253,10 @@ und die Qt-Teile ohne Bildschirm.
 2. Mit dem Mausrad oder Touchpad im Kalender scrollen: Die Monate gleiten weich nach oben oder unten weiter, die Zeile
    mit den Wochentagen bleibt stehen. Auch die Pfeile oben gleiten.
 3. Schnell drehen: Jeder Monat kommt einzeln, nichts bleibt hängen. Markiert ist immer nur der gewählte Tag.
+4. Doppelklick auf einen Tag (oder Rechtsklick → „Termin hinzufügen“): Der Windows-Termindialog öffnet sich mit
+   einem ganztägigen Termin an diesem Tag. Lässt Windows den Dialog nicht zu, öffnet sich stattdessen die
+   Kalender-App (Outlook/Kalender) mit dem Termin zum Speichern. Nach dem Speichern zeigt der Kalender ihn an.
+5. Auf einen Termin in der Liste unter dem Kalender klicken: Die Kalender-App von Windows öffnet sich.
 
 ## Änderungsnotizen (Version 4.5.0)
 

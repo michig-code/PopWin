@@ -1,12 +1,17 @@
-"""Termine aus dem Windows-Kalender (Kalender-App, Outlook-Konten in Windows), nur lesend. Nichts verlässt den PC.
+"""Termine aus dem Windows-Kalender (Kalender-App, Outlook-Konten in Windows). Nichts verlässt den PC.
 
+PopWin liest nur. Neue Termine legt Windows selbst an: zuerst über seinen Termindialog, und wo Windows den einer
+Desktop-App verweigert, über eine kleine .ics-Datei, die die Kalender-App zum Speichern anbietet.
 Windows fragt beim ersten Zugriff nach der Erlaubnis. Wird sie verweigert oder fehlt die Schnittstelle, bleibt die
 Liste leer und der Kalender zeigt nur Tage und Feiertage."""
 from __future__ import annotations
 
 import asyncio
 import logging
+import tempfile
+import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from datetime import date, datetime, time, timedelta
 
 from PySide6.QtCore import QThread, Signal
@@ -14,6 +19,8 @@ from PySide6.QtCore import QThread, Signal
 log = logging.getLogger(__name__)
 MAX_APPOINTMENTS = 300
 TIMEOUT = 8.0
+DIALOG_TIMEOUT = 600.0  # so lange darf der Windows-Termindialog offen sein
+CALENDAR_APP = "outlookcal:"  # öffnet die Kalender-App von Windows (Kalender bzw. neues Outlook)
 
 
 @dataclass(frozen=True)
@@ -79,3 +86,53 @@ class AppointmentLoader(QThread):
         except Exception as exc:  # keine Erlaubnis, keine Schnittstelle, Zeitüberschreitung
             log.info("Kalender-Termine nicht lesbar: %r", exc)
             self.loaded.emit({}, str(exc) or type(exc).__name__)
+
+
+# --- Neuer Termin ----------------------------------------------------------------------
+def ics_text(day: date, stamp: datetime | None = None) -> str:
+    """Ganztägiger Termin am `day` als iCalendar-Text, ohne Titel; Titel und Uhrzeit trägt man in der App ein."""
+    stamp = stamp or datetime.utcnow()
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PopWin//Kalender//DE", "BEGIN:VEVENT",
+             f"UID:{uuid.uuid4()}@popwin", f"DTSTAMP:{stamp:%Y%m%dT%H%M%SZ}", f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
+             f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}", "SUMMARY:", "END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def write_ics(day: date, folder: Path | None = None) -> Path:
+    path = Path(folder or tempfile.gettempdir()) / f"PopWin Termin {day:%Y-%m-%d}.ics"
+    path.write_text(ics_text(day), encoding="utf-8", newline="")
+    return path
+
+
+async def _show_add(day: date) -> str:
+    """Windows-Termindialog mit einem ganztägigen Termin am `day`; liefert die Kennung oder leer bei Abbruch."""
+    from winsdk.windows.applicationmodel.appointments import Appointment as WinAppointment, AppointmentManager
+    from winsdk.windows.foundation import Rect
+    item = WinAppointment()
+    item.start_time = datetime.combine(day, time.min).astimezone()
+    item.duration = timedelta(days=1)
+    item.all_day = True
+    return await AppointmentManager.show_add_appointment_async(item, Rect(0, 0, 0, 0))
+
+
+class AppointmentAdder(QThread):
+    """Neuer Termin am `day`. `finished_with(str)`: „dialog“ (Windows-Dialog lief), sonst der Pfad einer .ics-Datei,
+    die der Aufrufer öffnet, weil Windows den Dialog einer Desktop-App nicht erlaubt hat."""
+    finished_with = Signal(str)
+
+    def __init__(self, day: date, parent=None):
+        super().__init__(parent)
+        self.day = day
+
+    def run(self) -> None:
+        try:
+            asyncio.run(asyncio.wait_for(_show_add(self.day), DIALOG_TIMEOUT))
+            self.finished_with.emit("dialog")
+            return
+        except Exception as exc:  # Desktop-Apps ohne Fenster-Kennung bekommen den Dialog oft nicht
+            log.info("Windows-Termindialog nicht verfügbar, nehme .ics: %r", exc)
+        try:
+            self.finished_with.emit(str(write_ics(self.day)))
+        except OSError as exc:
+            log.warning("Termin-Datei nicht anlegbar: %s", exc)
+            self.finished_with.emit("")
