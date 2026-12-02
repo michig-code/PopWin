@@ -1043,10 +1043,34 @@ class PlayerPopup(PopupPanel):
         self.move(self.pos() + room)  # der Federrand liegt zur Leiste hin, die Karte selbst steht wie gewohnt
         self.setWindowOpacity(1.0)
         self._anchor = anchor
+        self._center_on(anchor, edge)
         self._reach_over(anchor)
         self._progress = 0.0
         self._start_layer()
         self._shape(0.0)
+
+    def _center_on(self, anchor: QWidget, edge: str) -> None:
+        """Die große Karte mittig über die Pille (bei einer Seitenleiste mittig daneben), damit sie gleichmäßig aus ihr
+        herauswächst. Am Bildschirmrand bleibt der ganze Stapel 4 px innen."""
+        if not self.cards:
+            return
+        for card in self.cards:
+            card.show()
+        self.body.activate()
+        self.layout().activate()
+        front = self.cards[0]
+        card = QRect(front.mapTo(self, QPoint(0, 0)), front.size())
+        stack = self._card_rect().toRect()
+        pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+        room = anchor.screen().availableGeometry()
+        x, y = self.x(), self.y()
+        if edge in ("left", "right"):
+            y = pill.center().y() - card.center().y()
+            y = min(max(y, room.top() + 4 - stack.top()), room.bottom() - 4 - stack.bottom())
+        else:
+            x = pill.center().x() - card.center().x()
+            x = min(max(x, room.left() + 4 - stack.left()), room.right() - 4 - stack.right())
+        self.move(x, y)
 
     def _set_margins(self, margins: tuple) -> None:
         self._margins = tuple(int(m) for m in margins)
