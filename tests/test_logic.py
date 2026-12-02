@@ -9549,6 +9549,83 @@ class ThemeColorButtonStylesheet(unittest.TestCase):
         self.assertTrue(button.styleSheet().rstrip().endswith("}"))
 
 
+class BuildSync(unittest.TestCase):
+    def test_three_way_decisions(self):
+        from core.build_sync import DELETE_HERE, DELETE_THERE, PULL, PUSH, diff_states
+        base = {"a": "1", "b": "1", "c": "1", "d": "1", "e": "1"}
+        mine = {"a": ("1", 5), "b": ("2", 5), "c": ("2", 9), "e": ("1", 5), "f": ("9", 5)}
+        theirs = {"a": ("2", 5), "b": ("1", 5), "c": ("3", 7), "d": ("1", 5), "g": ("8", 5)}
+        self.assertEqual(diff_states(base, mine, theirs), [
+            (PULL, "a"), (PUSH, "b"), (PUSH, "c"),  # c: beide geändert, hier neuer
+            (DELETE_THERE, "d"), (DELETE_HERE, "e"), (PUSH, "f"), (PULL, "g")])
+        first = diff_states(None, {"x": ("1", 9), "y": ("1", 1)}, {"x": ("2", 1), "y": ("2", 9), "z": ("3", 1)})
+        self.assertEqual(first, [(PUSH, "x"), (PULL, "y"), (PULL, "z")])
+
+    def make_build(self, folder, files, settings=None, nova=None):
+        from core.build_sync import Build
+        root = Path(folder)
+        (root / "core").mkdir(parents=True)
+        (root / "main.py").write_text("# main", encoding="utf-8")
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        (root / "config").mkdir(exist_ok=True)
+        (root / "config" / "settings.json").write_text(json.dumps(settings or {}), encoding="utf-8")
+        for path, text in (nova or {}).items():
+            (root / "nova" / "data" / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / "nova" / "data" / path).write_text(text, encoding="utf-8")
+        return Build(root)
+
+    def test_two_builds_exchange_features_settings_and_nova(self):
+        from core import build_sync, package_import
+        with tempfile.TemporaryDirectory() as folder:
+            here = self.make_build(Path(folder) / "a", {"ui/x.py": "alt", "ui/mine.py": "neu hier"},
+                                   {"theme": "aurora"}, {"memory.json": "[1]", ".env": "GEHEIM=1"})
+            there = self.make_build(Path(folder) / "b", {"ui/x.py": "neu dort", "ui/extra.py": "nur dort",
+                                                         "core/version.py": "VERSION='9'"},
+                                    {"theme": "glass", "privacy": {"online_check": False}}, {"chats/1.json": "{}"})
+            os.utime(there.settings, (time.time() + 60, time.time() + 60))  # dort neuer: theme kommt hierher
+            plan = build_sync.compare(here, there)
+            self.assertNotIn("core/version.py", plan.states["features"][1])  # nie mit dabei
+            build_sync.push_features(plan)
+            self.assertEqual((there.root / "ui" / "mine.py").read_text(encoding="utf-8"), "neu hier")
+            package = build_sync.pull_package(plan)
+            changes = package_import.plan(package, here.root)
+            self.assertNotIn("local", {c.kind for c in changes})  # keine Rückfragen
+            package_import.apply(package, changes, set(), here.root, here.backups)
+            self.assertEqual((here.root / "ui" / "extra.py").read_text(encoding="utf-8"), "nur dort")
+            build_sync.sync_nova(plan)
+            self.assertTrue((here.nova / "chats" / "1.json").is_file())
+            self.assertFalse((there.nova / ".env").exists())  # Geheimes bleibt
+            incoming, outgoing = build_sync.settings_changes(plan)
+            self.assertEqual(incoming, {"theme": "glass"})
+            self.assertNotIn("privacy", incoming)  # Privates nie
+            build_sync.send_to_inbox(there, outgoing, "Test")
+            self.assertEqual(build_sync.take_inbox(there)[1], ["Test"])
+            build_sync.save_base(here, there, build_sync.agreed_base(plan))
+            (here.settings).write_text(json.dumps({"theme": "glass"}), encoding="utf-8")
+            again = build_sync.compare(here, there)
+            self.assertEqual({k: v for k, v in again.actions.items() if v}, {})  # alles gleich
+
+
+class BuildSyncDialogUi(unittest.TestCase):
+    def test_dialog_counts_and_refuses_own_folder(self):
+        from ui.build_sync_dialog import BuildSyncDialog
+        ctx = ResetContext()
+        ctx.config.set("dev_sync.folder", str(ROOT_PATH))  # der eigene Ordner zählt nicht als anderer Build
+        dialog = BuildSyncDialog(ctx)
+        self.assertIsNone(dialog.other())
+        self.assertFalse(dialog.go.isEnabled())
+        with tempfile.TemporaryDirectory() as folder:
+            other = BuildSync().make_build(Path(folder) / "b", {"ui/neu_vom_anderen.py": "x"})
+            dialog.folder.setText(str(other.root))
+            dialog.boxes["settings"].setChecked(False)
+            dialog.boxes["nova"].setChecked(False)
+            from core.build_sync import PULL
+            self.assertIn((PULL, "ui/neu_vom_anderen.py"), dialog.plan.actions["features"])
+            self.assertTrue(dialog.go.isEnabled())
+
+
 class NoticesClearOnOpen(unittest.TestCase):
     def test_opening_an_app_hides_its_notices(self):
         from core.notifications import Notice, hide_ids, notices_of

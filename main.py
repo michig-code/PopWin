@@ -200,6 +200,9 @@ class PopWinApp(QObject):
             from core import package_import
             from core.paths import PACKAGE_BACKUPS
             package_import.clear_restart_pending(PACKAGE_BACKUPS)  # jetzt läuft der neue Stand
+            from core.dev import is_dev
+            if is_dev():
+                self._take_build_sync()
         except Exception as exc:  # die Oberfläche darf daran nie scheitern
             log.warning("Startmenü-Eintrag nicht anlegbar: %s", exc)
         try:  # Doppelklick auf ein Paket, während PopWin läuft
@@ -586,6 +589,21 @@ class PopWinApp(QObject):
         """„Paket importieren“: Datei wählen (oder `path`), Vorschau, Import, Neustart. Siehe ui/package_dialog.py."""
         from ui.package_dialog import open_package
         open_package(self, None, path)
+
+    def sync_builds(self) -> None:
+        """Dev-Menü: mit dem anderen Devbuild abgleichen (ui/build_sync_dialog.py)."""
+        from ui.build_sync_dialog import open_build_sync
+        open_build_sync(self)
+
+    def _take_build_sync(self) -> None:
+        """Beim Start: Einstellungen und Hinweis, die der andere Devbuild beim Abgleich hierher geschickt hat."""
+        from core import build_sync
+        from core.paths import ROOT as root
+        settings, notes = build_sync.take_inbox(build_sync.Build(root))
+        for path, value in settings.items():
+            self.config.set(path, value)
+        if settings or notes:
+            log.info("Vom anderen Build übernommen: %s", ", ".join(notes) or f"{len(settings)} Einstellungen")
 
     def undo_package(self) -> None:
         from ui.package_dialog import undo_last

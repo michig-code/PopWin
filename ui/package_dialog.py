@@ -53,6 +53,8 @@ def origin_text(package: package_import.Package) -> tuple[str, bool]:
     if package.bad_signature:
         return i18n.translate("Die Signatur passt nicht: Dieses Paket wurde nach dem Signieren verändert. "
                               "Es lässt sich nicht importieren."), True
+    if package.manifest.get("origin") == "build_sync":  # Abgleich zweier eigener Devbuilds
+        return "✓ " + i18n.translate("Vom anderen Devbuild: {}").replace("{}", str(package.source)), False
     if package.signer:
         return "✓ " + i18n.translate("Von PopWin signiert. Die Dateien sind unverändert."), False
     return i18n.translate("Nicht signiert. Ein Paket ändert PopWin selbst und darf alles, was PopWin "
@@ -71,6 +73,7 @@ class PackageDialog(CenteredPanel):
         self.choices: dict[tuple[str, str], QComboBox] = {}
         self.plans: list[list[package_import.Change]] = []
         self._views: list[DiffView] = []
+        self.after_import = None  # Aufruf mit den importierten Paketen, vor einem Neustart (Build-Abgleich)
         self.setAcceptDrops(True)
 
         self.title = QLabel(objectName="PanelTitle")
@@ -299,7 +302,10 @@ class PackageDialog(CenteredPanel):
         package_import.clear_backups(PACKAGE_BACKUPS, keep=max(10, len(done) + 5))
         if self.remove.isChecked():
             for package in done:
-                package_import.remove_source(package.source)
+                if package.source.is_file():  # ein Abgleich hat als Quelle den Ordner des anderen Builds
+                    package_import.remove_source(package.source)
+        if self.after_import is not None:
+            self.after_import(done)
         self.dismiss()
         if restart:
             self.ctx.restart_ui()

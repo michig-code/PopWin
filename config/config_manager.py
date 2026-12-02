@@ -79,6 +79,8 @@ DEFAULTS: dict[str, Any] = {
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
     # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
     "packages": {"delete_source": False},
+    # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
+    "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
     # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
     # card = Songtext-Knopf in der One-UI-Karte, blur = gedimmte Zeilen unscharf
     "lyrics": {"enabled": True, "online": True, "offset_ms": 0, "card": True, "blur": True},
@@ -802,7 +804,7 @@ PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widge
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
                  "window_rules.last", "shortcuts.snippets", "profiles.baseline", "profiles.manual", "profiles.active",
                  "profiles.presets_moved",
-                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
+                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy", "dev_sync")
 
 
 def shareable(data: dict) -> dict:
