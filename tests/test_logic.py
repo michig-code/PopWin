@@ -8705,6 +8705,21 @@ class OnePlayerLogic(unittest.TestCase):
             popup.dismiss()
             bar.close()
 
+    def test_morph_bounces_only_away_from_the_bar(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPixmap
+        host = QWidget()
+        host.resize(500, 400)
+        card = QRectF(50, 50, 380, 200)
+        layer = one_player.MorphLayer(host, "bottom", QRectF(115, 210, 250, 40), QPixmap(), card, QPixmap(), [], [], [])
+        layer.set_size(1.05)
+        rect, _radius = layer.shape()
+        self.assertEqual((rect.left(), rect.right(), rect.bottom()), (card.left(), card.right(), card.bottom()))
+        self.assertLess(rect.top(), card.top())  # nur nach oben, nie zur Seite oder in die Leiste
+        layer.set_size(0.0)
+        self.assertEqual(layer.shape()[0], QRectF(115, 210, 250, 40))  # beginnt genau als Pille
+        self.assertTrue(one_player.snap(QLabel("x")).hasAlphaChannel())  # Teile ohne Kasten dahinter
+
     def test_right_click_lists_player_settings(self):
         from core import i18n
         ctx = ResetContext()
