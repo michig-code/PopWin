@@ -897,6 +897,10 @@ def player_menu(ctx, parent: QWidget, theme_name: str = "", bar=None):
                 lambda v: config.set_monitor(screen, "media_style", v))
     choices("Aufgeklappte Karte", CARD_LOOKS, options.get("card", "waves"), lambda v: config.set("player.card", v))
     toggle(menu, "Mehrere Apps gestapelt zeigen", "stacked")
+    lyrics = menu.addAction(i18n.translate("Songtext anzeigen"))  # gleiche Einstellung wie unter Player › Songtexte
+    lyrics.setCheckable(True)
+    lyrics.setChecked(bool(config.get("lyrics.card", True)))
+    lyrics.triggered.connect(lambda checked: config.set("lyrics.card", checked))
     opening = menu.addMenu(i18n.translate("Öffnen"))
     toggle(opening, "Öffnen per Klick", "open_click")
     toggle(opening, "Öffnen beim Verweilen", "open_hover")
@@ -1057,7 +1061,8 @@ class PlayerPopup(PopupPanel):
         ordered = ordered[:1 + MAX_STACK]
         anchor = getattr(self, "_anchor", None)
         edge = getattr(anchor.window(), "edge", "bottom") if anchor is not None else "bottom"
-        shape = (variant, edge, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())))
+        shape = (variant, edge, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())),
+                 bool(self.ctx.config.get("lyrics.card", True)))
         if shape != self._stack_key:
             self._stack_key = shape
             for card in self.cards:

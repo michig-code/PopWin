@@ -8938,6 +8938,17 @@ class OnePlayerLogic(unittest.TestCase):
         next(action for action in card.actions() if action.text() == i18n.translate("Farbkarte")).trigger()
         self.assertEqual(ctx.config.get("player.card"), "color")
 
+    def test_right_click_switches_lyrics_off(self):
+        from core import i18n
+        ctx = ResetContext()
+        host = QWidget()
+        menu = one_player.player_menu(ctx, host)
+        lyrics = next(a for a in menu.actions() if a.text() == i18n.translate("Songtext anzeigen"))
+        self.assertTrue(lyrics.isChecked())
+        lyrics.trigger()
+        self.assertFalse(ctx.config.get("lyrics.card"))
+        self.assertIsNone(one_player.PlayerCard(ctx, "waves").lyrics)  # neu gebaute Karte ohne Songtext-Zeile
+
     def test_taskbar_widens_under_the_card(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)
