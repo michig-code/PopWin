@@ -151,6 +151,30 @@ def download(asset: dict, progress=None) -> Path:
     return target
 
 
+INHERITED_PREFIXES = ("_PYI_", "_MEI", "QT_", "PYTHON", "PYSIDE")
+
+
+def setup_environment(environ: dict) -> dict:
+    """Umgebung für das Setup ohne das, was PopWins eigene EXE gesetzt hat. Das Setup ist selbst eine PyInstaller-EXE;
+    mit PopWins Werten fände es PopWins Python und Qt statt seiner eigenen und bräche ab."""
+    clean = {key: value for key, value in environ.items() if not key.upper().startswith(INHERITED_PREFIXES)}
+    clean["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # PyInstaller 6: ganz neu starten, nicht als Teil von PopWin
+    return clean
+
+
+def launch_setup(path: str) -> None:
+    """Startet das geladene Setup so, als hätte man es im Explorer doppelgeklickt."""
+    import ctypes
+    import os
+    import subprocess
+    try:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)  # PopWins DLL-Ordner nicht an das Setup vererben
+    except (AttributeError, OSError):
+        pass
+    subprocess.Popen([path, "--auto-update"], close_fds=True, env=setup_environment(dict(os.environ)),
+                     cwd=str(Path(path).parent))
+
+
 class UpdateChecker(QObject):
     """Fragt im Hintergrund; `found` kommt nur, wenn es wirklich etwas Neues gibt und es nicht übersprungen wurde."""
     found = Signal(dict)

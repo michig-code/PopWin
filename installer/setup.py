@@ -1178,7 +1178,7 @@ class Wizard(QWidget):
                 # Über den Explorer: PopWin soll normal laufen, auch wenn das Setup Administrator ist.
                 command = ["explorer.exe", str(target)] if is_admin() else [str(target)]
                 try:
-                    subprocess.Popen(command, cwd=str(folder), close_fds=True)
+                    launch_clean(command, folder)
                 except OSError:
                     pass
         self.close()
@@ -1269,6 +1269,19 @@ def _arg_value(args: list[str], flag: str) -> str | None:
             value = item[len(prefix):].strip()
             return value or None
     return None
+
+
+def launch_clean(command: list[str], folder: Path) -> None:
+    """PopWin starten, ohne ihm den DLL-Ordner und die PyInstaller-Werte des Setups zu vererben; sonst lädt es nach
+    einem Update die Python- und Qt-Dateien des Setups statt seiner eigenen."""
+    try:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    except (AttributeError, OSError):
+        pass
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("_PYI_", "_MEI", "QT_", "PYTHON", "PYSIDE"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen(command, cwd=str(folder), close_fds=True, env=env)
 
 
 def started_by_popwin() -> bool:

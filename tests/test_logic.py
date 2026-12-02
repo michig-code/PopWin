@@ -9552,6 +9552,14 @@ class ThemeColorButtonStylesheet(unittest.TestCase):
         self.assertTrue(button.styleSheet().rstrip().endswith("}"))
 
 
+class UpdateLaunch(unittest.TestCase):
+    def test_setup_gets_a_clean_environment(self):
+        from core.updater import setup_environment
+        env = setup_environment({"PATH": "C:/Windows", "_PYI_APPLICATION_HOME_DIR": "x", "_MEIPASS2": "y",
+                                 "QT_PLUGIN_PATH": "z", "PYTHONPATH": "p", "USERPROFILE": "u"})
+        self.assertEqual(env, {"PATH": "C:/Windows", "USERPROFILE": "u", "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+
+
 class FreezeWatchTest(unittest.TestCase):
     def test_a_long_block_is_found_with_its_place(self):
         from core.diagnostics import FreezeWatch
