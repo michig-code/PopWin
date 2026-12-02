@@ -66,7 +66,7 @@ QScrollBar::handle:vertical:pressed, QScrollBar::handle:horizontal:pressed { bac
 /* Umbenennen in Listen: Der große Innenabstand normaler Textfelder passt nicht in eine Zeile. */
 QAbstractItemView QLineEdit { padding: 0 3px; margin: 0; border: 1px solid #48B9C7; border-radius: 3px; min-height: 0; }
 QTreeView::item { padding: 2px 0; min-height: 22px; }
-QToolTip { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft JhengHei UI", "Nirmala UI", sans-serif; background: #1F1F1F; color: #F2F2F2; border: 1px solid #444444; padding: 3px 6px; }
+QToolTip { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft JhengHei UI", "Nirmala UI", sans-serif; font-size: 12px; background: #1F1F1F; color: #F2F2F2; border: 1px solid #444444; padding: 3px 6px; }
 /* Mehrsprachigkeit: Sprachauswahl (alle Schriftsysteme gleichzeitig) und schmale Widgets */
 QComboBox, QComboBox QAbstractItemView { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft JhengHei UI", "Nirmala UI", sans-serif; }
 QComboBox { min-height: 22px; }
