@@ -8705,6 +8705,28 @@ class OnePlayerLogic(unittest.TestCase):
             popup.dismiss()
             bar.close()
 
+    def test_taskbar_widens_under_the_card(self):
+        ctx = ResetContext()
+        ctx.config.set("animations.enabled", False)
+        bar = QWidget()
+        bar.setGeometry(0, 700, 800, 56)
+        box = QWidget(bar)
+        box.setGeometry(275, 8, 250, 40)
+        pill = one_player.OnePill(ctx, box)
+        pill.setGeometry(box.rect())
+        bar.show()
+        pill.update_media({"title": "Song", "artist": "A", "app": "Spotify.exe", "playing": True})
+        popup = pill._ensure_popup()
+        popup._deactivated = lambda: None
+        pill.toggle()
+        self.assertEqual(box.width(), one_player.CARD_WIDTH)  # der Platz der Pille wird so breit wie die Karte
+        front = popup.cards[0]
+        self.assertEqual(front.mapToGlobal(QPoint(0, front.height())).y(), bar.mapToGlobal(QPoint(0, 0)).y())  # bündig
+        popup.dismiss()
+        self.assertEqual((box.width(), pill.width()), (250, 250))
+        self.assertEqual(pill.snapshot().width(), 250)
+        bar.close()
+
     def test_pill_turns_into_the_card(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)  # ohne Animation: sofort auf und zu
