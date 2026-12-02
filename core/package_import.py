@@ -206,7 +206,8 @@ def plan(package: Package, root: Path, pending: dict[str, bytes | None] | None =
             kind = "same"
         elif package.manifest.get("version", 1) >= 2:
             base = entry.get("base_sha256")
-            kind = "update" if base and sha256(local) == base else "local"
+            known = {base, *(entry.get("known_sha256") or [])} - {None}  # Multipaket: auch jeder Zwischenstand
+            kind = "update" if sha256(local) in known else "local"
         else:
             kind = "update"  # Format 1 kennt den Ausgangsstand nicht
         changes.append(Change(path, kind, local, data))

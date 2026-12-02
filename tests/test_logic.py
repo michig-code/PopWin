@@ -9286,6 +9286,19 @@ class PackageImport(unittest.TestCase):
         pi.clear_restart_pending(backups)
         self.assertEqual(pi.restart_pending(backups), [])
 
+    def test_multi_package_knows_every_earlier_state(self):
+        import hashlib
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "a.py").write_bytes(b"zwischen")  # nur ein Teil der Einzelpakete war schon drin
+        path, _ = self.build(folder, {"ui/a.py": b"neu"}, base={"ui/a.py": b"alt"})
+        self.assertEqual([c.kind for c in pi.plan(pi.read(path), root)], ["local"])
+        package = pi.read(path)
+        package.manifest["files"][0]["known_sha256"] = [hashlib.sha256(b"zwischen").hexdigest()]
+        self.assertEqual([c.kind for c in pi.plan(package, root)], ["update"])
+
     def test_double_click_argument(self):
         self.assertEqual(popwin_main.package_argument(["main.py", "--import-package", r"C:\x\a.popwinpkg"]),
                          r"C:\x\a.popwinpkg")
