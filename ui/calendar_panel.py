@@ -3,15 +3,22 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QEvent, QObject, QLocale, Qt
-from PySide6.QtWidgets import QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QLocale, QPoint, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QPainter, QPixmap, QRegion
+from PySide6.QtWidgets import (
+    QButtonGroup, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget,
+)
 
 from core import i18n
 from core.calendar_events import AppointmentLoader
 from core.holidays import holidays, iso_week, month_grid
+from ui.animation import duration_of
 from ui.base import G, IconButton, PopupPanel, set_prop
 
 MAX_ROWS = 6  # so viele Termine stehen unter dem Kalender, der Rest als „… und N weitere“
+WEEK_WIDTH = 28  # Spalte mit der Kalenderwoche
+DAY_SIZE = (38, 34)
+WHEEL_STEP = 120  # ein Raster des Mausrads blättert einen Monat; Touchpads liefern kleinere Schritte, die sich sammeln
 
 
 def shift_month(year: int, month: int, step: int) -> tuple[int, int]:
@@ -19,8 +26,57 @@ def shift_month(year: int, month: int, step: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
+def wheel_months(collected: int, delta: int) -> tuple[int, int]:
+    """Gesammelte Raddrehung plus `delta` → (zu blätternde Monate, Rest). Nach unten drehen blättert vorwärts."""
+    total = collected + delta
+    months = -int(total / WHEEL_STEP)  # Richtung Null runden, der Rest bleibt für den nächsten Dreh
+    return months, total + months * WHEEL_STEP
+
+
+def snap(widget: QWidget) -> QPixmap:
+    """Bild der Monatsansicht auf durchsichtigem Grund, ohne den Hintergrund des Panels."""
+    ratio = widget.devicePixelRatioF()
+    pixmap = QPixmap(max(1, round(widget.width() * ratio)), max(1, round(widget.height() * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    widget.render(pixmap, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    return pixmap
+
+
+class MonthSlide(QWidget):
+    """Der alte Monat gleitet hinaus, der neue von der anderen Seite herein, wie beim Scrollen."""
+
+    def __init__(self, host: QWidget, old: QPixmap, new: QPixmap, forward: bool):
+        super().__init__(host.parentWidget())
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.old, self.new, self.forward = old, new, forward
+        self.progress = 0.0
+        self.setGeometry(host.geometry())
+        self.raise_()
+        self.show()
+
+    def set_progress(self, value: float) -> None:
+        self.progress = value
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setClipRect(self.rect())
+        height = self.height()
+        direction = -1 if self.forward else 1  # vorwärts: der alte Monat geht nach oben, der neue kommt von unten
+        shift = round(direction * height * self.progress)
+        painter.setOpacity(1.0 - self.progress * 0.6)
+        painter.drawPixmap(QRectF(0, shift, self.width(), height), self.old, QRectF(self.old.rect()))
+        painter.setOpacity(0.4 + self.progress * 0.6)
+        painter.drawPixmap(QRectF(0, shift - direction * height, self.width(), height), self.new, QRectF(self.new.rect()))
+        painter.end()
+
+
 class CalendarPanel(PopupPanel):
-    """Klappt an der Uhr auf, die man angeklickt hat. Termine werden pro angezeigtem Monat einmal gelesen."""
+    """Klappt mittig an der Uhr auf, die man angeklickt hat. Termine werden pro angezeigtem Monat einmal gelesen.
+    Mausrad und Touchpad blättern weich durch die Monate."""
+    UNDER_ANCHOR = True
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -46,31 +102,44 @@ class CalendarPanel(PopupPanel):
         head.addWidget(forward)
         self.body.addLayout(head)
 
-        self.grid = QGridLayout()
+        header = QGridLayout()  # Wochentage stehen fest, nur die Tage gleiten beim Blättern
+        header.setSpacing(2)
+        self.month_view = QWidget(self.panel)  # eigenes Widget, damit es beim Blättern als Ganzes gleiten kann
+        self.grid = QGridLayout(self.month_view)
+        self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(2)
+        self._wheel = 0
+        self._slide: MonthSlide | None = None
+        self._slide_animation: QVariantAnimation | None = None
         locale = QLocale()
         week_label = QLabel("KW", objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter)
-        self.grid.addWidget(week_label, 0, 0)
+        week_label.setFixedWidth(WEEK_WIDTH)
+        header.addWidget(week_label, 0, 0)
         for column in range(7):
             name = locale.dayName(column + 1, QLocale.FormatType.ShortFormat)  # Qt zählt ab Montag = 1
-            self.grid.addWidget(QLabel(name, objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter), 0, column + 1)
+            label = QLabel(name, objectName="Muted", alignment=Qt.AlignmentFlag.AlignCenter)
+            label.setFixedWidth(DAY_SIZE[0])  # gleiche Spalten wie die Tage darunter
+            header.addWidget(label, 0, column + 1)
+        self.body.addLayout(header)
         self.weeks: list[QLabel] = []
         self.cells: list[QToolButton] = []
         group = QButtonGroup(self)
+        group.setExclusive(False)  # die Markierung setzt _mark; exklusiv hielte die Gruppe sonst den alten Platz fest
         for row in range(6):
             week = QLabel(objectName="CalWeek", alignment=Qt.AlignmentFlag.AlignCenter)
+            week.setFixedWidth(WEEK_WIDTH)
             self.grid.addWidget(week, row + 1, 0)
             self.weeks.append(week)
             for column in range(7):
-                cell = QToolButton(self.panel, objectName="CalDay")
+                cell = QToolButton(self.month_view, objectName="CalDay")
                 cell.setCheckable(True)
                 cell.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                cell.setFixedSize(38, 34)
+                cell.setFixedSize(*DAY_SIZE)
                 cell.clicked.connect(lambda _checked=False, index=len(self.cells): self._pick(index))
                 group.addButton(cell)
                 self.grid.addWidget(cell, row + 1, column + 1)
                 self.cells.append(cell)
-        self.body.addLayout(self.grid)
+        self.body.addWidget(self.month_view)
 
         self.day_title = QLabel(objectName="Heading")
         self.body.addWidget(self.day_title)
@@ -90,9 +159,57 @@ class CalendarPanel(PopupPanel):
             self._load()
 
     def turn(self, step: int) -> None:
+        if not step:
+            return
+        self._end_slide()
+        animate = self.isVisible() and duration_of(self.ctx.config) > 0
+        old = snap(self.month_view) if animate else None
         self.year, self.month = shift_month(self.year, self.month, step)
         self._fill()
         self._load()
+        if old is not None:
+            self._start_slide(old, step > 0)
+
+    def wheelEvent(self, event) -> None:
+        """Mausrad oder Touchpad: weich durch die Monate blättern."""
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        months, self._wheel = wheel_months(self._wheel, delta)
+        for _ in range(abs(months)):  # schnell gedreht: jeder Monat einzeln, die laufende Bewegung wird abgeschlossen
+            self.turn(1 if months > 0 else -1)
+        event.accept()
+
+    def _start_slide(self, old: QPixmap, forward: bool) -> None:
+        self.layout().activate()
+        new = snap(self.month_view)
+        hidden = QGraphicsOpacityEffect(self.month_view)
+        hidden.setOpacity(0.0)  # die echten Tage warten unsichtbar, bis die Bilder angekommen sind
+        self.month_view.setGraphicsEffect(hidden)
+        self._slide = MonthSlide(self.month_view, old, new, forward)
+        animation = self._slide_animation = QVariantAnimation(self)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(max(140, round(duration_of(self.ctx.config) * 1.1)))
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.valueChanged.connect(lambda value: self._slide.set_progress(float(value)) if self._slide else None)
+        animation.finished.connect(self._end_slide)
+        animation.start()
+
+    def _end_slide(self) -> None:
+        animation, self._slide_animation = self._slide_animation, None
+        if animation is not None:
+            animation.stop()
+            animation.deleteLater()
+        slide, self._slide = self._slide, None
+        if slide is not None:
+            slide.hide()
+            slide.deleteLater()
+        if self.month_view.graphicsEffect() is not None:
+            self.month_view.setGraphicsEffect(None)
+
+    def hideEvent(self, event) -> None:
+        self._end_slide()
+        self._wheel = 0
+        super().hideEvent(event)
 
     def show_today(self, load: bool = True) -> None:
         today = date.today()
@@ -108,7 +225,12 @@ class CalendarPanel(PopupPanel):
             self._fill()
             self._load()
         else:
+            self._mark()
             self._fill_day()
+
+    def _mark(self) -> None:
+        for cell, day in zip(self.cells, self._days):
+            cell.setChecked(day == self.selected)
 
     # --- Inhalt ------------------------------------------------------------------
     def _state(self) -> str:
@@ -128,10 +250,10 @@ class CalendarPanel(PopupPanel):
         self._days = [day for week in month_grid(self.year, self.month) for day in week]
         for row in range(6):
             self.weeks[row].setText(str(iso_week(self._days[row * 7])))
+        self._mark()
         for cell, day in zip(self.cells, self._days):
             marked = bool(self.appointments.get(day))
             cell.setText(f"{day.day}\n•" if marked else str(day.day))
-            cell.setChecked(day == self.selected)
             cell.setToolTip(i18n.translate(free[day]) if day in free else "")
             set_prop(cell, "today", day == today)
             set_prop(cell, "other", day.month != self.month)

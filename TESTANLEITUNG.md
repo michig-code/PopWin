@@ -246,6 +246,14 @@ und die Qt-Teile ohne Bildschirm.
 13. Rechtsklick auf die Pille und auf die offene Karte: Ein Menü mit den Player-Einstellungen erscheint. Karte auf
     „Farbkarte“ stellen und „Mehrere Apps gestapelt zeigen“ ausschalten: Beim nächsten Öffnen gilt beides.
 
+### 10.y Kalender
+
+1. Auf die Uhr in der Topbar klicken: Der Kalender öffnet sich mittig unter der Uhr. Bei der Uhr in der Taskbar mittig
+   darüber. Steht die Uhr am Rand, bleibt der Kalender ganz sichtbar.
+2. Mit dem Mausrad oder Touchpad im Kalender scrollen: Die Monate gleiten weich nach oben oder unten weiter, die Zeile
+   mit den Wochentagen bleibt stehen. Auch die Pfeile oben gleiten.
+3. Schnell drehen: Jeder Monat kommt einzeln, nichts bleibt hängen. Markiert ist immer nur der gewählte Tag.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

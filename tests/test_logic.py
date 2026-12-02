@@ -8581,6 +8581,42 @@ class SettingsUndo(unittest.TestCase):
 
 
 class HolidaysAndCalendar(unittest.TestCase):
+    def test_wheel_scrolls_month_by_month(self):
+        from ui.calendar_panel import wheel_months
+        self.assertEqual(wheel_months(0, -120), (1, 0))  # nach unten drehen: nächster Monat
+        self.assertEqual(wheel_months(0, 240), (-2, 0))
+        self.assertEqual(wheel_months(0, -40), (0, -40))  # Touchpad: kleine Schritte sammeln sich
+        self.assertEqual(wheel_months(-80, -40), (1, 0))
+
+    def test_calendar_opens_centred_and_slides(self):
+        ctx = ResetContext()
+        ctx.config.set("calendar.appointments", False)
+        ctx.config.set("animations.enabled", True)
+        calendar = ctx.calendar
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        bar = QWidget()
+        bar.setGeometry(room.left(), room.top(), room.width(), 32)
+        clock = QLabel("Mi., 2. Dezember 07:33", bar)
+        clock.setGeometry(room.width() // 2 - 90, 4, 180, 24)
+        bar.show()
+        calendar.toggle_at(clock)
+        centre = clock.mapToGlobal(QPoint(clock.width() // 2, 0)).x()
+        self.assertLessEqual(abs(calendar.x() + calendar.width() // 2 - centre), 1)  # mittig unter der Uhr
+        start = (calendar.year, calendar.month)
+        calendar.turn(1)
+        self.assertIsNotNone(calendar._slide)  # der Monat gleitet weich weiter
+        calendar.turn(-1)  # schnell zurück: der laufende Wechsel wird sauber abgeschlossen
+        calendar._end_slide()
+        self.assertEqual((calendar.year, calendar.month), start)
+        self.assertIsNone(calendar.month_view.graphicsEffect())
+        checked = [cell for cell in calendar.cells if cell.isChecked()]
+        self.assertEqual(len(checked), 1)  # genau der gewählte Tag, kein alter Platz bleibt markiert
+        calendar.turn(1)
+        calendar._end_slide()
+        self.assertTrue(all(not cell.isChecked() or day == calendar.selected
+                            for cell, day in zip(calendar.cells, calendar._days)))
+        bar.close()
+
     def test_easter_and_federal_holidays(self):
         from core.holidays import easter, holidays
         self.assertEqual(easter(2026), date(2026, 4, 5))
