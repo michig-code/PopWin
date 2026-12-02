@@ -290,6 +290,26 @@ und die Qt-Teile ohne Bildschirm.
     - Ein Profil exportieren, löschen, wieder importieren. Eine alte Preset- oder Teilen-Datei importieren.
     - „Teilen & Sicherungen“ hat keinen Presets-Block mehr, der Knopf „Zu den Profilen“ springt dorthin.
 
+## 12. Paket importieren („Import from Package“, Branch claude/paket-import)
+
+1. System › Start & Updates › „Paket importieren …“: ein signiertes Paket (.popwinpkg) wählen. Der Dialog zeigt
+   „✓ Von PopWin signiert“, die Änderungen und die Dateien. „Importieren und neu starten“ → PopWin startet neu, die
+   Änderung ist da.
+2. Ein unsigniertes Paket: Rote Warnung, „Importieren“ geht erst mit Haken bei „Ich vertraue der Quelle“.
+3. Eine Datei vorher selbst ändern, dann ein Paket importieren, das sie auch ändert: Die Datei steht rot als „von dir
+   geändert“. „Unterschiede zeigen“ zeigt beide Stände. Ohne Wahl bleibt „Importieren“ gesperrt. „Meine Datei
+   behalten“ → sie bleibt unverändert.
+4. „Letzten Import rückgängig“: Nach dem Neustart ist alles wie vor dem Import.
+5. Haken „Original-Paket nach dem Import löschen“: Die Paketdatei liegt danach im Papierkorb. Ab Werk ist er aus.
+6. Doppelklick auf eine .popwinpkg-Datei im Explorer, während PopWin läuft: Der Import-Dialog öffnet sich. Ebenso,
+   wenn PopWin noch nicht läuft (es startet dann zuerst).
+7. Suche: „paket importieren“ bzw. „import from package“ findet den Eintrag.
+8. Installierte PopWin.exe (nicht nur aus dem Quellordner):
+   - Paket importieren: Nach dem Neustart wirkt die Änderung, die Dateien liegen unter %APPDATA%\PopWin\overlay.
+   - Ein absichtlich kaputtes Paket (Fehler in einem Modul) importieren: PopWin startet nicht. Beim nächsten Start
+     läuft es wieder, die Pakete sind abgeschaltet und liegen in overlay-aus-…; die Diagnose nennt den Grund.
+   - Nach einem Update der EXE sind alte Pakete abgeschaltet.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

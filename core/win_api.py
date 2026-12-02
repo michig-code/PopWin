@@ -2101,6 +2101,27 @@ def set_open_with(enabled: bool, program: str, arguments: str, icon: str) -> Non
                     pass
 
 
+_PACKAGE_ID = "PopWin.Package"
+
+
+def register_package_type(program: str, arguments: str, icon: str) -> None:
+    """.popwinpkg-Dateien per Doppelklick importieren. Nur für diesen Benutzer (HKCU), ohne Adminrechte."""
+    root = rf"Software\Classes\{_PACKAGE_ID}"
+    from core.paths import PACKAGE_FLAG
+    command = f'"{program}" {arguments} {PACKAGE_FLAG} "%1"'.replace("  ", " ")
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.popwinpkg") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, _PACKAGE_ID)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "PopWin-Paket")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root + r"\DefaultIcon") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, icon)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, root + r"\shell\open\command") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+    except OSError as exc:
+        log.debug("Dateityp .popwinpkg nicht eingetragen: %s", exc)
+
+
 class MENUITEMINFOW(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.UINT), ("fMask", wintypes.UINT), ("fType", wintypes.UINT), ("fState", wintypes.UINT),
                 ("wID", wintypes.UINT), ("hSubMenu", wintypes.HMENU), ("hbmpChecked", wintypes.HBITMAP),

@@ -21,6 +21,11 @@ if __name__ == "__main__":
     # Installiert ist alles eine PopWin.exe: Die Apps dürfen PopWin selbst nicht mitstarten.
     from core.paths import app_from_arguments
     _app, _arguments = app_from_arguments(sys.argv[1:])
+    # Importierte Pakete der EXE zuerst laden (core/overlay.py), vor allen anderen PopWin-Modulen.
+    from core import overlay as _overlay
+    _overlay.install(guard=_app == "main")
+    if _app == "main" and _overlay.run_newer_main(__file__):
+        sys.exit(0)
     if _app != "main":
         import importlib
         sys.argv = sys.argv[:1] + _arguments
@@ -48,7 +53,7 @@ from ui.error_hint import ErrorHint  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
 from config import config_manager  # noqa: E402
 from core.version import VERSION  # noqa: E402
-from core.paths import LOG_DIR, app_command, app_shortcut  # noqa: E402
+from core.paths import DATA_DIR, LOG_DIR, app_command, app_shortcut  # noqa: E402
 from core.app_index import AppIndex  # noqa: E402
 from core.media_controller import MediaController  # noqa: E402
 from core.process_trim import ProcessTrimmer  # noqa: E402
@@ -188,8 +193,15 @@ class PopWinApp(QObject):
         try:
             win_api.ensure_start_menu_entry(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
             win_api.move_autostart_link(*app_shortcut("main"))
+            win_api.register_package_type(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
         except Exception as exc:  # die Oberfläche darf daran nie scheitern
             log.warning("Startmenü-Eintrag nicht anlegbar: %s", exc)
+        try:  # Doppelklick auf ein Paket, während PopWin läuft
+            from core.package_handoff import Receiver
+            self.package_receiver = Receiver(self)
+            self.package_receiver.received.connect(self.import_package)
+        except Exception as exc:
+            log.info("Paket-Übergabe nicht verfügbar: %s", exc)
         config_manager.backup_settings(self.config.path)  # ein Stand pro Start, die letzten fünf bleiben
         self._sync_mode_clock()
         self.status.start()
@@ -564,6 +576,15 @@ class PopWinApp(QObject):
     def has_feature(self, name: str) -> bool:
         return not self.config.get("hide_missing_hardware") or hardware.available(self.status.state["hardware"], name)
 
+    def import_package(self, path: str = "") -> None:
+        """„Paket importieren“: Datei wählen (oder `path`), Vorschau, Import, Neustart. Siehe ui/package_dialog.py."""
+        from ui.package_dialog import open_package
+        open_package(self, None, path)
+
+    def undo_package(self) -> None:
+        from ui.package_dialog import undo_last
+        undo_last(self)
+
     def open_settings_at(self, page: str) -> None:
         self.settings.open_named(page)
 
@@ -834,6 +855,16 @@ def create_application(argv: list[str]) -> QApplication:
     return app
 
 
+def package_argument(arguments: list[str]) -> str:
+    """Pfad hinter --import-package (Doppelklick auf eine .popwinpkg-Datei), sonst leer."""
+    from core.paths import PACKAGE_FLAG
+    if PACKAGE_FLAG in arguments:
+        index = arguments.index(PACKAGE_FLAG)
+        if index + 1 < len(arguments):
+            return arguments[index + 1]
+    return ""
+
+
 def main() -> int:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     _setup_logging()
@@ -845,9 +876,15 @@ def main() -> int:
         log.info("Build-Test: PopWin vollständig geladen")
         logging.shutdown()
         os._exit(0)  # ohne Aufräumen: Die Fenster wurden nie gezeigt, Windows meldet dabei einen Exitcode ungleich 0
+    package = package_argument(sys.argv)
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, _MUTEX_NAME)
     if ctypes.windll.kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
         log.info("PopWin läuft bereits")  # nichts aufpoppen lassen, egal ob Autostart, .bat oder Startmenü
+        if package:  # Doppelklick auf ein Paket: an das laufende PopWin weitergeben
+            from PySide6.QtCore import QCoreApplication
+            from core.package_handoff import send
+            _relay = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
+            send(package)
         return 0
 
     if win_api.AUTOSTART_FLAG in sys.argv:
@@ -861,6 +898,13 @@ def main() -> int:
     atexit.register(popwin.shutdown)
     popwin.start()
     log.info("PopWin steht")
+    from core import overlay
+    if overlay.disabled_reason:  # ein Paket hat den letzten Start verhindert oder passt nicht zur neuen Version
+        log.error("Importierte Pakete wurden abgeschaltet (%s). Sie liegen noch im Ordner overlay-aus-… unter %s.",
+                  "nach einem Fehlstart" if overlay.disabled_reason == "start" else "nach einem Update", DATA_DIR)
+    QTimer.singleShot(20_000, overlay.started)  # 20 s ohne Absturz: Pakete gelten als gut
+    if package:
+        QTimer.singleShot(1500, lambda: popwin.import_package(package))
     code = app.exec()
     PID_FILE.unlink(missing_ok=True)
     ctypes.windll.kernel32.CloseHandle(mutex)

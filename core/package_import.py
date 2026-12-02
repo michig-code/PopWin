@@ -1,0 +1,341 @@
+"""Pakete importieren („Import from Package“): neue oder geänderte PopWin-Dateien aus einer .popwinpkg- oder .zip-Datei.
+
+Ein Paket enthält `popwin-feature.json` (Manifest) und die Dateien unter `files/<pfad>`.
+- Format 1: Pfad, SHA-256 und Größe je Datei. Format 2 zusätzlich `base_sha256`, den Stand der Datei, auf dem das Paket
+  aufbaut (oder null für neue Dateien). Daran erkennt der Import Dateien, die man selbst geändert hat.
+- `signature` (optional): Ed25519 über das Manifest ohne die Signatur. Weil das Manifest die Prüfsumme jeder Datei
+  enthält, deckt sie den ganzen Inhalt ab. Signierte Pakete mit bekanntem Schlüssel gelten als vertrauenswürdig.
+
+Wohin geschrieben wird: aus dem Quellordner direkt in die Dateien, in der installierten EXE ins Overlay
+(siehe core/overlay.py). Vor jedem Schreiben sichert der Import den alten Stand; „Rückgängig“ stellt ihn wieder her.
+Reine Logik, ohne Oberfläche."""
+from __future__ import annotations
+
+import base64
+import difflib
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import time
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from core import ed25519
+
+FORMAT = "popwin-feature"
+MANIFEST = "popwin-feature.json"
+SUFFIX = ".popwinpkg"
+MAX_FILES = 2000
+MAX_BYTES = 64 * 1024 * 1024
+# Öffentliche Prüfschlüssel; der geheime Teil liegt nie im Repo.
+TRUSTED_KEYS = {"popwin-1": "1ae4b63a42f6be6d82ae7eec617049cf9abb889aa9a1e789fce0cf504a8d3a26"}
+# Was ein Paket ändern darf: Programmteile, Themes, Sprachdateien und Doku. Nie Einstellungen, Daten, Version oder
+# Skripte, die Windows direkt ausführen würde.
+ALLOWED_TOP = {"core", "ui", "assets", "themes", "explorer", "editor", "terminal", "studio", "stream", "tts", "wallpaper",
+               "extensions", "tests", "tools", "docs"}
+ALLOWED_FILES = {"main.py", "popwin_lite.py", "config/config_manager.py", "README.md", "README.de.md", "FEATURES.md",
+                 "TESTANLEITUNG.md", "CHANGELOG.md", "CLAUDE.md", "requirements.txt"}
+BLOCKED_FILES = {"core/version.py"}
+BLOCKED_SUFFIXES = {".bat", ".cmd", ".exe", ".dll", ".ps1", ".vbs", ".lnk", ".msi", ".reg", ".pyd", ".scr"}
+
+
+class PackageError(ValueError):
+    """Die Datei ist kein (gültiges) PopWin-Paket; der Text erklärt, warum."""
+
+
+@dataclass
+class Package:
+    source: Path
+    manifest: dict
+    files: dict[str, bytes]
+    signer: str = ""  # Name des bekannten Schlüssels, leer = unsigniert oder unbekannt
+    bad_signature: bool = False  # signiert, aber die Signatur passt nicht (verändert?)
+
+    @property
+    def name(self) -> str:
+        return str(self.manifest.get("name") or self.source.stem)
+
+    @property
+    def changelog(self) -> list[str]:
+        return [str(line) for line in self.manifest.get("changelog") or []]
+
+    @property
+    def deleted(self) -> list[str]:
+        return [str(path) for path in self.manifest.get("deleted") or []]
+
+
+@dataclass
+class Change:
+    path: str
+    kind: str  # new, update, same, local (selbst geändert), delete
+    local: bytes | None = None
+    incoming: bytes | None = None
+
+    @property
+    def needs_choice(self) -> bool:
+        return self.kind == "local"
+
+
+@dataclass
+class Record:
+    folder: Path
+    name: str
+    created: float
+    root: str
+    written: list[str] = field(default_factory=list)  # überschrieben oder neu angelegt
+    added: list[str] = field(default_factory=list)  # davon vorher nicht vorhanden
+    deleted: list[str] = field(default_factory=list)
+    kept: list[str] = field(default_factory=list)  # selbst geändert und bewusst behalten
+    undone: bool = False
+
+
+# --- Pfade ---------------------------------------------------------------------------------
+def allowed(path: str) -> bool:
+    pure = PurePosixPath(path)
+    if not path or pure.is_absolute() or ".." in pure.parts or "\\" in path or ":" in path:
+        return False
+    if path in BLOCKED_FILES or pure.suffix.lower() in BLOCKED_SUFFIXES:
+        return False
+    if path in ALLOWED_FILES:
+        return True
+    return len(pure.parts) > 1 and pure.parts[0] in ALLOWED_TOP
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+# --- Signatur ------------------------------------------------------------------------------
+def canonical(manifest: dict) -> bytes:
+    """Das Manifest ohne Signatur in fester Form; genau diese Bytes werden signiert."""
+    rest = {key: value for key, value in manifest.items() if key != "signature"}
+    return json.dumps(rest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def sign_manifest(manifest: dict, key_id: str, secret: bytes) -> dict:
+    signature = ed25519.sign(secret, canonical(manifest))
+    return {**manifest, "signature": {"key": key_id, "ed25519": base64.b64encode(signature).decode("ascii")}}
+
+
+def check_signature(manifest: dict, keys: dict[str, str] | None = None) -> tuple[str, bool]:
+    """(Schlüsselname, Signatur kaputt). Unsigniert oder unbekannter Schlüssel: ("", False)."""
+    keys = TRUSTED_KEYS if keys is None else keys
+    signature = manifest.get("signature")
+    if not isinstance(signature, dict):
+        return "", False
+    key_id = str(signature.get("key") or "")
+    public = keys.get(key_id)
+    if not public:
+        return "", False
+    try:
+        raw = base64.b64decode(str(signature.get("ed25519") or ""), validate=True)
+    except ValueError:
+        return "", True
+    if ed25519.verify(bytes.fromhex(public), canonical(manifest), raw):
+        return key_id, False
+    return "", True
+
+
+# --- Lesen -----------------------------------------------------------------------------------
+def read(source: Path) -> Package:
+    source = Path(source)
+    try:
+        archive = zipfile.ZipFile(source)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise PackageError("Die Datei ist kein PopWin-Paket (kein gültiges Archiv).") from exc
+    with archive:
+        try:
+            manifest = json.loads(archive.read(MANIFEST).decode("utf-8"))
+        except KeyError as exc:
+            raise PackageError("Im Paket fehlt die Beschreibung (popwin-feature.json).") from exc
+        except ValueError as exc:
+            raise PackageError("Die Beschreibung im Paket ist beschädigt.") from exc
+        if not isinstance(manifest, dict) or manifest.get("format") != FORMAT or manifest.get("version") not in (1, 2):
+            raise PackageError("Dieses Paketformat kennt PopWin nicht.")
+        entries = manifest.get("files")
+        if not isinstance(entries, list) or len(entries) > MAX_FILES:
+            raise PackageError("Die Dateiliste im Paket ist ungültig.")
+        files: dict[str, bytes] = {}
+        total = 0
+        for entry in entries:
+            path = str((entry or {}).get("path") or "")
+            if not allowed(path):
+                raise PackageError(f"Das Paket will eine Datei ändern, die es nicht darf: {path}")
+            try:
+                data = archive.read(f"files/{path}")
+            except KeyError as exc:
+                raise PackageError(f"Im Paket fehlt die Datei {path}.") from exc
+            total += len(data)
+            if total > MAX_BYTES:
+                raise PackageError("Das Paket ist zu groß.")
+            if sha256(data) != entry.get("sha256"):
+                raise PackageError(f"Die Datei {path} im Paket ist beschädigt oder wurde verändert.")
+            files[path] = data
+        for path in manifest.get("deleted") or []:
+            if not allowed(str(path)):
+                raise PackageError(f"Das Paket will eine Datei löschen, die es nicht darf: {path}")
+    signer, bad = check_signature(manifest)
+    return Package(source, manifest, files, signer, bad)
+
+
+# --- Plan ----------------------------------------------------------------------------------
+def plan(package: Package, root: Path) -> list[Change]:
+    """Was der Import an jeder Datei täte. „local“ heißt: selbst geändert, der Mensch entscheidet."""
+    changes = []
+    entries = {entry["path"]: entry for entry in package.manifest["files"]}
+    for path, data in package.files.items():
+        target = root / path
+        local = target.read_bytes() if target.is_file() else None
+        entry = entries[path]
+        if local is None:
+            kind = "new"
+        elif sha256(local) == entry["sha256"]:
+            kind = "same"
+        elif package.manifest.get("version", 1) >= 2:
+            base = entry.get("base_sha256")
+            kind = "update" if base and sha256(local) == base else "local"
+        else:
+            kind = "update"  # Format 1 kennt den Ausgangsstand nicht
+        changes.append(Change(path, kind, local, data))
+    for path in package.deleted:
+        target = root / path
+        if target.is_file():
+            changes.append(Change(path, "delete", target.read_bytes(), None))
+    return sorted(changes, key=lambda change: change.path)
+
+
+def diff_text(change: Change, context: int = 3) -> str:
+    """Unterschied zwischen der eigenen Datei und dem Paketstand, als lesbarer Text."""
+    def lines(data: bytes | None) -> list[str]:
+        if data is None:
+            return []
+        return data.decode("utf-8", errors="replace").splitlines(keepends=True)
+    result = difflib.unified_diff(lines(change.local), lines(change.incoming), f"meine/{change.path}",
+                                  f"paket/{change.path}", n=context)
+    return "".join(result) or "(keine Unterschiede im Text)"
+
+
+# --- Anwenden und Rückgängig ----------------------------------------------------------------
+def _write_atomic(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".popwin-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def _safe_name(name: str) -> str:
+    clean = "".join(char if char.isalnum() or char in "-_ " else "_" for char in name).strip()[:40]
+    return clean or "paket"
+
+
+def apply(package: Package, changes: list[Change], keep: set[str], root: Path, backups: Path) -> Record:
+    """Schreibt alle Änderungen außer den behaltenen; sichert vorher jeden alten Stand. Schlägt etwas fehl, wird
+    zurückgerollt, was schon geschrieben war."""
+    folder = backups / f"{time.strftime('%Y%m%d-%H%M%S')}-{_safe_name(package.name)}"
+    suffix = 2
+    while folder.exists():
+        folder = folder.with_name(f"{folder.name}-{suffix}")
+        suffix += 1
+    (folder / "files").mkdir(parents=True)
+    record = Record(folder, package.name, time.time(), str(root))
+    try:
+        for change in changes:
+            if change.kind == "same":
+                continue
+            if change.path in keep:
+                record.kept.append(change.path)
+                continue
+            target = root / change.path
+            if change.local is not None:  # alten Stand sichern
+                _write_atomic(folder / "files" / change.path, change.local)
+            if change.kind == "delete":
+                target.unlink(missing_ok=True)
+                record.deleted.append(change.path)
+            else:
+                if change.local is None:
+                    record.added.append(change.path)
+                _write_atomic(target, change.incoming or b"")
+                record.written.append(change.path)
+    except OSError:
+        _save(record)
+        undo(record)
+        raise
+    _save(record)
+    return record
+
+
+def _save(record: Record) -> None:
+    data = {key: value for key, value in record.__dict__.items() if key != "folder"}
+    (record.folder / "record.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_record(folder: Path) -> Record:
+    data = json.loads((folder / "record.json").read_text(encoding="utf-8"))
+    return Record(folder=folder, **data)
+
+
+def records(backups: Path) -> list[Record]:
+    """Alle Importe, neueste zuerst."""
+    found = []
+    if backups.is_dir():
+        for folder in sorted(backups.iterdir(), reverse=True):
+            try:
+                found.append(load_record(folder))
+            except (OSError, ValueError, TypeError):
+                continue
+    return found
+
+
+def last_record(backups: Path) -> Record | None:
+    return next((record for record in records(backups) if not record.undone), None)
+
+
+def undo(record: Record) -> None:
+    """Stellt den Stand vor dem Import wieder her: gesicherte Dateien zurück, neu angelegte weg."""
+    root = Path(record.root)
+    for path in record.written + record.deleted:
+        saved = record.folder / "files" / path
+        if saved.is_file():
+            _write_atomic(root / path, saved.read_bytes())
+        elif path in record.added:
+            (root / path).unlink(missing_ok=True)
+    record.undone = True
+    _save(record)
+
+
+def remove_source(source: Path) -> bool:
+    """Original-Paket nach dem Import löschen (in den Papierkorb, wenn möglich)."""
+    try:
+        from core import win_api
+        if hasattr(win_api, "move_to_recycle_bin"):
+            return bool(win_api.move_to_recycle_bin([str(source)]))
+    except Exception:  # ohne Papierkorb (etwa außerhalb von Windows): endgültig löschen
+        pass
+    try:
+        Path(source).unlink()
+        return True
+    except OSError:
+        return False
+
+
+def target_root() -> Path:
+    """Wohin ein Import schreibt: in der EXE ins Overlay, sonst direkt in den Quellordner."""
+    from core.paths import FROZEN, ROOT
+    if FROZEN:
+        from core.overlay import OVERLAY_DIR
+        return OVERLAY_DIR
+    return ROOT
+
+
+def clear_backups(backups: Path, keep: int = 10) -> None:
+    """Nur die letzten `keep` Importe aufheben."""
+    for record in records(backups)[keep:]:
+        shutil.rmtree(record.folder, ignore_errors=True)

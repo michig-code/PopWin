@@ -36,6 +36,7 @@
 56. **Taskbar-Player im One-UI-Stil:** Pille, aufklappende Karte mit Wellen in Cover-Farben, gestapelte Apps.
 57. **Einstellungen wie in Windows 11:** neun Kategorien, Kacheln zu Unterseiten, klickbarer Pfad, nichts mehr doppelt.
 58. **Presets und Profile vereint:** Profile mit „Alle Einstellungen“, dauerhaft übernehmen, Export und Import.
+59. **Paket importieren für alle:** signierte .popwinpkg-Pakete, Vorschau, Rückfrage bei eigenen Änderungen, Rückgängig, Overlay in der EXE.
 
 ## Ideen für später
 

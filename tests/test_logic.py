@@ -8982,6 +8982,162 @@ class SettingsLikeWindows(unittest.TestCase):
         self.assertTrue(hits and hits[0][0].startswith("Taskbar › Player (One UI) › "), hits)
 
 
+class PackageImport(unittest.TestCase):
+    """„Paket importieren“ für alle: Prüfung, Signatur, Wahl bei eigenen Änderungen, Sicherung und Rückgängig."""
+
+    SECRET = bytes(range(32))
+
+    def build(self, folder, files, base=None, deleted=(), version=2, sign=False, tamper=False):
+        import hashlib
+        import json
+        import zipfile
+        from core import ed25519, package_import as pi
+        entries = []
+        for path, data in files.items():
+            entry = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+            if version >= 2:
+                old = (base or {}).get(path)
+                entry["base_sha256"] = hashlib.sha256(old).hexdigest() if old is not None else None
+            entries.append(entry)
+        manifest = {"format": pi.FORMAT, "version": version, "name": "Test", "files": entries, "deleted": list(deleted),
+                    "changelog": ["Neu"]}
+        if sign:
+            manifest = pi.sign_manifest(manifest, "test", self.SECRET)
+        if tamper:
+            manifest["name"] = "Verändert"
+        target = folder / "paket.popwinpkg"
+        with zipfile.ZipFile(target, "w") as archive:
+            archive.writestr(pi.MANIFEST, json.dumps(manifest))
+            for path, data in files.items():
+                archive.writestr(f"files/{path}", data)
+        return target, {"test": ed25519.public_key(self.SECRET).hex()}
+
+    def test_only_safe_paths(self):
+        from core.package_import import allowed
+        for path in ("ui/one_player.py", "assets/lang/de.json", "main.py", "config/config_manager.py", "themes/x.qss"):
+            self.assertTrue(allowed(path), path)
+        for path in ("../evil.py", "/etc/passwd", "C:/x.py", "config/settings.json", "core/version.py", "devtools/x.py",
+                     "ui/run.bat", "nova/data/.env", "evil.py", "ui\\x.py"):
+            self.assertFalse(allowed(path), path)
+
+    def test_signature_and_tampering(self):
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        path, keys = self.build(folder, {"ui/a.py": b"neu"}, sign=True)
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys):
+            self.assertEqual(pi.read(path).signer, "test")
+            path, _ = self.build(folder, {"ui/a.py": b"neu"}, sign=True, tamper=True)
+            package = pi.read(path)
+            self.assertEqual((package.signer, package.bad_signature), ("", True))
+            path, _ = self.build(folder, {"ui/a.py": b"neu"})
+            self.assertEqual((pi.read(path).signer, pi.read(path).bad_signature), ("", False))  # unsigniert
+        self.assertIn("popwin-1", pi.TRUSTED_KEYS)
+
+    def test_broken_or_forbidden_packages_are_refused(self):
+        import json
+        import zipfile
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        (folder / "kein.zip").write_bytes(b"kein zip")
+        with self.assertRaises(pi.PackageError):
+            pi.read(folder / "kein.zip")
+        path, _ = self.build(folder, {"config/settings.json": b"{}"})
+        with self.assertRaises(pi.PackageError):
+            pi.read(path)
+        path, _ = self.build(folder, {"ui/a.py": b"neu"})
+        with zipfile.ZipFile(path, "a") as archive:  # Inhalt passt nicht mehr zur Prüfsumme
+            archive.writestr("files/ui/a.py", b"anders")
+        with self.assertRaises(pi.PackageError):
+            pi.read(path)
+
+    def test_plan_apply_and_undo(self):
+        from core import package_import as pi
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "same.py").write_bytes(b"alt")
+        (root / "ui" / "mine.py").write_bytes(b"meine Aenderung")
+        (root / "ui" / "gone.py").write_bytes(b"weg")
+        path, _ = self.build(folder, {"ui/same.py": b"neu", "ui/mine.py": b"paket", "ui/new.py": b"frisch"},
+                             base={"ui/same.py": b"alt", "ui/mine.py": b"basis"}, deleted=["ui/gone.py"])
+        package = pi.read(path)
+        changes = {change.path: change for change in pi.plan(package, root)}
+        self.assertEqual({path: change.kind for path, change in changes.items()},
+                         {"ui/same.py": "update", "ui/mine.py": "local", "ui/new.py": "new", "ui/gone.py": "delete"})
+        self.assertIn("-meine Aenderung", pi.diff_text(changes["ui/mine.py"]))
+        record = pi.apply(package, list(changes.values()), {"ui/mine.py"}, root, folder / "backups")
+        self.assertEqual((root / "ui" / "same.py").read_bytes(), b"neu")
+        self.assertEqual((root / "ui" / "mine.py").read_bytes(), b"meine Aenderung")  # bewusst behalten
+        self.assertEqual((root / "ui" / "new.py").read_bytes(), b"frisch")
+        self.assertFalse((root / "ui" / "gone.py").exists())
+        self.assertEqual(pi.last_record(folder / "backups").name, "Test")
+        self.assertIn("ui/mine.py", record.kept)
+        again = {change.path: change.kind for change in pi.plan(package, root)}
+        self.assertEqual(again["ui/same.py"], "same")  # zweimal importieren ändert nichts
+        pi.undo(pi.last_record(folder / "backups"))
+        self.assertEqual((root / "ui" / "same.py").read_bytes(), b"alt")
+        self.assertEqual((root / "ui" / "gone.py").read_bytes(), b"weg")
+        self.assertFalse((root / "ui" / "new.py").exists())
+        self.assertIsNone(pi.last_record(folder / "backups"))
+        with unittest.mock.patch.object(win_api, "move_to_recycle_bin", side_effect=OSError("kein Papierkorb")):
+            self.assertTrue(pi.remove_source(path) and not path.exists())  # sonst endgültig löschen
+
+    def test_overlay_loads_first_and_steps_aside(self):
+        import sys as system
+        from core import overlay
+        root = Path(tempfile.mkdtemp()) / "overlay"
+        (root / "popwin_probe").mkdir(parents=True)
+        (root / "popwin_probe" / "__init__.py").write_text("WHERE = 'overlay'", encoding="utf-8")
+        (root / "popwin_probe" / "child.py").write_text("VALUE = 42", encoding="utf-8")
+        finder = overlay.OverlayFinder(root)
+        system.meta_path.insert(0, finder)
+        try:
+            import popwin_probe.child
+            self.assertEqual((popwin_probe.WHERE, popwin_probe.child.VALUE), ("overlay", 42))
+        finally:
+            system.meta_path.remove(finder)
+            for name in ("popwin_probe.child", "popwin_probe"):
+                system.modules.pop(name, None)
+        (root / overlay.STATE_FILE).write_text('{"version": "1.0"}', encoding="utf-8")
+        self.assertEqual(overlay.check(root, "1.0"), "")
+        self.assertEqual(overlay.check(root, "2.0"), "update")  # nach einem Update passen alte Pakete nicht mehr
+        (root / overlay.GUARD_FILE).write_text("0", encoding="ascii")
+        self.assertEqual(overlay.check(root, "1.0"), "start")  # letzter Start ist nicht hochgekommen
+        self.assertEqual(overlay.check(root, "1.0", guard=False), "")  # Apps wie der Explorer deuten das nicht
+        self.assertFalse(overlay.install(root, frozen=False))  # aus dem Quellordner gibt es kein Overlay
+
+    def test_dialog_asks_before_it_overwrites(self):
+        from core import package_import as pi
+        from ui.package_dialog import KEEP, TAKE, PackageDialog
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        (root / "ui" / "mine.py").write_bytes(b"meine Aenderung")
+        path, _ = self.build(folder, {"ui/mine.py": b"paket", "ui/new.py": b"frisch"}, base={"ui/mine.py": b"basis"})
+        ctx = ResetContext()
+        with unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch("ui.package_dialog.PACKAGE_BACKUPS", folder / "backups"):
+            dialog = PackageDialog(ctx, pi.read(path))
+            self.assertFalse(dialog.go.isEnabled())  # unsigniert und eine eigene Änderung: erst entscheiden
+            choice = dialog.choices["ui/mine.py"]
+            choice.setCurrentIndex(choice.findData(KEEP))
+            self.assertFalse(dialog.go.isEnabled())
+            dialog.trust.setChecked(True)
+            self.assertTrue(dialog.go.isEnabled())
+            ctx.restart_ui = unittest.mock.MagicMock()
+            dialog._import()
+            ctx.restart_ui.assert_called_once()
+        self.assertEqual((root / "ui" / "mine.py").read_bytes(), b"meine Aenderung")
+        self.assertEqual((root / "ui" / "new.py").read_bytes(), b"frisch")
+        self.assertTrue(path.exists())  # Original bleibt ab Werk liegen
+        self.assertEqual(TAKE, "take")
+
+    def test_double_click_argument(self):
+        self.assertEqual(popwin_main.package_argument(["main.py", "--import-package", r"C:\x\a.popwinpkg"]),
+                         r"C:\x\a.popwinpkg")
+        self.assertEqual(popwin_main.package_argument(["main.py"]), "")
+
+
 class WindowRulesLogic(unittest.TestCase):
     def test_rule_beats_last_position(self):
         from core.window_rules import placement_for, to_fraction

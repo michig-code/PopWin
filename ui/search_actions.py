@@ -53,6 +53,7 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
          lambda: ctx.set_dark_mode("light" if dark else "dark")),
         (("taskbar", "leiste"), "Taskbar-Einstellungen", lambda: ctx.open_settings_at("Taskbar")),
         (("widget",), "Widget-Galerie öffnen", ctx.open_widget_settings),
+        (("paket", "package", "import"), "Paket importieren", lambda: ctx.import_package()),
         (("einstellungen", "popwin", "settings"), "PopWin-Einstellungen", ctx.open_settings),
         (("nova",), "Nova öffnen oder schließen", ctx.nova.toggle),
         (("explorer", "dateien", "ordner"), "PopWin Explorer öffnen", ctx.open_explorer),

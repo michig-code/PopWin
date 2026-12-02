@@ -173,6 +173,11 @@ PAGE_ALIASES: dict[str, str] = {
     "updates": "Start & Updates",
     "update": "Start & Updates",
     "start & updates": "Start & Updates",
+    "paket": "Start & Updates",
+    "pakete": "Start & Updates",
+    "package": "Start & Updates",
+    "import from package": "Start & Updates",
+    "paket importieren": "Start & Updates",
     "beenden": "Start & Updates",
     "deaktivieren": "Start & Updates",
     "neu starten": "Start & Updates",
@@ -654,7 +659,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln")
         tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS, "Wo neue Fenster aufgehen")
         self.setup_tab = tabs.addTab(self._start_updates_page(), "Start & Updates", G.SETTINGS,
-                                     "Mit Windows starten, Updates, PopWin neu starten oder deaktivieren")
+                                     "Mit Windows starten, Updates, Pakete importieren, neu starten")
 
         tabs.addSection("Datenschutz & Erweitert", G.LOCK)
         tabs.addTab(self._privacy_page(), "Datenschutz", G.LOCK, "Zwischenablage, was Nova darf, deine Daten")
@@ -2635,6 +2640,17 @@ class SettingsWindow(NativeWindow):
                 dev = QPushButton(menu_open, objectName="Primary")
                 dev.clicked.connect(self._open_dev_menu)
                 form.addRow(dev)
+
+        form = page.group("Pakete")
+        form.addRow(page.text("Ein Paket bringt neue oder geänderte Teile von PopWin, etwa eine Vorabversion eines "
+                              "Features. Von PopWin signierte Pakete sind geprüft; andere nur aus vertrauenswürdiger Quelle."))
+        importing = QPushButton("Paket importieren …", objectName="Primary")
+        importing.clicked.connect(lambda: self.ctx.import_package())
+        form.addRow(importing)
+        undoing = QPushButton("Letzten Import rückgängig", objectName="Secondary")
+        undoing.clicked.connect(lambda: self.ctx.undo_package())
+        form.addRow(undoing)
+        form.addRow(self._check("packages.delete_source", "Original-Paket nach dem Import löschen"))
 
         form = page.group("Beenden")
         restart = QPushButton("PopWin neu starten", objectName="Secondary")
