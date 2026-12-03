@@ -164,7 +164,7 @@ def task_state(groups: dict, foreground: int, is_minimized, notices: list, optio
 MEDIA_WIDTHS = {"controls": 118, "cover": 88}  # die anderen Stile nehmen die eingestellte Breite
 SEARCH_WIDTHS = {"pill": 96, "field": 170, "wide": 260}
 GLIDE_MS = 170  # wie schnell die Icons Platz machen
-FOLD_HOLD_MS = 600  # so lange ein gezogenes Icon über der Mitte eines anderen halten, bis daraus ein Ordner wird
+FOLD_HOLD_MS = 300  # so lange ein gezogenes Icon über der Mitte eines anderen halten, bis daraus ein Ordner wird
 FOLDER_LINE = 2.5  # Stärke der Ordnerlinie unter aufgeklappten Apps
 FOLD_ZONE = 0.3  # Anteil der Icon-Breite um die Mitte, in dem Halten einen Ordner bildet statt umzuordnen
 SHARED_ORDER = "alle"  # Eintrag in taskbar.order, wenn die Icons synchron sind
@@ -619,11 +619,30 @@ class TaskMarks(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         self._paint_folder_lines(painter)  # zuerst: die Fenster-Indikatoren liegen darüber
+        self._paint_fold_hint(painter)
         painter.setPen(Qt.PenStyle.NoPen)
         for button in self.dock._buttons.values():
             if button.isVisible():
                 button.paint_mark(painter, self.mapFromGlobal(button.mapToGlobal(QPoint(0, 0))), self.height())
         painter.end()
+
+    def _paint_fold_hint(self, painter: QPainter) -> None:
+        """Halb durchsichtiges Rechteck um das Icon, auf das gerade ein anderes gezogen und gehalten wird."""
+        target = getattr(self.dock, "_fold_hint", None)
+        if target is None or not shiboken6.isValid(target) or not target.isVisible():
+            return
+        color = QColor(self.dock.meta()["ind"])
+        origin = self.mapFromGlobal(target.mapToGlobal(QPoint(0, 0)))
+        box = QRectF(QRect(origin, target.size())).adjusted(-2, -2, 2, 2)
+        fill = QColor(color)
+        fill.setAlpha(60)
+        edge = QColor(color)
+        edge.setAlpha(170)
+        painter.save()
+        painter.setBrush(fill)
+        painter.setPen(QPen(edge, 1.5))
+        painter.drawRoundedRect(box, 10, 10)
+        painter.restore()
 
     def _paint_folder_lines(self, painter: QPainter) -> None:
         """Wie Browser-Tabgruppen: eine Linie in der Ordnerfarbe unter dem Chip und all seinen Apps, ganz am Rand der
@@ -674,6 +693,10 @@ class TaskButton(QPushButton):
 
     def moveEvent(self, event) -> None:
         super().moveEvent(event)
+        held = getattr(self.dock, "_held_at", None) if self.dock._dragged is self else None
+        if held is not None and self.pos() != held:
+            self.move(held)  # ein Layout-Durchlauf während des Haltens: das Icon bleibt trotzdem in der Hand
+            return
         self.dock.marks.update()  # beim Ziehen wandert der Indikator mit
 
     def mark_color(self) -> tuple[int, QColor]:
@@ -1048,28 +1071,6 @@ class TaskButton(QPushButton):
         win_api.force_foreground(int(menu.winId()))
 
 
-class FoldHint(QWidget):
-    """Halb durchsichtiges Rechteck um ein Icon, auf das gerade ein anderes gezogen und gehalten wird."""
-
-    def __init__(self, parent: QWidget, color: QColor):
-        super().__init__(parent)
-        self.color = color
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.hide()
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        fill = QColor(self.color)
-        fill.setAlpha(60)
-        painter.setBrush(fill)
-        edge = QColor(self.color)
-        edge.setAlpha(170)
-        painter.setPen(QPen(edge, 1.5))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
-        painter.end()
-
-
 class FolderButton(TaskButton):
     """Ein Ordner in der Taskbar. Als Chip (wie Browser-Tabgruppen) klappt ein Klick die Apps daneben auf und zu,
     als Ordner-Icon öffnet er sie in einem kleinen Fenster über der Leiste. Die Apps laufen dabei weiter."""
@@ -1259,7 +1260,7 @@ class Dock(BarWindow):
         self._fold_target: str | None = None  # gehalten genug: Loslassen bildet hier einen Ordner
         self._fold_timer = QTimer(self, singleShot=True, interval=FOLD_HOLD_MS)
         self._fold_timer.timeout.connect(self._fold_ready)
-        self._fold_hint: QWidget | None = None
+        self._fold_hint: QWidget | None = None  # Icon, um das gerade das Rechteck gemalt wird (in TaskMarks)
         self._folder_popup = None
         self._signature = None
         self._state = None  # was die Icons zuletzt gezeigt haben; unverändert heißt: nichts anfassen
@@ -1325,6 +1326,7 @@ class Dock(BarWindow):
 
         self._order: list[str] = list(ctx.config.get("taskbar.order").get(self.screen_id, []))
         self._dragged: TaskButton | None = None
+        self._held_at: QPoint | None = None  # wo das gezogene Icon gerade in der Hand liegt
         self._dropping: TaskButton | None = None
         self._grab_offset = 0
         self._slot_origin: int | None = None
@@ -2101,7 +2103,8 @@ class Dock(BarWindow):
                 return
             low, high = min(slots.values()), max(slots.values())
             y_pos = max(low, min(high, button.parentWidget().mapFromGlobal(QPoint(0, global_x)).y() - self._grab_offset))
-            button.move(button.x(), y_pos)
+            self._held_at = QPoint(button.x(), y_pos)
+            button.move(self._held_at)
             if self._fold_check(button, y_pos, slots):
                 return
             others = [key for key in keys if key != button.key]
@@ -2133,7 +2136,8 @@ class Dock(BarWindow):
             return
         low, high = min(slots.values()), max(slots.values())
         x = max(low, min(high, button.parentWidget().mapFromGlobal(QPoint(global_x, 0)).x() - self._grab_offset))
-        button.move(x, button.y())  # das Icon bleibt in der Hand: Es folgt der Maus ohne Umweg über das Layout
+        self._held_at = QPoint(x, button.y())
+        button.move(self._held_at)  # das Icon bleibt in der Hand: Es folgt der Maus ohne Umweg über das Layout
         if self._fold_check(button, x, slots):
             return  # über der Mitte eines anderen Icons: nicht umordnen, vielleicht wird ein Ordner daraus
         others = [key for key in keys if key != button.key]
@@ -2738,19 +2742,12 @@ class Dock(BarWindow):
 
     def _show_fold_hint(self, target: QWidget | None) -> None:
         """Halb durchsichtiges Rechteck um das Ziel: Loslassen bildet hier einen Ordner."""
-        if target is None:
-            if self._fold_hint is not None:
-                self._fold_hint.hide()
+        # Gemalt in der vorhandenen Indikator-Ebene: Ein eigenes Widget einzublenden ließ das Layout neu rechnen, und
+        # das gezogene Icon sprang aus der Hand zurück an seinen Platz.
+        if target is self._fold_hint:
             return
-        if self._fold_hint is None:
-            self._fold_hint = FoldHint(self.root, QColor(self.meta()["ind"]))
-        hint = self._fold_hint
-        origin = target.mapTo(self.root, QPoint(0, 0))
-        hint.setGeometry(QRect(origin, target.size()).adjusted(-3, -3, 3, 3))
-        hint.show()
-        hint.raise_()
-        if self._dragged is not None:
-            self._dragged.raise_()
+        self._fold_hint = target
+        self.marks.update()
 
     def _end_fold(self) -> str | None:
         target = self._fold_target

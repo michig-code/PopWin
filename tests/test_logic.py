@@ -78,7 +78,7 @@ from ui.audio_mixer import AppRow
 from ui.stat_pages import CachePanel, LineChart, gigabytes
 from core.shell_hooks import KBDLLHOOKSTRUCT, VK_LWIN, VK_S, WM_KEYDOWN, ShellHooks
 from ui.audio_outputs import AudioOutputs
-from ui.taskbar import FolderButton, mark_y, pin_key_of_window, web_app_name
+from ui.taskbar import FOLD_HOLD_MS, FolderButton, mark_y, pin_key_of_window, web_app_name
 from ui.widgets import clear_icons
 from ui.pin_editor import TopItemsEditor
 from ui.quick_panel import QuickPanel
@@ -2989,6 +2989,31 @@ class TaskbarFolders(unittest.TestCase):
         self.assertEqual(dock._fold_target, second.key)
         self.assertFalse(dock._fold_check(first, 0, slots))  # wieder weg: Umordnen geht weiter
         self.assertIsNone(dock._fold_target)
+        dock.hide()
+
+    def test_fold_hint_keeps_the_dragged_icon_in_hand(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb", "Cc"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.show()
+        dock.refresh(force=True)
+        QApplication.processEvents()
+        first, second, _third = [b for k, b in dock._buttons.items() if "\\apps\\" in k]
+        grab = first.mapToGlobal(QPoint(0, 0)).x()
+        target = second.mapToGlobal(QPoint(0, 0)).x()
+        with unittest.mock.patch.object(dock, "_left_held", return_value=True):
+            dock.drag_task(first, grab + 5, grab)
+            dock.drag_task(first, target, grab)  # genau über dem zweiten Icon halten, ohne weiterzubewegen
+            held = first.x()
+            dock._fold_ready()  # Rechteck erscheint
+            for _ in range(10):
+                QApplication.processEvents()
+            self.assertEqual(first.x(), held)  # das gezogene Icon bleibt in der Hand
+            self.assertEqual(dock._fold_target, second.key)
+        self.assertLessEqual(FOLD_HOLD_MS, 300)
         dock.hide()
 
 
