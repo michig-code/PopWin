@@ -2125,6 +2125,11 @@ class SettingsWindow(NativeWindow):
             "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. "
             "Tasks verschiebst du einfach mit der Maus. "
             "Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.")
+        form = apps.group("Ordner")
+        form.addRow(self._check("taskbar.folders_per_monitor", "Ordner je Bildschirm (sonst auf allen Taskbars gleich)"))
+        apps.note("Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, "
+                  "mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen "
+                  "ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.")
         form = player.group("Player in der Taskbar (One UI)")
         form.addRow("Aufgeklappte Karte", self._combo("player.card", {
             "waves": "One UI Wellen", "color": "Farbkarte", "compact": "Kompakt"}))

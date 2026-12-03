@@ -487,7 +487,11 @@ class PopWinApp(QObject):
             if wanted < count:
                 win_api.switch_virtual_desktop(wanted - current)
             return
-        if action == "next_monitor":
+        if action == "live_view":
+            hwnd = self._target_window()
+            if hwnd:
+                self.show_live_view(hwnd)
+        elif action == "next_monitor":
             hwnd = self._target_window()
             if hwnd:
                 self.placer.move_to_next_monitor(hwnd)
@@ -593,6 +597,13 @@ class PopWinApp(QObject):
         """„Paket importieren“: Datei wählen (oder `path`), Vorschau, Import, Neustart. Siehe ui/package_dialog.py."""
         from ui.package_dialog import open_package
         open_package(self, None, path)
+
+    def show_live_view(self, hwnd: int) -> None:
+        """Live-Bild (Bild-im-Bild) einer App, siehe ui/live_view.py."""
+        if getattr(self, "live", None) is None:
+            from ui.live_view import LiveViews
+            self.live = LiveViews(self)
+        self.live.show(hwnd)
 
     def sync_builds(self) -> None:
         """Dev-Menü: mit dem anderen Devbuild abgleichen (ui/build_sync_dialog.py)."""
@@ -781,6 +792,8 @@ class PopWinApp(QObject):
         QApplication.quit()
 
     def shutdown(self) -> None:
+        if getattr(self, "live", None) is not None:
+            self.live.close_all()  # geparkte Fenster zurück, bevor PopWin geht
         logging.getLogger().removeHandler(self.diagnostics.handler)
         if self.freeze_watch is not None:
             self.freeze_watch.stop()

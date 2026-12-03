@@ -1234,6 +1234,29 @@ def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, i
     return width, height
 
 
+def thumbnail_fill(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Wie thumbnail_show, aber auch größer als das Original (Live-Bild): füllt das Rechteck seitenrichtig."""
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    left, top, right, bottom = rect
+    scale = min((right - left) / max(1, size.cx), (bottom - top) / max(1, size.cy))
+    width, height = round(size.cx * scale), round(size.cy * scale)
+    x, y = left + (right - left - width) // 2, top + (bottom - top - height) // 2
+    props = DWM_THUMBNAIL_PROPERTIES()
+    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+    props.rcDestination = wintypes.RECT(x, y, x + width, y + height)
+    props.opacity = 255
+    props.fVisible = True
+    dwmapi.DwmUpdateThumbnailProperties(handle, ctypes.byref(props))
+    return width, height
+
+
+def thumbnail_source_size(handle: int) -> tuple[int, int]:
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    return size.cx, size.cy
+
+
 def thumbnail_unregister(handle: int) -> None:
     dwmapi.DwmUnregisterThumbnail(handle)
 
@@ -2020,6 +2043,38 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     rect = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))
     return rect.left, rect.top, rect.right, rect.bottom
+
+
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 77, 78
+PARK_VISIBLE = 2  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
+
+
+def park_window(hwnd: int) -> dict | None:
+    """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
+    nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
+    try:
+        maximized = bool(user32.IsZoomed(hwnd))
+        if user32.IsIconic(hwnd) or maximized:
+            user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+        left, top, right, bottom = window_rect(hwnd)
+        edge = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_BOTTOM), edge - PARK_VISIBLE, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+        return {"hwnd": hwnd, "rect": [left, top, right, bottom], "maximized": maximized}
+    except OSError:
+        return None
+
+
+def unpark_window(parked: dict, activate: bool = True) -> None:
+    """Fenster an seinen alten Platz zurück; war es maximiert, wieder maximiert."""
+    hwnd = int(parked.get("hwnd") or 0)
+    if not hwnd or not user32.IsWindow(hwnd):
+        return
+    left, top, right, bottom = parked.get("rect") or window_rect(hwnd)
+    user32.SetWindowPos(hwnd, None, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
+    if parked.get("maximized"):
+        user32.ShowWindow(hwnd, SW_MAXIMIZE)
+    if activate:
+        activate_window(hwnd)
 
 
 def move_window(hwnd: int, x: int, y: int) -> None:

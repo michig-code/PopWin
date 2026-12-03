@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 import unittest.mock
 import uuid
@@ -77,7 +78,7 @@ from ui.audio_mixer import AppRow
 from ui.stat_pages import CachePanel, LineChart, gigabytes
 from core.shell_hooks import KBDLLHOOKSTRUCT, VK_LWIN, VK_S, WM_KEYDOWN, ShellHooks
 from ui.audio_outputs import AudioOutputs
-from ui.taskbar import mark_y, pin_key_of_window, web_app_name
+from ui.taskbar import FolderButton, mark_y, pin_key_of_window, web_app_name
 from ui.widgets import clear_icons
 from ui.pin_editor import TopItemsEditor
 from ui.quick_panel import QuickPanel
@@ -2856,6 +2857,131 @@ class LightMode(unittest.TestCase):
         ctx.config.data["mode"] = "dark"
         window.apply_theme()
         self.assertEqual(hints.colorScheme(), Qt.ColorScheme.Dark)
+
+
+class TaskbarFolders(unittest.TestCase):
+    def setUp(self):
+        pixmap = QPixmap(8, 8)
+        pixmap.fill(QColor("teal"))
+        patcher = unittest.mock.patch.object(Dock, "_icon", lambda _self, _group: QIcon(pixmap))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_fold_keeps_members_together_at_the_first(self):
+        from core import taskbar_folders as tf
+        folder = {"id": "f1", "members": ["b", "d"]}
+        self.assertEqual(tf.fold(["a", "b", "c", "d", "e"], [folder]), ["a", "folder:f1", "b", "d", "c", "e"])
+        self.assertEqual(tf.fold(["a", "c"], [folder]), ["a", "c"])  # kein Mitglied da: kein Ordner
+
+    def test_group_add_remove_and_caption(self):
+        from core import taskbar_folders as tf
+        folders, fid = tf.group([], ["a", "b"], "screen1")
+        self.assertEqual(folders[0]["members"], ["a", "b"])
+        folders, same = tf.group(folders, ["c", "a"])  # a steckt schon drin: c kommt dazu
+        self.assertEqual((same, folders[0]["members"]), (fid, ["a", "b", "c"]))
+        folders = tf.remove_members(folders, ["a", "b", "c"])
+        self.assertEqual(folders, [])  # leer: weg
+        folder = tf.new_folder(["x"], "Spiele")
+        self.assertEqual([tf.caption(dict(folder, label=l), 3) for l in tf.LABELS], ["Spiele", "★", "3", ""])
+        mine = dict(folder, screen="links")
+        self.assertEqual(tf.visible_folders([mine], "rechts", per_monitor=True), [])
+        self.assertEqual(tf.visible_folders([mine], "rechts", per_monitor=False), [mine])
+
+    def test_taskbar_hides_members_and_sums_badges(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb", "Cc"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        dock.group_keys(keys[:2])
+        folder_buttons = [b for b in dock._buttons.values() if isinstance(b, FolderButton)]
+        self.assertEqual(len(folder_buttons), 1)
+        chip = folder_buttons[0]
+        self.assertTrue(all(dock._buttons[k].isHidden() for k in keys[:2]))  # zugeklappt
+        shown = [k for k in dock._shown_keys() if k == chip.key or k in keys]
+        self.assertEqual(shown, [chip.key, keys[2]])
+        dock._buttons[keys[0]].badge_number, dock._buttons[keys[1]].badge_number = 2, 3
+        dock._sum_folders()
+        self.assertEqual(chip.badge, "5")
+        chip.click()  # aufklappen
+        self.assertFalse(dock._buttons[keys[0]].isHidden())
+        self.assertIsNotNone(dock._buttons[keys[0]].folder_color)
+        dock.hide()
+
+    def test_holding_over_an_icon_marks_it_as_folder_target(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        first, second = [b for k, b in dock._buttons.items() if "\\apps\\" in k]
+        dock._dragged = first
+        slots = {first.key: 0, second.key: 600, "rand": 1200}
+        self.assertTrue(dock._fold_check(first, 600, slots))  # genau über der Mitte des zweiten
+        dock._fold_ready()
+        self.assertEqual(dock._fold_target, second.key)
+        self.assertFalse(dock._fold_check(first, 0, slots))  # wieder weg: Umordnen geht weiter
+        self.assertIsNone(dock._fold_target)
+        dock.hide()
+
+
+class LiveViewTest(unittest.TestCase):
+    def setUp(self):
+        self.ctx = ResetContext()
+        self.folder = Path(tempfile.mkdtemp())
+        self.minimized = False
+        patches = [unittest.mock.patch.object(win_api, "is_window", return_value=True),
+                   unittest.mock.patch.object(win_api, "thumbnail_register", return_value=7),
+                   unittest.mock.patch.object(win_api, "thumbnail_fill", return_value=(400, 225)),
+                   unittest.mock.patch.object(win_api, "thumbnail_source_size", return_value=(1600, 900)),
+                   unittest.mock.patch.object(win_api, "thumbnail_unregister"),
+                   unittest.mock.patch.object(win_api, "window_exe", return_value=r"C:\Apps\Video.exe"),
+                   unittest.mock.patch.object(win_api, "is_minimized", side_effect=lambda _h: self.minimized),
+                   unittest.mock.patch.object(win_api, "park_window", side_effect=lambda h: {"hwnd": h, "rect": [0, 0, 9, 9],
+                                                                                             "maximized": False}),
+                   unittest.mock.patch.object(win_api, "unpark_window"),
+                   unittest.mock.patch.object(win_api, "set_zorder"),
+                   unittest.mock.patch("core.parking.PARK_FILE", self.folder / "geparkt.json")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_live_view_keeps_ratio_and_parks_instead_of_minimizing(self):
+        from core import parking
+        from ui.live_view import LiveViews, fit_size
+        self.assertEqual(fit_size((1600, 900), 400).height(), 225)
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(42))
+        view = views.views[42]
+        self.assertEqual((view.width(), view.height()), (400, 225))
+        self.minimized = True
+        view._check()  # App wurde minimiert: statt dessen geparkt, das Bild läuft weiter
+        self.assertTrue(views.is_parked(42))
+        self.assertEqual(parking.load(self.folder / "geparkt.json")[0]["hwnd"], 42)
+        views.close(42)
+        win_api.unpark_window.assert_called_once()
+        self.assertEqual(parking.load(self.folder / "geparkt.json"), [])
+        self.assertIn("c:\\apps\\video.exe", self.ctx.config.get("live_view.places"))
+
+    def test_bar_toggles_on_top_with_red_slash(self):
+        from ui.live_view import LiveViews
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        view._single_click()
+        self.assertTrue(view.bar.isVisible())
+        view.bar.pin.click()
+        self.assertFalse(view.on_top)
+        self.assertFalse(view.bar.pin.on)  # rotes / im Symbol
+        self.assertFalse(bool(view.windowFlags() & Qt.WindowType.WindowStaysOnTopHint))
+        view.bar.pin.click()
+        self.assertTrue(view.on_top)
+        views.close_all()
 
 
 class TaskbarIcons(unittest.TestCase):

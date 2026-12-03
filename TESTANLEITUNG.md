@@ -246,6 +246,26 @@ und die Qt-Teile ohne Bildschirm.
 9. Alle Kategorien und Kacheln einmal durchklicken, keine Seite ist leer. In einer anderen Sprache
    (z. B. Englisch) sind alle Kacheln übersetzt.
 
+## 12. Taskbar-Ordner und Live-Bild (Branch claude/taskbar-ordner-livebild)
+
+1. Ordner anlegen auf drei Wegen: Rechtsklick auf eine App › „In Ordner …“ › „Neuer Ordner“; zwei Apps mit
+   Strg+Klick markieren › Rechtsklick › „Als Ordner gruppieren“; ein Icon auf die Mitte eines anderen ziehen und
+   halten, bis ein halb durchsichtiges Rechteck erscheint, dann loslassen. Zwischen zwei Icons bleibt es Umordnen.
+2. Chip (wie Browser-Tabgruppen): Klick klappt die Apps daneben auf (farbig unterstrichen) und wieder zu. Die Apps
+   laufen weiter. Eine Benachrichtigung einer App im Ordner steht als Zahl am Ordner.
+3. Rechtsklick auf den Ordner: Umbenennen, Name/Symbol/Zahl/nichts, Symbol, Farbe, Aussehen „Ordner-Icon“ (Mini-Icons,
+   Klick öffnet ein kleines Fenster mit den Apps), Ordner auflösen.
+4. Mehrere Bildschirme: Ordner erscheinen auf jeder Taskbar; mit „Ordner je Bildschirm“ (Einstellungen › Taskbar)
+   nur dort, wo sie angelegt wurden.
+5. Live-Bild: Rechtsklick auf eine App (z. B. Browser mit Video) › „Als Live-Bild anzeigen“. Das Bild läuft mit,
+   lässt sich verschieben und an den Rändern größer/kleiner ziehen (Seitenverhältnis bleibt).
+6. Klick aufs Bild: Leiste darüber. Pin-Symbol klicken: rotes / im Symbol, Bild nicht mehr immer oben; nochmal: wieder
+   oben, auch über einem Vollbild-Spiel. ✕ schließt nur das Bild. Doppelklick holt die App nach vorn.
+7. App mit Live-Bild minimieren (Titelleiste oder Taskbar-Klick): sie verschwindet, das Bild läuft weiter. Klick aufs
+   Taskbar-Icon holt sie an ihren Platz zurück. Tastenkürzel „Live-Bild des Fensters vorne“ unter Tastenkürzel belegbar.
+8. Sicherheit: App mit Live-Bild minimieren, dann PopWin beenden (und einmal im Task-Manager hart beenden): die App
+   kommt jeweils an ihren Platz zurück.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

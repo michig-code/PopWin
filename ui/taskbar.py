@@ -9,12 +9,12 @@ from pathlib import Path
 
 import shiboken6
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QRegion
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,  # [Antigravity]
 )
 
-from core import win_api
+from core import i18n, taskbar_folders, win_api
 from core.monitor_manager import native_rect
 from core.media_controller import position_now
 from ui.animation import duration_of
@@ -28,7 +28,7 @@ from ui.dock_tools import TOOL_ITEMS, ToolRow
 from ui.drag_switch import DragHover
 from ui.one_player import ONE_STYLES, OnePill
 from ui import sidebar  # [Antigravity]
-from ui.base import BarWindow, G, IconButton, NovaButton, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
+from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
 from ui.calendar_panel import OpensCalendar
 
 
@@ -127,6 +127,17 @@ def moved_key(keys: list[str], key: str, index: int) -> list[str]:
     return rest
 
 
+def folder_order(order: list[str], shown: list[str]) -> list[str]:
+    """Gemerkte Reihenfolge mit Ordner-Chips: jeder steht direkt vor dem ersten seiner Apps, wie in `shown`."""
+    result = [key for key in order if not key.startswith(taskbar_folders.FOLDER_PREFIX)]
+    for index, key in enumerate(shown):
+        if not key.startswith(taskbar_folders.FOLDER_PREFIX):
+            continue
+        first = next((k for k in shown[index + 1:] if not k.startswith(taskbar_folders.FOLDER_PREFIX)), None)
+        result.insert(result.index(first) if first in result else len(result), key)
+    return result
+
+
 def synced_order(shared: list[str], pins: list[str], groups: list[str]) -> list[str]:
     """Für jede Taskbar dieselbe Folge: angeheftete Apps vorn, offene dahinter, verschoben wird nur innerhalb."""
     pinned = [key for key in shared if key in pins] + [key for key in pins if key not in shared]
@@ -153,6 +164,8 @@ def task_state(groups: dict, foreground: int, is_minimized, notices: list, optio
 MEDIA_WIDTHS = {"controls": 118, "cover": 88}  # die anderen Stile nehmen die eingestellte Breite
 SEARCH_WIDTHS = {"pill": 96, "field": 170, "wide": 260}
 GLIDE_MS = 170  # wie schnell die Icons Platz machen
+FOLD_HOLD_MS = 600  # so lange ein gezogenes Icon über der Mitte eines anderen halten, bis daraus ein Ordner wird
+FOLD_ZONE = 0.3  # Anteil der Icon-Breite um die Mitte, in dem Halten einen Ordner bildet statt umzuordnen
 SHARED_ORDER = "alle"  # Eintrag in taskbar.order, wenn die Icons synchron sind
 UNLIMITED_WIDTH = 16777215  # Qts QWIDGETSIZE_MAX, in PySide nicht verfügbar
 LOGO = Path(__file__).resolve().parent.parent / "assets" / "popwin.png"
@@ -659,6 +672,8 @@ class TaskButton(QPushButton):
         super().paintEvent(event)
         if self.blink_lit():
             self._paint_blink()
+        if self.folder_color is not None or self.key in self.dock.selected:
+            self._paint_folder_marks()
         counts = self.property("running") and self.dock.task_counts and len(self.windows) > 1
         if counts or self.badge:
             painter = QPainter(self)
@@ -669,6 +684,24 @@ class TaskButton(QPushButton):
             if self.badge:
                 self._paint_badge(painter)
             painter.end()
+
+    def _paint_folder_marks(self) -> None:
+        """Aufgeklappter Ordner: Linie in der Ordnerfarbe am Rand zur Mitte hin. Markiert (Strg+Klick): Rahmen."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.folder_color is not None:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self.folder_color)
+            top = self.dock.edge == "top"
+            painter.drawRoundedRect(QRectF(3, 1 if top else self.height() - 3, self.width() - 6, 2), 1, 1)
+        if self.key in self.dock.selected:
+            color = QColor(self.dock.meta()["ind"])
+            painter.setPen(color)
+            fill = QColor(color)
+            fill.setAlpha(45)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 8, 8)
+        painter.end()
 
     def _paint_badge(self, painter: QPainter) -> None:
         """Roter Punkt mit der Zahl ungelesener Benachrichtigungen, wie bei Handy-Apps."""
@@ -704,6 +737,8 @@ class TaskButton(QPushButton):
         self.target = ""
         self.name = ""
         self.badge = ""  # Text im roten Punkt, leer = kein Punkt
+        self.badge_number = 0  # dieselbe Zahl als Wert, für die Summe am Ordner
+        self.folder_color: QColor | None = None  # gehört zu einem aufgeklappten Ordner
         self.prompt = False  # hier wartet eine Administrator-Abfrage
         self._blink_step = 0
         self._blink = QTimer(self, interval=self.BLINK_MS)
@@ -810,6 +845,12 @@ class TaskButton(QPushButton):
             event.accept()
             return
         self._press = None
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier \
+                and self.rect().contains(event.position().toPoint()) and not self.key.startswith(taskbar_folders.FOLDER_PREFIX):
+            self.setDown(False)  # Strg+Klick markiert für „Als Ordner gruppieren“ statt die App zu öffnen
+            self.dock.toggle_selected(self.key)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.MiddleButton and self.rect().contains(event.position().toPoint()):
             target = self._launch_target()  # Mittelklick öffnet ein neues Fenster, wie bei Windows
             if target:
@@ -851,6 +892,32 @@ class TaskButton(QPushButton):
             muted = audio.muted()
             menu.addAction("Ton wieder an" if muted else "Stummschalten", lambda: audio.set_muted(not muted))
 
+    def _add_folder_actions(self, menu: QMenu) -> None:
+        """In Ordner legen, herausnehmen, mehrere Markierte gruppieren."""
+        dock = self.dock
+        selected = [key for key in dock.selected if key != self.key]
+        if selected:
+            menu.addAction(i18n.translate("Als Ordner gruppieren ({})").replace("{}", str(len(selected) + 1)),
+                           lambda: dock.group_keys([self.key, *selected]))
+        sub = menu.addMenu(i18n.translate("In Ordner …"))
+        own = taskbar_folders.folder_of(self.key, dock.folders())
+        for folder in dock.folders():
+            if own is None or folder["id"] != own["id"]:
+                sub.addAction(folder.get("name") or i18n.translate("Ordner"),
+                              lambda f=folder["id"]: dock.add_to_folder(f, [self.key]))
+        sub.addAction(i18n.translate("Neuer Ordner"), lambda: dock.group_keys([self.key], new=True))
+        if own is not None:
+            menu.addAction(i18n.translate("Aus Ordner nehmen"), lambda: dock.remove_from_folder([self.key]))
+
+    def _add_live_actions(self, menu: QMenu) -> None:
+        live = [w for w in self.windows if win_api.is_window(w.hwnd)]
+        if len(live) == 1:
+            menu.addAction(i18n.translate("Als Live-Bild anzeigen"), lambda h=live[0].hwnd: self.dock.ctx.show_live_view(h))
+        elif live:
+            sub = menu.addMenu(i18n.translate("Als Live-Bild anzeigen"))
+            for window in live:
+                sub.addAction(window.title[:60] or window.exe, lambda h=window.hwnd: self.dock.ctx.show_live_view(h))
+
     def _always_here(self, placer, hwnd: int) -> None:
         """Merkt Monitor und Platz dieses Fensters als feste Regel für das Programm."""
         rule = placer.rule_from_window(hwnd)
@@ -875,10 +942,16 @@ class TaskButton(QPushButton):
                 launch(self.dock.ctx, target)
         elif len(live) == 1:
             hwnd = live[0].hwnd
+            views = getattr(self.dock.ctx, "live", None)
             if win_api.is_admin_prompt(hwnd):  # nie minimieren, auch wenn Windows sie schon als vorn meldet
                 win_api.activate_window(hwnd)
+            elif views is not None and views.is_parked(hwnd):  # für ihr Live-Bild geparkt: zurück an ihren Platz
+                views.unpark(hwnd)
             elif win_api.foreground_window() == hwnd and not win_api.is_minimized(hwnd):
-                win_api.minimize_window(hwnd)
+                if views is not None and hwnd in views.views:
+                    views.park(hwnd)  # mit Live-Bild: statt minimieren parken, damit das Bild weiterläuft
+                else:
+                    win_api.minimize_window(hwnd)
             else:
                 win_api.activate_window(hwnd)
         else:
@@ -921,9 +994,11 @@ class TaskButton(QPushButton):
         if pinned or target:
             label = "Von Taskbar lösen" if pinned else "An Taskbar anheften"
             menu.addAction(label, lambda: self.dock.toggle_pin(self))
+        self._add_folder_actions(menu)
         if self.windows:
             menu.addSeparator()
             self._add_window_actions(menu)
+            self._add_live_actions(menu)
             label = "Fenster schließen" if len(self.windows) == 1 else "Alle Fenster schließen"
             menu.addAction(label, lambda: [win_api.close_window(w.hwnd) for w in self.windows])
             if not any(w.popwin_app in win_api.INTERNAL_APPS for w in self.windows):
@@ -937,12 +1012,204 @@ class TaskButton(QPushButton):
         win_api.force_foreground(int(menu.winId()))
 
 
+class FoldHint(QWidget):
+    """Halb durchsichtiges Rechteck um ein Icon, auf das gerade ein anderes gezogen und gehalten wird."""
+
+    def __init__(self, parent: QWidget, color: QColor):
+        super().__init__(parent)
+        self.color = color
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fill = QColor(self.color)
+        fill.setAlpha(60)
+        painter.setBrush(fill)
+        edge = QColor(self.color)
+        edge.setAlpha(170)
+        painter.setPen(QPen(edge, 1.5))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
+        painter.end()
+
+
+class FolderButton(TaskButton):
+    """Ein Ordner in der Taskbar. Als Chip (wie Browser-Tabgruppen) klappt ein Klick die Apps daneben auf und zu,
+    als Ordner-Icon öffnet er sie in einem kleinen Fenster über der Leiste. Die Apps laufen dabei weiter."""
+    CHIP_PADDING = 12
+
+    def __init__(self, dock: "Dock", key: str, folder: dict):
+        super().__init__(dock, key)
+        self.folder = folder
+        self.present = 0  # Zahl der Apps im Ordner, die diese Taskbar gerade zeigt
+        self.clicked.disconnect()
+        self.clicked.connect(self._toggle)
+        self.setToolTip(folder.get("name") or "")
+
+    @property
+    def chip(self) -> bool:
+        return self.folder.get("look", "chip") == "chip"
+
+    def display_name(self) -> str:
+        return taskbar_folders.caption(self.folder, self.present)
+
+    def color(self) -> QColor:
+        return QColor(self.folder.get("color") or taskbar_folders.COLORS[0])
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        if not self.chip:
+            return hint
+        text = self.display_name()
+        font = QFont(self.font())
+        font.setBold(True)  # gezeichnet wird fett, also fett messen
+        width = QFontMetrics(font).horizontalAdvance(text) + 2 * self.CHIP_PADDING + 8 if text else 18  # 8: Platz fürs Badge
+        return QSize(max(18, width), hint.height())
+
+    def enterEvent(self, event) -> None:
+        self.dock.start_magnify()  # keine Fenster-Vorschau: ein Ordner hat selbst kein Fenster
+        QPushButton.enterEvent(self, event)
+
+    def paintEvent(self, event) -> None:
+        if not self.chip:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = self.color()
+        collapsed = bool(self.folder.get("collapsed", True))
+        box = QRectF(self.rect()).adjusted(2, 7, -2, -7)
+        fill = QColor(color)
+        fill.setAlpha(235 if collapsed else 120)
+        painter.setPen(QPen(color, 1.5) if not collapsed else Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, 7, 7)
+        text = self.display_name()
+        if text:
+            font = painter.font()
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(QColor("#FFFFFF"))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        if self.badge:
+            painter.setPen(Qt.PenStyle.NoPen)
+            self._paint_badge(painter)
+        painter.end()
+
+    def _toggle(self) -> None:
+        if self._dragging:
+            return
+        if self.chip:
+            self.dock.set_folder(self.folder["id"], collapsed=not self.folder.get("collapsed", True))
+        else:
+            self.dock.open_folder_popup(self)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()  # Strg+Klick markiert nur Apps
+        super().mouseReleaseEvent(event)
+
+    def wheelEvent(self, event) -> None:
+        QPushButton.wheelEvent(self, event)
+
+    def contextMenuEvent(self, event) -> None:
+        dock, folder = self.dock, self.folder
+        fid = folder["id"]
+        menu = self._menu()
+        collapsed = folder.get("collapsed", True)
+        if self.chip:
+            menu.addAction(i18n.translate("Aufklappen") if collapsed else i18n.translate("Zuklappen"),
+                           lambda: dock.set_folder(fid, collapsed=not collapsed))
+        menu.addAction(i18n.translate("Umbenennen …"), lambda: dock.rename_folder(fid))
+        shown = menu.addMenu(i18n.translate("Auf dem Ordner zeigen"))
+        for value, label in (("name", "Name"), ("symbol", "Symbol"), ("count", "Zahl der Apps"), ("none", "Nichts")):
+            action = shown.addAction(i18n.translate(label), lambda v=value: dock.set_folder(fid, label=v))
+            action.setCheckable(True)
+            action.setChecked(folder.get("label", "name") == value)
+        symbols = menu.addMenu(i18n.translate("Symbol"))
+        for symbol in taskbar_folders.SYMBOLS:
+            symbols.addAction(symbol, lambda v=symbol: dock.set_folder(fid, symbol=v, label="symbol"))
+        colors = menu.addMenu(i18n.translate("Farbe"))
+        for color in taskbar_folders.COLORS:
+            action = colors.addAction(glyph_icon("●", 16, color), color, lambda v=color: dock.set_folder(fid, color=v))
+            action.setCheckable(True)
+            action.setChecked(folder.get("color") == color)
+        look = menu.addMenu(i18n.translate("Aussehen"))
+        for value, label in (("chip", "Chip (klappt in der Taskbar auf)"), ("icon", "Ordner-Icon (öffnet ein Fenster)")):
+            action = look.addAction(i18n.translate(label), lambda v=value: dock.set_folder(fid, look=v))
+            action.setCheckable(True)
+            action.setChecked(folder.get("look", "chip") == value)
+        menu.addSeparator()
+        menu.addAction(i18n.translate("Ordner auflösen"), lambda: dock.dissolve_folder(fid))
+        menu.addAction("Taskbar-Einstellungen", lambda: dock.ctx.open_settings_at("Taskbar"))
+        dock.ctx.task_preview.dismiss()
+        menu.popup(event.globalPos())
+        win_api.force_foreground(int(menu.winId()))
+
+
+def folder_icon(icons: list[QIcon], size: int, color: QColor) -> QIcon:
+    """Ordner-Icon wie am Handy: abgerundetes Feld in der Ordnerfarbe mit bis zu vier kleinen App-Icons."""
+    ratio = 2
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    fill = QColor(color)
+    fill.setAlpha(110)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(fill)
+    painter.drawRoundedRect(QRectF(0, 0, size, size), size * 0.26, size * 0.26)
+    cell = size * 0.38
+    gap = (size - 2 * cell) / 3
+    for index, icon in enumerate(icons[:4]):
+        x = gap + (index % 2) * (cell + gap)
+        y = gap + (index // 2) * (cell + gap)
+        icon.paint(painter, QRect(round(x), round(y), round(cell), round(cell)))
+    painter.end()
+    return QIcon(pixmap)
+
+
+class FolderPopup(PopupPanel):
+    """Ordner im Icon-Look: seine Apps in einem kleinen Fenster über der Leiste, ein Klick öffnet die App."""
+
+    def __init__(self, ctx, dock: "Dock", button: FolderButton):
+        super().__init__(ctx, dock.theme_name)
+        self.dock = dock
+        title = QLabel(button.folder.get("name") or "", objectName="PanelTitle")
+        self.body.addWidget(title)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        size = dock._icon_size()
+        for key in button.folder.get("members", []):
+            member = dock._buttons.get(key)
+            if member is None:
+                continue
+            tile = QPushButton(objectName="TaskButton")
+            tile.setIcon(member.icon())
+            tile.setIconSize(QSize(size, size))
+            tile.setFixedSize(size + 18, size + 18)
+            tile.setToolTip(member.display_name())
+            tile.setCursor(Qt.CursorShape.PointingHandCursor)
+            tile.clicked.connect(lambda _=False, m=member: (self.dismiss(), m._activate()))
+            row.addWidget(tile)
+        self.body.addLayout(row)
+
+
 class Dock(BarWindow):
     SIZE_KEY = "dock"
 
     def __init__(self, ctx, screen, edge: str, theme_name: str = ""):
         super().__init__(ctx, screen, edge, theme_name)
         self._buttons: dict[str, TaskButton] = {}
+        self.selected: set[str] = set()  # Strg+Klick: für „Als Ordner gruppieren“ markiert
+        self._fold_candidate: str | None = None  # beim Ziehen: Icon, über dessen Mitte gerade gehalten wird
+        self._fold_target: str | None = None  # gehalten genug: Loslassen bildet hier einen Ordner
+        self._fold_timer = QTimer(self, singleShot=True, interval=FOLD_HOLD_MS)
+        self._fold_timer.timeout.connect(self._fold_ready)
+        self._fold_hint: QWidget | None = None
+        self._folder_popup = None
         self._signature = None
         self._state = None  # was die Icons zuletzt gezeigt haben; unverändert heißt: nichts anfassen
         self.setAcceptDrops(True)
@@ -1690,7 +1957,8 @@ class Dock(BarWindow):
 
     # --- Feste Reihenfolge und freies Verschieben ---------------------------------
     def _shown_keys(self) -> list[str]:
-        return [key for key in self._order if key in self._buttons]
+        """Sichtbare Icons in Taskbar-Reihenfolge, Ordner-Chips eingeschlossen, zugeklappte Mitglieder nicht."""
+        return [key for key in self._order if key in self._buttons and not self._buttons[key].isHidden()]
 
     def _slots(self, keys: list[str]) -> dict[str, int]:
         """Wo jedes Icon bei dieser Reihenfolge steht. Das Layout selbst bleibt beim Ziehen unangetastet, es gibt nur das Maß."""
@@ -1781,6 +2049,8 @@ class Dock(BarWindow):
             low, high = min(slots.values()), max(slots.values())
             y_pos = max(low, min(high, button.parentWidget().mapFromGlobal(QPoint(0, global_x)).y() - self._grab_offset))
             button.move(button.x(), y_pos)
+            if self._fold_check(button, y_pos, slots):
+                return
             others = [key for key in keys if key != button.key]
             centers = [slots[key] + self._buttons[key].height() / 2 for key in keys if key != button.key]
             index = 0 if y_pos <= low else len(others) if y_pos >= high else sum(y_pos + button.height() / 2 > center for center in centers)
@@ -1811,6 +2081,8 @@ class Dock(BarWindow):
         low, high = min(slots.values()), max(slots.values())
         x = max(low, min(high, button.parentWidget().mapFromGlobal(QPoint(global_x, 0)).x() - self._grab_offset))
         button.move(x, button.y())  # das Icon bleibt in der Hand: Es folgt der Maus ohne Umweg über das Layout
+        if self._fold_check(button, x, slots):
+            return  # über der Mitte eines anderen Icons: nicht umordnen, vielleicht wird ein Ordner daraus
         others = [key for key in keys if key != button.key]
         centers = [slots[key] + self._buttons[key].width() / 2 for key in keys if key != button.key]
         index = 0 if x <= low else len(others) if x >= high else sum(x + button.width() / 2 > center for center in centers)
@@ -1831,6 +2103,12 @@ class Dock(BarWindow):
         button.reset_state()
         self._dragged = None
         self._dropping = button
+        target = self._end_fold()
+        if target is not None:  # lange genug über einem Icon gehalten: Ordner bilden oder hineinlegen
+            if target.startswith(taskbar_folders.FOLDER_PREFIX):
+                QTimer.singleShot(0, lambda: self.add_to_folder(target[len(taskbar_folders.FOLDER_PREFIX):], [button.key]))
+            else:
+                QTimer.singleShot(0, lambda: self.group_keys([target, button.key]))
         slots = self._slots(self._shown_keys())
         if button.key in slots:
             self._glide(button, slots[button.key])
@@ -1838,6 +2116,7 @@ class Dock(BarWindow):
             self._commit_drop()
 
     def _commit_drop(self) -> None:
+        self._order = self._members_follow(self._order)
         self._dropping = None
         self._slot_origin = None
         self._state = None
@@ -1849,6 +2128,19 @@ class Dock(BarWindow):
                 dock._order_held = False
                 dock._slot_origin = None
                 dock.refresh()
+
+    def _members_follow(self, order: list[str]) -> list[str]:
+        """Wurde ein Ordner-Chip verschoben, rücken seine Apps direkt hinter ihn."""
+        result = list(order)
+        for folder in self.folders():
+            key = taskbar_folders.folder_key(folder)
+            if key not in result:
+                continue
+            members = [m for m in result if m in folder.get("members", [])]
+            result = [k for k in result if k not in members]
+            index = result.index(key) + 1
+            result[index:index] = members
+        return result
 
     def save_order(self) -> None:
         orders = self.ctx.config.get("taskbar.order")
@@ -2087,6 +2379,13 @@ class Dock(BarWindow):
         else:
             self._order += [key for key in groups if key not in self._order]
         groups = {key: groups[key] for key in ordered_keys(list(groups), self._order)}
+        folders = self.folders()
+        for folder in folders:
+            groups[taskbar_folders.folder_key(folder)] = {"target": "", "name": folder.get("name", ""), "windows": [],
+                                                           "folder": folder}
+        groups = {key: groups[key] for key in taskbar_folders.fold([k for k in groups if not k.startswith(
+            taskbar_folders.FOLDER_PREFIX)], folders)}
+        self._order = folder_order(self._order, list(groups))
 
         foreground = win_api.foreground_window()
         pending = visible_notices(self.ctx.notifications.notices, self.ctx.config.get("notifications.hidden"))
@@ -2094,23 +2393,27 @@ class Dock(BarWindow):
         notices = pending if self.task_badges else []
         labels = notice_labels(pending, self.ctx.apps.apps) if pending and (notices or clear_on_open) else {}
         seen: list[int] = []  # Benachrichtigungen der App im Vordergrund: gelesen
-        signature = (tuple(groups), self._icon_size())
+        signature = (tuple(groups), self._icon_size(), self._folder_signature(folders))
         structure_changed = force or signature != self._signature
         if structure_changed:
             only_order = not force and self._signature is not None and signature[1] == self._signature[1] \
                 and set(signature[0]) == set(self._signature[0])
             self._signature = signature
             self._rearrange(groups) if only_order else self._rebuild(groups)
+            self._place_folders(groups)
             self._state = None
         # Die meisten Durchläufe ändern nichts. Dann bleiben Stil, Indikatoren und Breite, wie sie sind,
         # statt alle 0,7 s jeden Knopf neu zu stylen und die Leiste neu zu zeichnen.
         state = task_state(groups, foreground, win_api.is_minimized, notices,
-                           (self.task_labels, self.task_badges, self.edge, self.theme_name, self.width(), self._side_sizes()))
+                           (self.task_labels, self.task_badges, self.edge, self.theme_name, self.width(), self._side_sizes(),
+                            self._folder_signature(folders)))
         if not force and state == self._state:
             return
         self._state = state
         for key, group in groups.items():
             button = self._buttons[key]
+            if isinstance(button, FolderButton):
+                continue  # Ordner: Zustand aus seinen Apps, siehe _sum_folders
             button.windows = group["windows"]
             button.target = group["target"]
             button.name = group["name"]
@@ -2125,9 +2428,11 @@ class Dock(BarWindow):
             set_prop(button, "focused", focused)
             if focused and clear_on_open and pending:
                 seen += [n.id for n in notices_of(pending, key, button.target, button.name or button.display_name(), labels)]
-            button.badge = badge_text(badge_count(notices, key, button.target, button.name or button.display_name(),
-                                                  labels)) if notices and not (focused and clear_on_open) else ""
+            button.badge_number = badge_count(notices, key, button.target, button.name or button.display_name(),
+                                              labels) if notices and not (focused and clear_on_open) else 0
+            button.badge = badge_text(button.badge_number)
             button.update()
+        self._sum_folders()
         if seen:  # App geöffnet: ihre Benachrichtigungen gelten als gelesen (auch in Topbar und Panel)
             known = {notice.id for notice in self.ctx.notifications.notices}
             hidden = hide_ids(self.ctx.config.get("notifications.hidden") or [], known, seen)
@@ -2140,6 +2445,170 @@ class Dock(BarWindow):
             live = {(w.hwnd, w.pid) for w in self.ctx.windows()}
             for key in [k for k in _window_icon_cache if k not in live]:
                 _window_icon_cache.pop(key, None)
+
+    # --- Ordner ------------------------------------------------------------------------
+    def folders(self) -> list[dict]:
+        """Ordner dieser Taskbar (alle gleich oder je Monitor, einstellbar)."""
+        return taskbar_folders.visible_folders(self.ctx.config.get("taskbar.folders") or [], self.screen_id,
+                                               bool(self.ctx.config.get("taskbar.folders_per_monitor", False)))
+
+    @staticmethod
+    def _folder_signature(folders: list[dict]) -> tuple:
+        return tuple((f.get("id"), tuple(f.get("members", [])), f.get("collapsed", True), f.get("look"), f.get("label"),
+                      f.get("name"), f.get("symbol"), f.get("color")) for f in folders)
+
+    def _store_folders(self, folders: list[dict]) -> None:
+        self.ctx.config.set("taskbar.folders", folders)
+        self.selected.clear()
+        for dock in [self, *self._other_docks()]:
+            dock.refresh(force=True)
+
+    def _all_folders(self) -> list[dict]:
+        return [dict(f) for f in self.ctx.config.get("taskbar.folders") or []]
+
+    def toggle_selected(self, key: str) -> None:
+        self.selected.symmetric_difference_update({key})
+        button = self._buttons.get(key)
+        if button is not None:
+            button.update()
+
+    def group_keys(self, keys: list[str], new: bool = False) -> None:
+        """Markierte Apps, eine App per Menü oder eine auf eine andere gezogene zu einem Ordner."""
+        folders = self._all_folders()
+        if new:
+            cleaned = taskbar_folders.remove_members(folders, keys)
+            folders = cleaned + [taskbar_folders.new_folder(keys, i18n.translate("Ordner"), self.screen_id, cleaned)]
+        else:
+            folders, _fid = taskbar_folders.group(folders, keys, self.screen_id)
+            for folder in folders:
+                if folder.get("name") == "Ordner":
+                    folder["name"] = i18n.translate("Ordner")
+        self._store_folders(folders)
+
+    def add_to_folder(self, folder_id: str, keys: list[str]) -> None:
+        self._store_folders(taskbar_folders.add_members(self._all_folders(), folder_id, keys))
+
+    def remove_from_folder(self, keys: list[str]) -> None:
+        self._store_folders(taskbar_folders.remove_members(self._all_folders(), keys))
+
+    def set_folder(self, folder_id: str, **changes) -> None:
+        self._store_folders(taskbar_folders.update(self._all_folders(), folder_id, **changes))
+
+    def dissolve_folder(self, folder_id: str) -> None:
+        self._store_folders(taskbar_folders.dissolve(self._all_folders(), folder_id))
+
+    def rename_folder(self, folder_id: str) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        folder = next((f for f in self._all_folders() if f["id"] == folder_id), None)
+        if folder is None:
+            return
+        name, ok = QInputDialog.getText(self, "PopWin", i18n.translate("Name des Ordners:"), text=folder.get("name", ""))
+        if ok:
+            self.set_folder(folder_id, name=name.strip(), label="name" if name.strip() else folder.get("label", "name"))
+
+    def open_folder_popup(self, button: "FolderButton") -> None:
+        popup = self._folder_popup = FolderPopup(self.ctx, self, button)
+        popup.show_at(button, bar_gap=8)
+
+    def _place_folders(self, groups: dict) -> None:
+        """Nach dem Aufbau: Mitglieder zugeklappter Ordner verstecken, aufgeklappte in der Ordnerfarbe unterstreichen."""
+        size = self._icon_size()
+        for key, button in self._buttons.items():
+            button.folder_color = None
+            if not isinstance(button, FolderButton):
+                button.setVisible(True)
+        for key, button in self._buttons.items():
+            if not isinstance(button, FolderButton):
+                continue
+            folder = groups[key]["folder"]
+            button.folder = folder
+            members = [m for m in folder.get("members", []) if m in self._buttons]
+            button.present = len(members)
+            open_inline = button.chip and not folder.get("collapsed", True)
+            for member in members:
+                self._buttons[member].setVisible(open_inline)
+                self._buttons[member].folder_color = button.color() if open_inline else None
+            if button.chip:
+                button.setIcon(QIcon())
+                button.setFixedWidth(button.sizeHint().width())  # so breit wie der Name, nicht wie ein Icon
+            else:
+                button.setMinimumWidth(0)
+                button.setMaximumWidth(UNLIMITED_WIDTH)
+                button.setIcon(folder_icon([self._buttons[m].icon() for m in members], size, button.color()))
+            button.updateGeometry()
+
+    def _sum_folders(self) -> None:
+        """Ordner zeigt die Benachrichtigungen seiner Apps zusammen und läuft, wenn eine seiner Apps läuft."""
+        for button in self._buttons.values():
+            if not isinstance(button, FolderButton):
+                continue
+            members = [self._buttons[m] for m in button.folder.get("members", []) if m in self._buttons]
+            total = taskbar_folders.badge_sum([m.badge_number for m in members])
+            button.badge_number = total
+            button.badge = badge_text(total)
+            button.windows = [w for m in members for w in m.windows]
+            set_prop(button, "running", any(m.property("running") for m in members))
+            set_prop(button, "shown", any(m.property("shown") for m in members))
+            set_prop(button, "focused", any(m.property("focused") for m in members))
+            button.setText("")
+            button.update()
+
+    # --- Ziehen und halten: Ordner bilden --------------------------------------------------
+    def _fold_check(self, button: TaskButton, position: int, slots: dict[str, int]) -> bool:
+        """True, solange das gezogene Icon über der Mitte eines anderen steht: dann nicht umordnen, sondern warten,
+        ob daraus ein Ordner wird."""
+        vertical = self.edge in ("left", "right")
+        own = button.height() if vertical else button.width()
+        center = position + own / 2
+        candidate = None
+        for key, start in slots.items():
+            other = self._buttons.get(key)
+            if key == button.key or other is None:
+                continue
+            length = other.height() if vertical else other.width()
+            if abs(center - (start + length / 2)) <= length * FOLD_ZONE:
+                candidate = key
+                break
+        if button.key.startswith(taskbar_folders.FOLDER_PREFIX) or position <= min(slots.values()) \
+                or position >= max(slots.values()):
+            candidate = None  # einen ganzen Ordner zieht man nur um; ganz am Anfang oder Ende wird umgeordnet
+        if candidate != self._fold_candidate:
+            self._fold_candidate = candidate
+            self._fold_target = None
+            self._show_fold_hint(None)
+            if candidate is None:
+                self._fold_timer.stop()
+            else:
+                self._fold_timer.start()
+        return candidate is not None
+
+    def _fold_ready(self) -> None:
+        if self._fold_candidate is not None and self._dragged is not None:
+            self._fold_target = self._fold_candidate
+            self._show_fold_hint(self._buttons.get(self._fold_target))
+
+    def _show_fold_hint(self, target: QWidget | None) -> None:
+        """Halb durchsichtiges Rechteck um das Ziel: Loslassen bildet hier einen Ordner."""
+        if target is None:
+            if self._fold_hint is not None:
+                self._fold_hint.hide()
+            return
+        if self._fold_hint is None:
+            self._fold_hint = FoldHint(self.root, QColor(self.meta()["ind"]))
+        hint = self._fold_hint
+        origin = target.mapTo(self.root, QPoint(0, 0))
+        hint.setGeometry(QRect(origin, target.size()).adjusted(-3, -3, 3, 3))
+        hint.show()
+        hint.raise_()
+        if self._dragged is not None:
+            self._dragged.raise_()
+
+    def _end_fold(self) -> str | None:
+        target = self._fold_target
+        self._fold_timer.stop()
+        self._fold_candidate = self._fold_target = None
+        self._show_fold_hint(None)
+        return target
 
     def _side_sizes(self) -> tuple:
         """Sichtbarkeit und Breite der festen Teile neben den Icons: Erscheint etwa der Player, muss die Mitte neu sitzen."""
@@ -2168,9 +2637,11 @@ class Dock(BarWindow):
         self._buttons.clear()
         size = self._icon_size()
         for key, group in groups.items():
-            button = TaskButton(self, key)
+            folder = group.get("folder")
+            button = FolderButton(self, key, folder) if folder is not None else TaskButton(self, key)
             button.setIconSize(QSize(size, size))
-            button.setIcon(self._icon(group))
+            if folder is None:
+                button.setIcon(self._icon(group))
             self._buttons[key] = button
             self.apps.addWidget(button)
             button.show()  # sonst fehlt das Icon noch in der Breitenberechnung und die Leiste zuckt

@@ -79,6 +79,8 @@ DEFAULTS: dict[str, Any] = {
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
     # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
     "packages": {"delete_source": False},
+    # Live-Bild (ui/live_view.py): immer oben ab Werk an, Platz und Größe je App
+    "live_view": {"on_top": True, "places": {}},
     # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
     "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
     # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
@@ -135,6 +137,8 @@ DEFAULTS: dict[str, Any] = {
     "replacements": {"explorer": False, "editor": False, "terminal": False, "studio": False},
     "notifications": {"clear_on_open": True, "side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
     "taskbar": {
+        "folders": [],  # Ordner in der Taskbar (core/taskbar_folders.py)
+        "folders_per_monitor": False,  # an: jeder Ordner gehört zur Taskbar, auf der er entstand
         "windows_pins_imported": False,
         "window_filter": "smart",
         "pin_scope": "all",
@@ -360,7 +364,7 @@ _SEP = "\x1f"
 UNDO_LIMIT = 50
 UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
 # Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
-UNDO_SKIPPED = ("taskbar.order", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+UNDO_SKIPPED = ("taskbar.order", "live_view.", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
                 "profiles.active", "profiles.baseline", "first_run", "mode")
 
 
