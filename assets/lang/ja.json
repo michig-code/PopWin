@@ -1958,5 +1958,8 @@
   "Persönlichkeiten verwalten …": "パーソナリティを管理 …",
   "{} möchte: {}": "{} の操作: {}",
   "Neue Persönlichkeit": "新しいパーソナリティ",
-  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova のテキストは下の「性格とキャラクター」で編集します。"
+  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova のテキストは下の「性格とキャラクター」で編集します。",
+  "Anbieter für den Chat": "チャットのプロバイダー",
+  "Grok-Modell": "Grok モデル",
+  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Grok を使うと、チャット、ツール、要約、チャットのタイトルは xAI に送られます。音声と読み上げは引き続き Gemini を使います。"
 }

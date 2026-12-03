@@ -225,6 +225,8 @@ DEFAULTS: dict[str, Any] = {
         "voice": "Zephyr",
         "voice_style": "",  # Sprechweise in Worten, etwa „ruhig und etwas langsamer“
         "persona": "",  # aktive KI-Persönlichkeit, leer: Nova
+        "provider": "gemini",  # Chat über "gemini" oder "grok" (Grok nur im Dev-Build)
+        "grok_model": "grok-4",
         "personas": [],  # eigene Persönlichkeiten: {id, name, text, voice, voice_style, color, symbol}
         "nova_voice": "",  # Stimme, Farbe und Symbol von Nova selbst, solange eine andere spricht
         "nova_voice_style": "",

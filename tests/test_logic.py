@@ -2669,6 +2669,43 @@ class NovaPersonas(unittest.TestCase):
         window.close()
 
 
+class GrokProvider(unittest.TestCase):
+    def test_history_and_tools_translate_to_chat_format(self):
+        from google.genai import types
+        from core import grok_client
+        contents = [types.Content(role="user", parts=[types.Part(text="Wie laut?")]),
+                    types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(id="c1", name="volume", args={"x": 1}))]),
+                    types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(id="c1", name="volume", response={"ok": True}))])]
+        messages = grok_client.to_messages(contents, "System")
+        self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "tool"])
+        self.assertEqual(messages[2]["tool_calls"][0]["function"]["name"], "volume")
+        self.assertEqual(messages[3]["tool_call_id"], "c1")
+        tools = grok_client.to_tools([{"function_declarations": [{"name": "volume", "description": "d", "parameters": {
+            "type": "OBJECT", "properties": {"x": {"type": "INTEGER", "description": "x"}}, "required": ["x"]}}]}])
+        self.assertEqual(tools[0]["function"]["parameters"]["properties"]["x"]["type"], "integer")
+
+    def test_stream_collects_text_and_split_tool_calls(self):
+        from core import grok_client
+        lines = ['data: {"choices":[{"delta":{"content":"Hal"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}',
+                 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t1","function":{"name":"vol","arguments":"{\\"x\\""}}]}}]}',
+                 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":": 3}"}}]}}]}', "data: [DONE]"]
+        seen = []
+        text, calls = grok_client.read_stream(lines, seen.append)
+        self.assertEqual((text, seen), ("Hallo", ["Hal", "lo"]))
+        parts = grok_client.to_parts(text, calls)
+        self.assertEqual(parts[1].function_call.name, "vol")
+        self.assertEqual(dict(parts[1].function_call.args), {"x": 3})
+
+    def test_grok_only_in_dev_build(self):
+        ctx = ResetContext()
+        ctx.config.set("nova.provider", "grok")
+        with unittest.mock.patch("core.dev.is_dev", return_value=False):
+            self.assertFalse(ctx.nova.grok())
+        with unittest.mock.patch("core.dev.is_dev", return_value=True):
+            self.assertTrue(ctx.nova.grok())
+            self.assertEqual(ctx.nova.models(), ["grok-4"])
+
+
 class NovaSpace(unittest.TestCase):
     def setUp(self):
         self.ctx = ResetContext()

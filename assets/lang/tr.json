@@ -1958,5 +1958,8 @@
   "Persönlichkeiten verwalten …": "Kişilikleri yönet …",
   "{} möchte: {}": "{} şunu yapmak istiyor: {}",
   "Neue Persönlichkeit": "Yeni kişilik",
-  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova'nın metnini aşağıda „Kişilik ve karakter” altında düzenlersin."
+  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova'nın metnini aşağıda „Kişilik ve karakter” altında düzenlersin.",
+  "Anbieter für den Chat": "Sohbet sağlayıcısı",
+  "Grok-Modell": "Grok modeli",
+  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Grok ile sohbet, araçlar, özetler ve sohbet başlıkları xAI'ye gider. Konuşma ve sesli okuma Gemini üzerinden çalışmaya devam eder."
 }

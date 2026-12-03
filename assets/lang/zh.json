@@ -1958,5 +1958,8 @@
   "Persönlichkeiten verwalten …": "管理个性 …",
   "{} möchte: {}": "{} 想要：{}",
   "Neue Persönlichkeit": "新个性",
-  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova 的文本在下方“个性与性格”中编辑。"
+  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova 的文本在下方“个性与性格”中编辑。",
+  "Anbieter für den Chat": "聊天提供商",
+  "Grok-Modell": "Grok 模型",
+  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "使用 Grok 时，聊天、工具、摘要和聊天标题会发送到 xAI。语音和朗读仍使用 Gemini。"
 }

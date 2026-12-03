@@ -1958,5 +1958,8 @@
   "Persönlichkeiten verwalten …": "Gestisci personalità …",
   "{} möchte: {}": "{} vuole: {}",
   "Neue Persönlichkeit": "Nuova personalità",
-  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Il testo di Nova si modifica più sotto, in «Personalità e carattere»."
+  "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Il testo di Nova si modifica più sotto, in «Personalità e carattere».",
+  "Anbieter für den Chat": "Fornitore della chat",
+  "Grok-Modell": "Modello Grok",
+  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Con Grok, chat, strumenti, riassunti e titoli delle chat vanno a xAI. Parlare e leggere ad alta voce usano ancora Gemini."
 }
