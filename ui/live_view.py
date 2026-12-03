@@ -6,6 +6,8 @@ Klick zeigt darüber eine Leiste im PopWin-Stil: links „Immer oben“ (aus: ro
 PopWin sie statt dessen fast ganz aus dem Bild, damit das Bild weiterläuft (core/parking.py merkt sich das)."""
 from __future__ import annotations
 
+import logging
+
 import shiboken6
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -13,6 +15,8 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from core import i18n, parking, win_api
 from ui.base import ICON_FONT, G
+
+log = logging.getLogger(__name__)
 
 MIN_WIDTH = 160
 DEFAULT_WIDTH = 400
@@ -148,6 +152,8 @@ class LiveView(QWidget):
         self._click.timeout.connect(self._single_click)
         self._watch = QTimer(self, interval=WATCH_MS)
         self._watch.timeout.connect(self._check)
+        self._source_state: tuple | None = None  # Zustand der App beim letzten Blick (minimiert, geparkt, Größe)
+        self._warned = False
 
     # --- Anzeigen ---------------------------------------------------------------------
     def start(self) -> bool:
@@ -239,9 +245,42 @@ class LiveView(QWidget):
             self.close_view()
             return
         if win_api.is_minimized(self.source):
-            self.manager.park(self.source)
+            try:
+                self.manager.park(self.source)
+            except Exception:  # noqa: BLE001 - im Timer gingen Fehler sonst still verloren
+                log.exception("Live-Bild: App ließ sich nicht parken")
+            if win_api.is_minimized(self.source) and not self._warned:
+                self._warned = True
+                log.warning("Live-Bild: App bleibt minimiert, Windows zeigt dann nur ein stehendes Bild (%s)", self._app_key())
+        state = self._read_state()
+        if state != self._source_state:
+            changed = self._source_state is not None
+            self._source_state = state
+            if changed:  # minimiert, geparkt, zurückgeholt oder neue Größe: Bild neu einhängen, sonst bleibt es oft schwarz
+                for delay in (150, 900):
+                    QTimer.singleShot(delay, self._reattach)
         if self.on_top:
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)  # auch über ein Vollbild, das sich vordrängt
+
+    def _read_state(self) -> tuple:
+        try:
+            left, top, right, bottom = win_api.window_rect(self.source)
+        except (OSError, TypeError, ValueError):
+            left = top = right = bottom = 0
+        return (bool(win_api.is_minimized(self.source)), self.manager.is_parked(self.source), right - left, bottom - top)
+
+    def _reattach(self) -> None:
+        """Das Bild neu bei Windows anmelden: Nach Minimieren oder Parken liefert die alte Verbindung manchmal nur Schwarz."""
+        if not shiboken6.isValid(self) or not self.isVisible() or not win_api.is_window(self.source):
+            return
+        fresh = win_api.thumbnail_register(int(self.winId()), self.source)
+        if not fresh:
+            log.warning("Live-Bild: Bild ließ sich nicht neu einhängen (%s)", self._app_key())
+            return
+        if self.thumbnail:
+            win_api.thumbnail_unregister(self.thumbnail)
+        self.thumbnail = fresh
+        self._update_thumbnail()
 
     # --- Maus: verschieben, Größe, Klick, Doppelklick -----------------------------------
     def _edge(self, point: QPoint) -> str:
@@ -325,6 +364,7 @@ class LiveViews:
 
     def park(self, hwnd: int) -> None:
         parked = win_api.park_window(hwnd)
+        log.info("Live-Bild: App geparkt: %s", bool(parked))
         if parked:
             if hwnd in self.parked:  # wieder minimiert, nachdem sie hervorgeholt wurde: alten Platz behalten
                 parked = dict(parked, rect=self.parked[hwnd]["rect"], maximized=self.parked[hwnd]["maximized"])

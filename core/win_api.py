@@ -2046,6 +2046,7 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
 
 
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 77, 78
+WPF_RESTORETOMAXIMIZED = 2
 PARK_VISIBLE = 1  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
 
 
@@ -2062,9 +2063,19 @@ def park_window(hwnd: int) -> dict | None:
     """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
     nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
     try:
-        maximized = bool(user32.IsZoomed(hwnd))
-        if user32.IsIconic(hwnd) or maximized:
-            user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+        placement = WINDOWPLACEMENT()
+        placement.length = ctypes.sizeof(placement)
+        known = bool(user32.GetWindowPlacement(hwnd, ctypes.byref(placement)))
+        iconic = bool(user32.IsIconic(hwnd))
+        # Minimiert aus dem Vollbild: Windows würde maximiert wiederherstellen, dann ließe es sich nicht verschieben
+        maximized = bool(user32.IsZoomed(hwnd)) or (iconic and known and bool(placement.flags & WPF_RESTORETOMAXIMIZED))
+        if iconic or maximized:
+            if known:  # normal und ohne Aktivieren zurück auf die gemerkte Normalposition
+                placement.showCmd = SW_SHOWNOACTIVATE_RESTORE
+                placement.flags &= ~WPF_RESTORETOMAXIMIZED
+                user32.SetWindowPlacement(hwnd, ctypes.byref(placement))
+            if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
         left, top, right, bottom = window_rect(hwnd)
         x, y = park_spot(monitor_rects(), top)
         if x is None:

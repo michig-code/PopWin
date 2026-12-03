@@ -12,6 +12,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRe
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,  # [Antigravity]
+    QLayout,
 )
 
 from core import i18n, taskbar_folders, win_api
@@ -1492,6 +1493,15 @@ class Dock(BarWindow):
             self.trail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
     # --- [Antigravity Ende: Sidebar Support] ---
 
+    def _settle_width(self) -> None:
+        """Nach einer Ordner-Animation: Fenster einmal passend zum Inhalt (oder wie sonst angepasst)."""
+        if getattr(self, "_folder_hold", False):
+            self._folder_hold = False
+            self.layout().setSizeConstraint(QLayout.SizeConstraint.SetDefaultConstraint)
+            self.release_wide()  # nur die eigene Sperre lösen, nicht die des Players
+        elif not self._held:
+            self._fit_width()
+
     def _fit_width(self) -> None:
         if self._area and self._fits_content() and not self._held:
             self.apply_geometry()
@@ -1529,6 +1539,13 @@ class Dock(BarWindow):
         layout.setContentsMargins(base.left() + free // 2, base.top(), base.right() + free - free // 2, base.bottom())
         layout.activate()
         self.update()
+
+    def _unpad(self) -> None:
+        """Vor einem Animationsschritt bei gehaltener Breite: Ränder zurück auf normal, damit der wachsende Inhalt das
+        Fenster nicht über seine Mindestbreite aufdrückt (Qt würde es sonst in jedem Bild verbreitern). recenter() setzt
+        sie danach passend wieder."""
+        if self._held:
+            self.root.layout().setContentsMargins(self._base_margins)
 
     def release_wide(self) -> None:
         """Animation vorbei: Ränder zurück und das Fenster einmal wieder genau so breit wie der Inhalt."""
@@ -2574,6 +2591,14 @@ class Dock(BarWindow):
             button.setIconSize(QSize(size, size))
             full[button] = button.sizeHint().width()
             button.setIconSize(QSize(1, 1))
+        # Fenster der Leiste einmal auf die Endbreite, dann wächst nur der Inhalt darin: Das Fenster bei jedem Bild
+        # mitwachsen zu lassen, ruckelt unter Windows, und ohne Platz würden die Apps gequetscht und sprängen am Ende.
+        # Großzügig: Gemalt wird nur um den Inhalt (backdrop_rect), ein zu breites Fenster sieht man also nicht, ein zu
+        # schmales müsste dagegen bei jedem Bild wachsen.
+        room = (max(full.values()) + self.apps.spacing()) * len(members) * 2 + size
+        self._folder_hold = not self._held and self.hold_wide(room)
+        if self._folder_hold:  # Qt soll das Fenster nicht selbst aufdrücken, wenn der Inhalt kurz mehr braucht
+            self.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         stagger = 0.18  # Anteil der Zeit, um den jede weitere App später startet
         total = 1 + stagger * (len(members) - 1)
         animation = QVariantAnimation(self, duration=round(max(160, length + 60) * total), startValue=0.0, endValue=1.0)
@@ -2581,6 +2606,7 @@ class Dock(BarWindow):
         curve.setOvershoot(1.2)
 
         def grow(value) -> None:
+            self._unpad()
             for index, button in enumerate(members):
                 if not shiboken6.isValid(button):
                     continue
@@ -2588,6 +2614,7 @@ class Dock(BarWindow):
                 eased = curve.valueForProgress(local)
                 button.setIconSize(QSize(max(1, round(size * min(eased, 1.15))), max(1, round(size * min(eased, 1.15)))))
                 button.setMaximumWidth(max(1, round(full[button] * min(eased, 1.0))))
+            self.recenter()
             self.marks.update()
 
         def done() -> None:
@@ -2596,7 +2623,7 @@ class Dock(BarWindow):
                     button.setIconSize(QSize(size, size))
                     button.setMaximumWidth(UNLIMITED_WIDTH)
             self._growing_folder = False
-            self._fit_width()
+            self._settle_width()
 
         self._growing_folder = True
         animation.valueChanged.connect(grow)
@@ -2615,13 +2642,19 @@ class Dock(BarWindow):
         size = self._icon_size()
         animation = QVariantAnimation(self, duration=max(140, length), startValue=1.0, endValue=0.0)
         animation.setEasingCurve(QEasingCurve.Type.InCubic)
+        widths = {button: button.width() for button in members}  # einmal messen, nicht bei jedem Bild
+        self._folder_hold = not self._held and self.hold_wide(0)  # Fenster bleibt so breit, nur der Inhalt schrumpft; am Ende einmal schmaler
+        if self._folder_hold:
+            self.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
 
         def shrink(value) -> None:
+            self._unpad()
             edge = max(1, round(size * float(value)))
             for button in members:
                 if shiboken6.isValid(button):
                     button.setIconSize(QSize(edge, edge))
-                    button.setMaximumWidth(max(1, round(button.sizeHint().width() * float(value))) if value < 1 else UNLIMITED_WIDTH)
+                    button.setMaximumWidth(max(1, round(widths[button] * float(value))) if value < 1 else UNLIMITED_WIDTH)
+            self.recenter()
             self.marks.update()
 
         def done() -> None:
@@ -2633,6 +2666,7 @@ class Dock(BarWindow):
                     button.setMaximumWidth(UNLIMITED_WIDTH)
                     button.setIconSize(QSize(size, size))
             self.set_folder(folder_id, collapsed=True)
+            self._settle_width()
 
         self._closing_folder = folder_id
         animation.valueChanged.connect(shrink)
