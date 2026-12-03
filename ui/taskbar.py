@@ -165,6 +165,7 @@ MEDIA_WIDTHS = {"controls": 118, "cover": 88}  # die anderen Stile nehmen die ei
 SEARCH_WIDTHS = {"pill": 96, "field": 170, "wide": 260}
 GLIDE_MS = 170  # wie schnell die Icons Platz machen
 FOLD_HOLD_MS = 600  # so lange ein gezogenes Icon über der Mitte eines anderen halten, bis daraus ein Ordner wird
+FOLDER_LINE = 2.5  # Stärke der Ordnerlinie unter aufgeklappten Apps
 FOLD_ZONE = 0.3  # Anteil der Icon-Breite um die Mitte, in dem Halten einen Ordner bildet statt umzuordnen
 SHARED_ORDER = "alle"  # Eintrag in taskbar.order, wenn die Icons synchron sind
 UNLIMITED_WIDTH = 16777215  # Qts QWIDGETSIZE_MAX, in PySide nicht verfügbar
@@ -617,10 +618,50 @@ class TaskMarks(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
+        self._paint_folder_lines(painter)  # zuerst: die Fenster-Indikatoren liegen darüber
+        painter.setPen(Qt.PenStyle.NoPen)
         for button in self.dock._buttons.values():
             if button.isVisible():
                 button.paint_mark(painter, self.mapFromGlobal(button.mapToGlobal(QPoint(0, 0))), self.height())
         painter.end()
+
+    def _paint_folder_lines(self, painter: QPainter) -> None:
+        """Wie Browser-Tabgruppen: eine Linie in der Ordnerfarbe unter dem Chip und all seinen Apps, ganz am Rand der
+        Leiste, mit weichem Schein. Sie läuft zum Ende hin leicht aus und wächst beim Aufklappen mit den Apps."""
+        for chip in self.dock._buttons.values():
+            if not isinstance(chip, FolderButton) or not chip.isVisible() or not chip.chip \
+                    or chip.folder.get("collapsed", True):
+                continue
+            members = [self.dock._buttons[m] for m in chip.folder.get("members", [])
+                       if m in self.dock._buttons and self.dock._buttons[m].isVisible()]
+            parts = [chip, *members]
+            origins = [self.mapFromGlobal(part.mapToGlobal(QPoint(0, 0))) for part in parts]
+            color = chip.color()
+            vertical = self.dock.edge in ("left", "right")
+            if vertical:
+                start = min(o.y() for o in origins) + 6
+                end = max(o.y() + p.height() for o, p in zip(origins, parts)) - 6
+                x = self.width() - FOLDER_LINE - 1 if self.dock.edge == "left" else 1
+                line = QRectF(x, start, FOLDER_LINE, max(0, end - start))
+                fade = QLinearGradient(0, start, 0, end)
+            else:
+                start = min(o.x() for o in origins) + 6
+                end = max(o.x() + p.width() for o, p in zip(origins, parts)) - 6
+                y = 1 if self.dock.edge == "top" else self.height() - FOLDER_LINE - 1
+                line = QRectF(start, y, max(0, end - start), FOLDER_LINE)
+                fade = QLinearGradient(start, 0, end, 0)
+            glow = QColor(color)
+            glow.setAlpha(55)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(glow)  # weicher Schein, etwas breiter als die Linie
+            painter.drawRoundedRect(line.adjusted(-2, -2, 2, 2), FOLDER_LINE + 1, FOLDER_LINE + 1)
+            tail = QColor(color)
+            tail.setAlpha(150)
+            fade.setColorAt(0.0, color)
+            fade.setColorAt(0.75, color)
+            fade.setColorAt(1.0, tail)
+            painter.setBrush(fade)
+            painter.drawRoundedRect(line, FOLDER_LINE / 2, FOLDER_LINE / 2)
 
 
 class TaskButton(QPushButton):
@@ -672,7 +713,7 @@ class TaskButton(QPushButton):
         super().paintEvent(event)
         if self.blink_lit():
             self._paint_blink()
-        if self.folder_color is not None or self.key in self.dock.selected:
+        if self.key in self.dock.selected:
             self._paint_folder_marks()
         counts = self.property("running") and self.dock.task_counts and len(self.windows) > 1
         if counts or self.badge:
@@ -686,14 +727,9 @@ class TaskButton(QPushButton):
             painter.end()
 
     def _paint_folder_marks(self) -> None:
-        """Aufgeklappter Ordner: Linie in der Ordnerfarbe am Rand zur Mitte hin. Markiert (Strg+Klick): Rahmen."""
+        """Markiert (Strg+Klick): Rahmen in der Akzentfarbe. Die Ordnerlinie malt TaskMarks durchgehend."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.folder_color is not None:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(self.folder_color)
-            top = self.dock.edge == "top"
-            painter.drawRoundedRect(QRectF(3, 1 if top else self.height() - 3, self.width() - 6, 2), 1, 1)
         if self.key in self.dock.selected:
             color = QColor(self.dock.meta()["ind"])
             painter.setPen(color)
@@ -1070,6 +1106,11 @@ class FolderButton(TaskButton):
     def enterEvent(self, event) -> None:
         self.dock.start_magnify()  # keine Fenster-Vorschau: ein Ordner hat selbst kein Fenster
         QPushButton.enterEvent(self, event)
+        self.update()
+
+    def leaveEvent(self, event) -> None:
+        QPushButton.leaveEvent(self, event)
+        self.update()
 
     def paintEvent(self, event) -> None:
         if not self.chip:
@@ -1078,11 +1119,11 @@ class FolderButton(TaskButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         color = self.color()
-        collapsed = bool(self.folder.get("collapsed", True))
-        box = QRectF(self.rect()).adjusted(2, 7, -2, -7)
+        light = self.dock.ctx.theme.mode == "light"
+        box = QRectF(self.rect()).adjusted(3, 4, -3, -5)
         fill = QColor(color)
-        fill.setAlpha(235 if collapsed else 120)
-        painter.setPen(QPen(color, 1.5) if not collapsed else Qt.PenStyle.NoPen)
+        fill.setAlpha(110 if self.underMouse() else 70)  # wie eine Browser-Tabgruppe: dunkel getönt
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(box, 7, 7)
         text = self.display_name()
@@ -1090,7 +1131,7 @@ class FolderButton(TaskButton):
             font = painter.font()
             font.setBold(True)
             painter.setFont(font)
-            painter.setPen(QColor("#FFFFFF"))
+            painter.setPen(color.darker(150) if light else color.lighter(155))  # Schrift in der Ordnerfarbe
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         if self.badge:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -1101,7 +1142,10 @@ class FolderButton(TaskButton):
         if self._dragging:
             return
         if self.chip:
-            self.dock.set_folder(self.folder["id"], collapsed=not self.folder.get("collapsed", True))
+            if self.folder.get("collapsed", True):
+                self.dock.expand_folder(self.folder["id"])
+            else:
+                self.dock.collapse_folder(self.folder["id"])
         else:
             self.dock.open_folder_popup(self)
 
@@ -1120,7 +1164,7 @@ class FolderButton(TaskButton):
         collapsed = folder.get("collapsed", True)
         if self.chip:
             menu.addAction(i18n.translate("Aufklappen") if collapsed else i18n.translate("Zuklappen"),
-                           lambda: dock.set_folder(fid, collapsed=not collapsed))
+                           lambda: dock.expand_folder(fid) if collapsed else dock.collapse_folder(fid))
         menu.addAction(i18n.translate("Umbenennen …"), lambda: dock.rename_folder(fid))
         shown = menu.addMenu(i18n.translate("Auf dem Ordner zeigen"))
         for value, label in (("name", "Name"), ("symbol", "Symbol"), ("count", "Zahl der Apps"), ("none", "Nichts")):
@@ -2494,6 +2538,43 @@ class Dock(BarWindow):
     def set_folder(self, folder_id: str, **changes) -> None:
         self._store_folders(taskbar_folders.update(self._all_folders(), folder_id, **changes))
 
+    def expand_folder(self, folder_id: str) -> None:
+        """Aufklappen: Die Apps wachsen weich aus dem Chip heraus (siehe _place_folders)."""
+        self._opening_folder = folder_id
+        self.set_folder(folder_id, collapsed=False)
+
+    def collapse_folder(self, folder_id: str) -> None:
+        """Zuklappen: Die Apps schrumpfen weich in den Chip, erst dann verschwinden sie."""
+        folder = next((f for f in self.folders() if f["id"] == folder_id), None)
+        members = [self._buttons[m] for m in (folder or {}).get("members", []) if m in self._buttons
+                   and not self._buttons[m].isHidden()]
+        length = duration_of(self.ctx.config)
+        if not members or not length:
+            self.set_folder(folder_id, collapsed=True)
+            return
+        size = self._icon_size()
+        animation = QVariantAnimation(self, duration=max(140, length), startValue=1.0, endValue=0.0)
+        animation.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        def shrink(value) -> None:
+            edge = max(1, round(size * float(value)))
+            for button in members:
+                if shiboken6.isValid(button):
+                    button.setIconSize(QSize(edge, edge))
+                    button.setMaximumWidth(max(1, round(button.sizeHint().width() * float(value))) if value < 1 else UNLIMITED_WIDTH)
+            self.marks.update()
+
+        def done() -> None:
+            for button in members:
+                if shiboken6.isValid(button):
+                    button.setMaximumWidth(UNLIMITED_WIDTH)
+                    button.setIconSize(QSize(size, size))
+            self.set_folder(folder_id, collapsed=True)
+
+        animation.valueChanged.connect(shrink)
+        animation.finished.connect(done)
+        animation.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
+
     def dissolve_folder(self, folder_id: str) -> None:
         self._store_folders(taskbar_folders.dissolve(self._all_folders(), folder_id))
 
@@ -2525,9 +2606,14 @@ class Dock(BarWindow):
             members = [m for m in folder.get("members", []) if m in self._buttons]
             button.present = len(members)
             open_inline = button.chip and not folder.get("collapsed", True)
-            for member in members:
+            opening = open_inline and getattr(self, "_opening_folder", None) == folder.get("id")
+            for index, member in enumerate(members):
                 self._buttons[member].setVisible(open_inline)
+                if opening:  # gerade aufgeklappt: nacheinander weich aus dem Chip wachsen
+                    QTimer.singleShot(index * 35, lambda b=self._buttons[member]: shiboken6.isValid(b) and self._pop_in(b, size))
                 self._buttons[member].folder_color = button.color() if open_inline else None
+            if opening:
+                self._opening_folder = None
             if button.chip:
                 button.setIcon(QIcon())
                 button.setFixedWidth(button.sizeHint().width())  # so breit wie der Name, nicht wie ein Icon
