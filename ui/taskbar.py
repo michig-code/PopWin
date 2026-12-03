@@ -1100,8 +1100,14 @@ class FolderButton(TaskButton):
         text = self.display_name()
         font = QFont(self.font())
         font.setBold(True)  # gezeichnet wird fett, also fett messen
-        width = QFontMetrics(font).horizontalAdvance(text) + 2 * self.CHIP_PADDING + 8 if text else 18  # 8: Platz fürs Badge
-        return QSize(max(18, width), hint.height())
+        side = self.dock._icon_size()
+        width = QFontMetrics(font).horizontalAdvance(text) + 2 * self.CHIP_PADDING + 8 if text else 0  # 8: Platz fürs Badge
+        return QSize(max(side, width) + 6, hint.height())  # mindestens so breit wie ein Icon, längerer Text nach rechts
+
+    def chip_box(self) -> QRectF:
+        """Der farbige Chip: so hoch wie ein App-Icon, senkrecht mittig, die Breite folgt dem Text."""
+        side = min(float(self.dock._icon_size()), self.height() - 4.0)
+        return QRectF(3, (self.height() - side) / 2, self.width() - 6, side)
 
     def enterEvent(self, event) -> None:
         self.dock.start_magnify()  # keine Fenster-Vorschau: ein Ordner hat selbst kein Fenster
@@ -1120,12 +1126,13 @@ class FolderButton(TaskButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         color = self.color()
         light = self.dock.ctx.theme.mode == "light"
-        box = QRectF(self.rect()).adjusted(3, 4, -3, -5)
+        box = self.chip_box()
         fill = QColor(color)
         fill.setAlpha(110 if self.underMouse() else 70)  # wie eine Browser-Tabgruppe: dunkel getönt
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
-        painter.drawRoundedRect(box, 7, 7)
+        radius = min(8.0, box.height() * 0.3)
+        painter.drawRoundedRect(box, radius, radius)
         text = self.display_name()
         if text:
             font = painter.font()
