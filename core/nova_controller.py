@@ -403,6 +403,25 @@ class LiveSpeech(QThread):
                 output.close()
 
 
+class GrokSpeech(LiveSpeech):
+    """Vorlesen mit Grok-Stimme (nur Dev-Build): Satz für Satz über xAI, abgespielt wie bei Gemini."""
+
+    def _fetch(self) -> None:
+        from core import grok_client
+        voice = self.parent().ctx.config.get("nova.grok_voice", "") if self.parent() is not None else ""
+        while not self.stopped.is_set():
+            sentence = self.sentences.get()
+            if sentence is None:
+                break
+            try:
+                for chunk in grok_client.speak(self.key, sentence, voice, TTS_RATE, self.stopped.is_set):
+                    self.sound.put(chunk)
+            except Exception as exc:
+                log.info("Vorlesen mit Grok fehlgeschlagen: %s", str(exc)[:120])
+                break
+        self.sound.put(None)
+
+
 class NovaController(QObject):
     busy_changed = Signal(bool)
     text = Signal(str)
@@ -464,13 +483,17 @@ class NovaController(QObject):
         return self.gemini_key()
 
     def gemini_key(self) -> str:
-        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden. Stimme und Vorlesen
-        laufen immer über Gemini."""
+        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden. Gemini-Werkzeuge wie
+        das Schachbrett-Lesen nutzen ihn auch, wenn der Chat über Grok läuft."""
         return self.ctx.config.api_key(NOVA_KEY) or self.ctx.config.api_key()
 
-    def voice_key(self) -> str:
-        """Key für Stimme und Vorlesen (Gemini): ohne Grok derselbe wie für den Chat."""
-        return self.gemini_key() if self.grok() else self.api_key()
+    def talk_class(self):
+        """Gespräch über Gemini Live oder (Dev-Build, Grok gewählt) über Groks Realtime-Stimme."""
+        if self.grok():
+            from core.grok_voice import GrokTalk
+            return GrokTalk
+        from core.nova_voice import LiveTalk
+        return LiveTalk
 
     def grok(self) -> bool:
         """Chat über Grok (xAI): nur im Dev-Build und wenn so eingestellt."""
@@ -539,16 +562,15 @@ class NovaController(QObject):
         self.log.add("user", text)
         self.user_message.emit(text)
         contents.append(types.Content(role="user", parts=[types.Part(text=text)]))
-        if self.live_wanted() and self.voice_key():  # mit Stimme antwortet Nova über Gemini Live, getippt wie gesprochen
-            from core.nova_voice import LiveTalk
+        if self.live_wanted():  # mit Stimme antwortet Nova live (Gemini oder Grok), getippt wie gesprochen
             self._silence()
-            self._begin(LiveTalk(self, self.voice_key(), contents, typed=text))
+            self._begin(self.talk_class()(self, key, contents, typed=text))
             return
         turn = NovaTurn(self, key, contents)
         turn.grok = self.grok()
         self._silence()
-        if self.ctx.config.get("nova.speak") and self.voice_key():
-            self.speech = LiveSpeech(self.voice_key(), self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
+        if self.ctx.config.get("nova.speak"):
+            self.speech = (GrokSpeech if self.grok() else LiveSpeech)(key, self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
             self.speech.finished.connect(self.speech.deleteLater)
             turn.text.connect(self.speech.feed)
             self.speech.start()
@@ -579,12 +601,12 @@ class NovaController(QObject):
             return
         if self.busy:
             return
-        key = self.voice_key()
+        key = self.api_key()
         if not key:
             self.ctx.nova_panel.ask_for_key("")
             return
         self._silence()
-        self._begin(LiveTalk(self, key, self._history()))
+        self._begin(self.talk_class()(self, key, self._history()))
 
     def resolve(self, number: int, allowed: bool, for_chat: bool = False) -> None:
         if self.turn:

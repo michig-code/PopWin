@@ -1961,5 +1961,7 @@
   "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova 的文本在下方“个性与性格”中编辑。",
   "Anbieter für den Chat": "聊天提供商",
   "Grok-Modell": "Grok 模型",
-  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "使用 Grok 时，聊天、工具、摘要和聊天标题会发送到 xAI。语音和朗读仍使用 Gemini。"
+  "Grok-Stimme": "Grok 语音",
+  "Grok-Sprachmodell": "Grok 语音模型",
+  "Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.": "使用 Grok 时，聊天、工具、摘要、聊天标题、对话和朗读都通过 xAI 进行。声音：eve、ara、rex、sal、leo 或自定义声音 ID。"
 }

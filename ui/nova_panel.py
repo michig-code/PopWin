@@ -679,7 +679,7 @@ class NovaPanel(PopupPanel):
         if self.voice.recording or not self.nova.live_wanted():
             self.voice.toggle()
             return
-        if not self.nova.voice_key():
+        if not self.nova.api_key():
             self.ask_for_key("")
             return
         self.nova.talk()

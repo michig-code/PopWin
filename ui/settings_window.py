@@ -2324,10 +2324,12 @@ class SettingsWindow(NativeWindow):
         return page
 
     def _grok_group(self, page: Page) -> None:
-        """Nur im Dev-Build: Novas Chat über Grok (xAI) statt Gemini; Stimme und Vorlesen bleiben bei Gemini."""
+        """Nur im Dev-Build: Nova über Grok (xAI) statt Gemini, mit Chat, Gespräch und Vorlesen."""
         form = page.group("Grok (xAI)")
         form.addRow("Anbieter für den Chat", self._combo("nova.provider", {"gemini": "Gemini", "grok": "Grok"}))
         form.addRow("Grok-Modell", self._line("nova.grok_model"))
+        form.addRow("Grok-Stimme", self._line("nova.grok_voice"))
+        form.addRow("Grok-Sprachmodell", self._line("nova.grok_voice_model"))
         self.grok_key = QLineEdit()
         self.grok_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.grok_key.setPlaceholderText("API-Key einfügen")
@@ -2339,7 +2341,7 @@ class SettingsWindow(NativeWindow):
         row.addWidget(save)
         form.addRow(row)
         form.addRow(self.grok_key_status)
-        page.note("Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.")
+        page.note("Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.")
 
     def _nova_pages(self) -> None:
         """Nova als Unterseite mit eigenen Kacheln: Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen.

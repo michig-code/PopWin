@@ -141,3 +141,58 @@ def generate(key: str, models: list[str], prompt: str, system: str) -> tuple[str
     with _request(key, body) as response:
         reply = json.loads(response.read().decode())
     return (reply["choices"][0]["message"].get("content") or ""), model
+
+
+# --- Stimme: Vorlesen (/v1/tts) und Gespräch (Realtime-WebSocket) ----------------------------------------------------
+TTS_URL = "https://api.x.ai/v1/tts"
+REALTIME_URL = "wss://api.x.ai/v1/realtime"
+DEFAULT_VOICE = "eve"
+DEFAULT_VOICE_MODEL = "grok-voice-latest"
+
+
+def speak(key: str, text: str, voice: str, rate: int, stopped=lambda: False):
+    """Liest einen Satz vor: liefert rohes PCM (16 Bit, mono) in Stücken, sobald es ankommt."""
+    body = {"text": text, "voice_id": voice or DEFAULT_VOICE, "language": "auto", "optimize_streaming_latency": 1,
+            "output_format": {"codec": "pcm", "sample_rate": rate}}
+    request = urllib.request.Request(TTS_URL, data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        response = urllib.request.urlopen(request, timeout=TIMEOUT_S)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Grok-Stimme nicht verfügbar ({exc.code}): {exc.read().decode(errors='replace')[:200]}") from None
+    rest = b""
+    with response:
+        while not stopped():
+            chunk = response.read(4800)
+            if not chunk:
+                break
+            chunk, rest = rest + chunk, b""
+            if len(chunk) % 2:  # nie ein halbes Sample abspielen
+                chunk, rest = chunk[:-1], chunk[-1:]
+            yield chunk
+
+
+def realtime_tools(declarations: list[dict]) -> list[dict]:
+    """Werkzeuge für das Gespräch: wie im Chat, nur flach („name“ direkt am Eintrag)."""
+    return [{"type": "function", **tool["function"]} for tool in to_tools(declarations)]
+
+
+def realtime_context(contents: list) -> list[dict]:
+    """Bisheriger Text-Chat als Gesprächseinträge (nur Text, ohne Werkzeuge)."""
+    items = []
+    for message in to_messages(contents, ""):
+        text = message.get("content")
+        if message["role"] not in ("user", "assistant") or not isinstance(text, str) or not text:
+            continue
+        kind = "input_text" if message["role"] == "user" else "output_text"
+        items.append({"type": "conversation.item.create",
+                      "item": {"type": "message", "role": message["role"], "content": [{"type": kind, "text": text}]}})
+    return items
+
+
+def realtime_session(prompt: str, voice: str, tools: list[dict], rate_in: int, rate_out: int) -> dict:
+    return {"type": "session.update", "session": {
+        "voice": voice or DEFAULT_VOICE, "instructions": prompt, "turn_detection": {"type": "server_vad"},
+        "tools": tools,
+        "audio": {"input": {"format": {"type": "audio/pcm", "rate": rate_in}, "transcription": {"model": "grok-transcribe"}},
+                  "output": {"format": {"type": "audio/pcm", "rate": rate_out}}}}}

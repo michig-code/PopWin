@@ -1961,5 +1961,7 @@
   "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "El texto de Nova se edita abajo en «Personalidad y carácter».",
   "Anbieter für den Chat": "Proveedor del chat",
   "Grok-Modell": "Modelo de Grok",
-  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Con Grok, el chat, las herramientas, los resúmenes y los títulos de chat van a xAI. Hablar y leer en voz alta siguen usando Gemini."
+  "Grok-Stimme": "Voz de Grok",
+  "Grok-Sprachmodell": "Modelo de voz de Grok",
+  "Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.": "Con Grok, el chat, las herramientas, los resúmenes, los títulos, la conversación y la lectura en voz alta pasan por xAI. Voces: eve, ara, rex, sal, leo o un ID de voz propio."
 }

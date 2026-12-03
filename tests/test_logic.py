@@ -2705,6 +2705,76 @@ class GrokProvider(unittest.TestCase):
             self.assertTrue(ctx.nova.grok())
             self.assertEqual(ctx.nova.models(), ["grok-4"])
 
+    def test_grok_voice_session_and_context(self):
+        from google.genai import types
+        from core import grok_client
+        session = grok_client.realtime_session("Sei nett", "ara", [{"type": "function", "name": "x"}], 16000, 24000)["session"]
+        self.assertEqual((session["voice"], session["audio"]["input"]["format"]["rate"]), ("ara", 16000))
+        items = grok_client.realtime_context([types.Content(role="user", parts=[types.Part(text="Hi")]),
+                                              types.Content(role="model", parts=[types.Part(text="Hallo")])])
+        self.assertEqual([i["item"]["content"][0]["type"] for i in items], ["input_text", "output_text"])
+
+    def test_grok_talk_plays_audio_and_runs_tools(self):
+        import asyncio, base64, json
+        from core.grok_voice import GrokTalk
+        ctx = ResetContext()
+        talk = GrokTalk(ctx.nova, "k", [])
+        talk._use_tool = lambda call: [types_part_response(call.name, {"ok": True, "args": dict(call.args)})]
+        events = [{"type": "input_audio_buffer.speech_started"},
+                  {"type": "conversation.item.input_audio_transcription.updated", "transcript": "Wie"},
+                  {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Wie laut?"},
+                  {"type": "response.function_call_arguments.done", "call_id": "c1", "name": "volume", "arguments": "{\"x\": 2}"},
+                  {"type": "response.done"},
+                  {"type": "response.output_audio_transcript.delta", "delta": "Laut genug."},
+                  {"type": "response.output_audio.delta", "delta": base64.b64encode(b"\x00\x01").decode()},
+                  {"type": "response.done"}]
+
+        class Socket:
+            sent = []
+
+            async def recv(self):
+                return json.dumps(events.pop(0))
+
+            async def send(self, text):
+                self.sent.append(json.loads(text))
+
+        class Mic:
+            is_open = False
+
+        class Box:
+            played = []
+
+            def play(self, data):
+                self.played.append(data)
+
+            def idle(self):
+                return True
+        socket, speaker = Socket(), Box()
+        heard = []
+        talk.heard.connect(heard.append)
+        self.assertTrue(asyncio.run(talk._one_turn(socket, Mic(), speaker)))
+        self.assertEqual("".join(heard), "Wie laut?")
+        self.assertEqual(talk.answer, "Laut genug.")
+        self.assertEqual(speaker.played, [b"\x00\x01"])
+        output = [m for m in socket.sent if m["type"] == "conversation.item.create"][0]["item"]
+        self.assertEqual((output["call_id"], json.loads(output["output"])["args"]), ("c1", {"x": 2}))
+        self.assertEqual(socket.sent[-1]["type"], "response.create")
+
+    def test_grok_speech_and_talk_chosen_in_dev(self):
+        from core.grok_voice import GrokTalk
+        from core.nova_voice import LiveTalk
+        ctx = ResetContext()
+        ctx.config.set("nova.provider", "grok")
+        with unittest.mock.patch("core.dev.is_dev", return_value=True):
+            self.assertIs(ctx.nova.talk_class(), GrokTalk)
+        with unittest.mock.patch("core.dev.is_dev", return_value=False):
+            self.assertIs(ctx.nova.talk_class(), LiveTalk)
+
+
+def types_part_response(name, result):
+    from google.genai import types
+    return types.Part(function_response=types.FunctionResponse(id="c1", name=name, response=result))
+
 
 class NovaSpace(unittest.TestCase):
     def setUp(self):

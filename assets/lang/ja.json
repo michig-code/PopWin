@@ -1961,5 +1961,7 @@
   "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova のテキストは下の「性格とキャラクター」で編集します。",
   "Anbieter für den Chat": "チャットのプロバイダー",
   "Grok-Modell": "Grok モデル",
-  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Grok を使うと、チャット、ツール、要約、チャットのタイトルは xAI に送られます。音声と読み上げは引き続き Gemini を使います。"
+  "Grok-Stimme": "Grok の声",
+  "Grok-Sprachmodell": "Grok 音声モデル",
+  "Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.": "Grok を使うと、チャット、ツール、要約、チャットのタイトル、会話、読み上げが xAI 経由になります。声: eve、ara、rex、sal、leo または独自の音声 ID。"
 }

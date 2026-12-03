@@ -1961,5 +1961,7 @@
   "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova'nın metnini aşağıda „Kişilik ve karakter” altında düzenlersin.",
   "Anbieter für den Chat": "Sohbet sağlayıcısı",
   "Grok-Modell": "Grok modeli",
-  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Grok ile sohbet, araçlar, özetler ve sohbet başlıkları xAI'ye gider. Konuşma ve sesli okuma Gemini üzerinden çalışmaya devam eder."
+  "Grok-Stimme": "Grok sesi",
+  "Grok-Sprachmodell": "Grok ses modeli",
+  "Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.": "Grok ile sohbet, araçlar, özetler, sohbet başlıkları, konuşma ve sesli okuma xAI üzerinden çalışır. Sesler: eve, ara, rex, sal, leo veya kendi ses kimliğin."
 }

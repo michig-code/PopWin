@@ -1961,5 +1961,7 @@
   "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.": "Nova's tekst bewerk je hieronder bij „Persoonlijkheid & karakter”.",
   "Anbieter für den Chat": "Aanbieder voor de chat",
   "Grok-Modell": "Grok-model",
-  "Mit Grok gehen Chat, Werkzeuge, Zusammenfassungen und Chat-Titel an xAI. Sprechen und Vorlesen laufen weiter über Gemini.": "Met Grok gaan chat, tools, samenvattingen en chattitels naar xAI. Spreken en voorlezen blijven via Gemini lopen."
+  "Grok-Stimme": "Grok-stem",
+  "Grok-Sprachmodell": "Grok-spraakmodel",
+  "Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.": "Met Grok lopen chat, tools, samenvattingen, chattitels, gesprek en voorlezen via xAI. Stemmen: eve, ara, rex, sal, leo of een eigen stem-ID."
 }
