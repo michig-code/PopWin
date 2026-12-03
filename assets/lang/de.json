@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Ordner je Bildschirm (sonst auf allen Taskbars gleich)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.",
   "Theme wählen …": "Theme wählen …",
-  "Hell und Dunkel, Sprache und Animationen": "Hell und Dunkel, Sprache und Animationen"
+  "Hell und Dunkel, Sprache und Animationen": "Hell und Dunkel, Sprache und Animationen",
+  "Persönlichkeiten": "Persönlichkeiten",
+  "Keins": "Keins",
+  "Wie das Theme": "Wie das Theme",
+  "Wie bisher": "Wie bisher",
+  "etwa „ruhig und etwas langsamer“": "etwa „ruhig und etwas langsamer“",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.",
+  "Persönlichkeit wechseln": "Persönlichkeit wechseln",
+  "Persönlichkeiten verwalten …": "Persönlichkeiten verwalten …",
+  "{} möchte: {}": "{} möchte: {}",
+  "Neue Persönlichkeit": "Neue Persönlichkeit"
 }

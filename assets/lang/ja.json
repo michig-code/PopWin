@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "画面ごとのフォルダー (オフ: すべてのタスクバーで共通)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "フォルダーはアプリをまとめます。アプリは動作し続けます。作成: アプリを右クリック › 「フォルダーへ …」、Ctrl+クリックで複数選択して「フォルダーにまとめる」、またはアイコンを別のアイコンの中央へドラッグして少し待ちます。フォルダーを右クリックすると名前・記号・色・外観を変更できます。",
   "Theme wählen …": "テーマを選択 …",
-  "Hell und Dunkel, Sprache und Animationen": "ライトとダーク、言語、アニメーション"
+  "Hell und Dunkel, Sprache und Animationen": "ライトとダーク、言語、アニメーション",
+  "Persönlichkeiten": "パーソナリティ",
+  "Keins": "なし",
+  "Wie das Theme": "テーマと同じ",
+  "Wie bisher": "変更なし",
+  "etwa „ruhig und etwas langsamer“": "例：「落ち着いて少しゆっくり」",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "どんな人物か、話し方、大切にしていること …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "Nova の代わりに、独自の名前・性格・声を持つ別の AI パーソナリティが答えることもできます。パネル上部の名前をクリックするか、チャットで（「Max に切り替えて」）切り替えられます。記憶と履歴は共通です。Nova 自身のテキストは下で編集します。",
+  "Persönlichkeit wechseln": "パーソナリティを切り替え",
+  "Persönlichkeiten verwalten …": "パーソナリティを管理 …",
+  "{} möchte: {}": "{} の操作: {}",
+  "Neue Persönlichkeit": "新しいパーソナリティ"
 }

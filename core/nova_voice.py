@@ -194,7 +194,7 @@ class LiveTalk(NovaTurn):
         nova = self.nova
         settings = nova.ctx.config.get("nova")
         prompt = nova_brain.system_prompt(nova.memory.as_prompt() if settings["allow_memory"] else "", datetime.now(),
-                                          nova.artifacts.as_prompt())
+                                          nova.artifacts.as_prompt(), nova_brain.active_persona(settings))
         prompt += voice_rule(settings["voice_style"]) + "\n\nDu sprichst gerade mit dem Host. Antworte kurz und natürlich, wie im Gespräch."
         detection = types.AutomaticActivityDetection(
             disabled=False, silence_duration_ms=int(settings["listen_silence"] * 1000),

@@ -224,6 +224,12 @@ DEFAULTS: dict[str, Any] = {
         "speak_engine": "live",  # live: mit Stimme läuft Nova über Gemini Live; tts: normales Modell und Vorlese-Stimme
         "voice": "Zephyr",
         "voice_style": "",  # Sprechweise in Worten, etwa „ruhig und etwas langsamer“
+        "persona": "",  # aktive KI-Persönlichkeit, leer: Nova
+        "personas": [],  # eigene Persönlichkeiten: {id, name, text, voice, voice_style, color, symbol}
+        "nova_voice": "",  # Stimme, Farbe und Symbol von Nova selbst, solange eine andere spricht
+        "nova_voice_style": "",
+        "nova_color": "",
+        "nova_symbol": "",
         "live_model": "gemini-3.8-live",  # [Antigravity: Aktualisiert von gemini-3.1-flash-live-preview auf gemini-3.8-live]
         "listen_silence": 1.0,  # Sekunden Pause, nach denen Nova merkt, dass man fertig ist
         "listen_followup": True,  # fragt Nova zurück, hört sie gleich wieder zu

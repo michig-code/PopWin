@@ -2352,6 +2352,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("nova.width", 320, 800, " px"))
         form.addRow(self._check("nova.keep_open", "Bleibt offen, wenn man woanders klickt"))
         form.addRow(self._check("nova.from_search", "Fragen aus der Suche gehen an Nova"))
+        self._persona_group(page)
         # --- [Antigravity Start: Novas Persönlichkeit anpassen und zurücksetzen (Rest: Claude Code)] ---
         form = page.group("Persönlichkeit & Charakter")
         self.nova_persona_edit = QPlainTextEdit()
@@ -2420,7 +2421,7 @@ class SettingsWindow(NativeWindow):
         for title, glyph, note, groups in (
                 ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche", ("Chat", "Chats")),
                 ("Stimme und Sprechen", G.VOLUME, "Ob und wie Nova spricht und zuhört", ("Stimme", "Sprechen")),
-                ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeit & Charakter",)),
+                ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeiten", "Persönlichkeit & Charakter")),
                 ("Artefakte und Verbindungen", G.LIST, "Aufgaben, Notizen, Überwachungen und Dienste",
                  ("Artefakte", "Verbindungen"))):
             target = Page()
@@ -2460,6 +2461,163 @@ class SettingsWindow(NativeWindow):
             is_custom = nova_brain.is_custom_persona()
             self.nova_persona_status.setText("Individuelle Persönlichkeit aktiv." if is_custom else "Standard-Persönlichkeit aktiv.")
         # --- [Antigravity Ende] ---
+
+    # --- KI-Persönlichkeiten: Nova und eigene, je mit Name, Text, Stimme, Farbe und Symbol ----------------------
+    def _persona_group(self, page: Page) -> None:
+        from core import nova_brain, taskbar_folders
+        from core.nova_voice import VOICES
+        form = page.group("Persönlichkeiten")
+        self.persona_active = QComboBox()
+        self.persona_active.currentIndexChanged.connect(self._persona_activated)
+        form.addRow("Aktiv", self.persona_active)
+        self.persona_pick = QComboBox()
+        self.persona_pick.currentIndexChanged.connect(self._persona_load)
+        form.addRow("Bearbeiten", self.persona_pick)
+        self.persona_name = QLineEdit()
+        form.addRow("Name", self.persona_name)
+        self.persona_symbol = QComboBox()
+        self.persona_symbol.addItem("Keins", "")
+        for symbol in taskbar_folders.SYMBOLS:
+            self.persona_symbol.addItem(symbol, symbol)
+        form.addRow("Symbol", self.persona_symbol)
+        self.persona_color = QComboBox()
+        self.persona_color.addItem("Wie das Theme", "")
+        for color in taskbar_folders.COLORS:
+            self.persona_color.addItem(color, color)
+            self.persona_color.setItemData(self.persona_color.count() - 1, QColor(color), Qt.ItemDataRole.DecorationRole)
+        form.addRow("Farbe", self.persona_color)
+        self.persona_voice = QComboBox()
+        self.persona_voice.addItem("Wie bisher", "")
+        for voice, sound in VOICES.items():
+            self.persona_voice.addItem(f"{voice} ({sound})", voice)
+        form.addRow("Stimme", self.persona_voice)
+        self.persona_style = QLineEdit()
+        self.persona_style.setPlaceholderText("etwa „ruhig und etwas langsamer“")
+        form.addRow("Sprechweise", self.persona_style)
+        self.persona_text = QPlainTextEdit()
+        self.persona_text.setFixedHeight(130)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …")
+        form.addRow(self.persona_text)
+        row = QHBoxLayout()
+        for label, slot, style in (("Speichern", self._persona_save, "Primary"), ("Neu", self._persona_new, "Secondary"),
+                                   ("Duplizieren", self._persona_duplicate, "Secondary"),
+                                   ("Löschen", self._persona_delete, "Secondary")):
+            button = QPushButton(label, objectName=style)
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        row.addStretch(1)
+        form.addRow(row)
+        page.note("Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. "
+                  "Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). "
+                  "Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.")
+        self._nova_brain = nova_brain
+        self._persona_fill()
+
+    def _persona_settings(self) -> dict:
+        return self.ctx.config.get("nova")
+
+    def _persona_fill(self, select: str | None = None) -> None:
+        brain = self._nova_brain
+        personas = brain.all_personas(self._persona_settings())
+        active = brain.active_persona(self._persona_settings())["id"]
+        current = self.persona_pick.currentData() if select is None else select
+        for combo, chosen in ((self.persona_active, active), (self.persona_pick, current if current is not None else active)):
+            combo.blockSignals(True)
+            combo.clear()
+            for persona in personas:
+                symbol = persona.get("symbol") or ""
+                combo.addItem(f"{symbol} {persona['name']}" if symbol else persona["name"], persona["id"])
+            combo.setCurrentIndex(max(0, combo.findData(chosen)))
+            combo.blockSignals(False)
+        self._persona_load()
+
+    def _persona_load(self, _index: int = 0) -> None:
+        brain = self._nova_brain
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is None:
+            return
+        own = bool(persona_id)
+        self.persona_name.setText(persona["name"])
+        self.persona_name.setEnabled(own)  # Nova heißt Nova; wer anders heißen soll, legt eine eigene an
+        self.persona_text.setPlainText(persona.get("text", "") if own else "")
+        self.persona_text.setVisible(own)  # Novas Text steht in „Persönlichkeit & Charakter“
+        active = persona_id == brain.active_persona(self._persona_settings())["id"]
+        voice = self._persona_settings()["voice"] if active else persona.get("voice", "")
+        style = self._persona_settings()["voice_style"] if active else persona.get("voice_style", "")
+        for combo, value in ((self.persona_symbol, persona.get("symbol", "")), (self.persona_color, persona.get("color", "")),
+                             (self.persona_voice, voice)):
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+        self.persona_style.setText(style)
+
+    def _persona_save(self) -> None:
+        config = self.ctx.config
+        persona_id = self.persona_pick.currentData() or ""
+        settings = self._persona_settings()
+        fields = {"symbol": self.persona_symbol.currentData(), "color": self.persona_color.currentData(),
+                  "voice": self.persona_voice.currentData(), "voice_style": self.persona_style.text().strip()[:200]}
+        if persona_id:
+            personas = [dict(p) for p in settings.get("personas") or []]
+            for persona in personas:
+                if persona["id"] == persona_id:
+                    persona.update(fields, name=self.persona_name.text().strip() or persona["name"],
+                                   text=self.persona_text.toPlainText().strip())
+            config.set("nova.personas", personas)
+        else:
+            config.set("nova.nova_symbol", fields["symbol"])
+            config.set("nova.nova_color", fields["color"])
+            config.set("nova.nova_voice", fields["voice"])
+            config.set("nova.nova_voice_style", fields["voice_style"])
+        if persona_id == self._nova_brain.active_persona(self._persona_settings())["id"]:
+            if fields["voice"]:  # die aktive spricht gleich mit der neuen Stimme
+                config.set("nova.voice", fields["voice"])
+            config.set("nova.voice_style", fields["voice_style"])
+        self._persona_announce()
+        self._persona_fill(persona_id)
+
+    def _persona_new(self, base: dict | None = None) -> None:
+        settings = self._persona_settings()
+        personas = list(settings.get("personas") or [])
+        persona = self._nova_brain.new_persona(i18n.translate("Neue Persönlichkeit"), personas)
+        if base:
+            persona.update({k: v for k, v in base.items() if k != "id"}, name=f"{base['name']} 2")
+        self.ctx.config.set("nova.personas", personas + [persona])
+        self._persona_fill(persona["id"])
+        self.persona_name.setFocus()
+        self.persona_name.selectAll()
+
+    def _persona_duplicate(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in self._nova_brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is not None:
+            self._persona_new(persona)
+
+    def _persona_delete(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        if not persona_id:
+            return  # Nova bleibt immer
+        if self._nova_brain.active_persona(self._persona_settings())["id"] == persona_id:
+            self._persona_switch("")
+        personas = [p for p in self._persona_settings().get("personas") or [] if p["id"] != persona_id]
+        self.ctx.config.set("nova.personas", personas)
+        self._persona_fill("")
+
+    def _persona_activated(self, _index: int) -> None:
+        self._persona_switch(self.persona_active.currentData() or "")
+        self._persona_fill()
+
+    def _persona_switch(self, persona_id: str) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "switch_persona"):
+            nova.switch_persona(persona_id)
+        else:
+            for field, value in self._nova_brain.persona_switch(self._persona_settings(), persona_id).items():
+                self.ctx.config.set(f"nova.{field}", value)
+
+    def _persona_announce(self) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "persona_changed"):
+            nova.persona_changed.emit()  # Name, Farbe und Symbol oben im Panel gleich anpassen
 
     # --- [Antigravity Start: Persönlichkeit speichern / zurücksetzen] ---
     def _save_nova_persona(self) -> None:

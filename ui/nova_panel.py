@@ -4,9 +4,9 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QTextOption
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QTextOption
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-                               QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
+                               QMenu, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from core import win_api
 from core.monitor_manager import native_rect, screen_key
@@ -121,7 +121,7 @@ class ApprovalCard(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(6)
-        box.addWidget(plain_label(f"Nova möchte: {title}", "MediaTitle"))
+        box.addWidget(plain_label(f"{panel.nova.persona()['name']} möchte: {title}", "MediaTitle"))
         if dangerous:
             box.addWidget(plain_label("Das kann Daten verändern oder löschen.", "Muted"))
         text = ChatText()
@@ -225,6 +225,7 @@ class NovaPanel(PopupPanel):
         self.nova.listening.connect(self._on_listening)
         self.nova.notice.connect(self._on_notice)
         self.nova.connection_wanted.connect(self._ask_connection)
+        self.nova.persona_changed.connect(self._on_persona)
         ctx.config.changed.connect(self._on_config)
 
     def _orb_animated(self) -> bool:
@@ -238,7 +239,12 @@ class NovaPanel(PopupPanel):
         header.setContentsMargins(0, 0, 0, 0)
         self.orb = NovaOrb(animated=self._orb_animated())
         header.addWidget(self.orb)
-        self.title = QLabel("Nova", objectName="PanelTitle")
+        self.title = QPushButton("Nova", objectName="PanelTitle")  # Klick: andere KI-Persönlichkeit wählen
+        self.title.setFlat(True)
+        self.title.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.title.setToolTip("Persönlichkeit wechseln")
+        self.title.setStyleSheet("QPushButton#PanelTitle { background: transparent; border: none; padding: 0; text-align: left; }")
+        self.title.clicked.connect(self._persona_menu)
         header.addWidget(self.title)
         self.status = QLabel(objectName="Muted")
         header.addWidget(self.status)
@@ -353,9 +359,44 @@ class NovaPanel(PopupPanel):
         look = self.look()
         if look:
             return NOVA_CLASSICS[look]
+        color = self.nova.persona().get("color")
+        if color and QColor(color).isValid():  # eigene Farbe der Persönlichkeit
+            base = QColor(color)
+            return {"accent": base.name(), "b2": base.lighter(130).name(), "b3": base.name()}
         meta = self.ctx.theme.meta()
         light = "_light" if self.ctx.theme.mode == "light" else ""
         return {"accent": meta[f"ind{light}"], "b2": meta[f"ind_active{light}"], "b3": meta[f"ind{light}"]}
+
+    # --- KI-Persönlichkeit: Name oben, Wechsel per Klick ---------------------------------------
+    def _show_persona(self) -> None:
+        persona = self.nova.persona()
+        name = persona.get("name") or "Nova"
+        if self.look():
+            name = " ".join(name.upper())  # klassischer Look: gesperrt wie „N O V A“
+        symbol = persona.get("symbol") or ""
+        self.title.setText(f"{symbol} {name}" if symbol else name)
+        color = persona.get("color")
+        self.title.setStyleSheet("QPushButton#PanelTitle { background: transparent; border: none; padding: 0; "
+                                 "text-align: left;" + (f" color: {color};" if color and QColor(color).isValid() else "")
+                                 + " }")
+
+    def _on_persona(self) -> None:
+        self._show_persona()
+        self.orb.colors = self.spawn.colors = self.colors()
+        self.orb.update()
+
+    def _persona_menu(self) -> None:
+        menu = QMenu(self)
+        active = self.nova.persona()["id"]
+        for persona in self.nova.personas():
+            symbol = persona.get("symbol") or ""
+            action = menu.addAction(f"{symbol} {persona['name']}" if symbol else persona["name"])
+            action.setCheckable(True)
+            action.setChecked(persona["id"] == active)
+            action.triggered.connect(lambda _=False, pid=persona["id"]: self.nova.switch_persona(pid))
+        menu.addSeparator()
+        menu.addAction("Persönlichkeiten verwalten …", lambda: self.ctx.open_settings_at("Persönlichkeit"))
+        menu.exec(self.title.mapToGlobal(self.title.rect().bottomLeft()))
 
     def apply_theme(self) -> None:
         super().apply_theme()
@@ -364,7 +405,7 @@ class NovaPanel(PopupPanel):
             self.setStyleSheet(self.ctx.theme.nova_classic(look))
             win_api.set_blur(int(self.winId()), "none")
             win_api.set_rounded(int(self.winId()), False)
-        self.title.setText("N O V A" if look else "Nova")
+        self._show_persona()
         self.head_box.setContentsMargins(*((10, 4, 8, 4) if look else (0, 0, 0, 0)))
         self.orb.colors = self.spawn.colors = self.colors()
         self._backdrop = classic_backdrop(self.size(), self.devicePixelRatio(), self.colors()) if look else None

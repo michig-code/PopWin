@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 from win32com.client import Dispatch
 
 from config.config_manager import DEFAULTS, ConfigManager, _merge
-from core import theme_maker
+from core import nova_brain, theme_maker
 from core import win_api
 from core.app_index import App, AppIndex
 from core.media_controller import RECONNECT_AFTER, MediaController
@@ -2582,6 +2582,68 @@ class SetupFolder(unittest.TestCase):
     def test_admin_run_keeps_the_choices(self):
         arguments = self.setup.elevated_arguments(Path(r"C:\Program Files\PopWin"), {"desktop": True, "autostart": False}, False)
         self.assertEqual(arguments, r'--elevated "C:\Program Files\PopWin" --desktop --no-launch')
+
+
+class NovaPersonas(unittest.TestCase):
+    """Mehrere KI-Persönlichkeiten statt nur Nova, und Chats, die die KI selbst benennt."""
+
+    def setUp(self):
+        self.ctx = ResetContext()
+        self.nova = self.ctx.nova
+        self.ctx.config.set("nova.personas", [{"id": "m1", "name": "Max", "text": "Du bist Max, ein knurriger Pirat.",
+                                                "voice": "Charon", "voice_style": "rau", "color": "#E5484D",
+                                                "symbol": "⚡"}])
+
+    def test_prompt_uses_the_chosen_persona(self):
+        settings = self.ctx.config.get("nova")
+        self.assertEqual(nova_brain.active_persona(settings)["name"], "Nova")
+        max_ = nova_brain.persona_by_name(nova_brain.all_personas(settings), "max")
+        prompt = nova_brain.system_prompt("", datetime(2026, 1, 1), persona=max_)
+        self.assertIn("Du heißt Max", prompt)
+        self.assertIn("Pirat", prompt)
+        self.assertNotIn(nova_brain.default_persona()[:40], prompt)
+        self.assertIsNone(nova_brain.persona_by_name(nova_brain.all_personas(settings), "Lara"))
+
+    def test_switching_changes_name_voice_and_panel_title(self):
+        self.ctx.config.set("nova.voice", "Zephyr")
+        result = self.nova.toolbox.t_switch_persona("max")
+        self.assertIn("Max", result)
+        settings = self.ctx.config.get("nova")
+        self.assertEqual(settings["persona"], "m1")
+        self.assertEqual((settings["voice"], settings["voice_style"]), ("Charon", "rau"))
+        self.assertEqual(settings["nova_voice"], "Zephyr")  # Novas Stimme gemerkt
+        self.assertIn("Max", self.ctx.nova_panel.title.text())
+        self.nova.toolbox.t_switch_persona("Nova")
+        settings = self.ctx.config.get("nova")
+        self.assertEqual((settings["persona"], settings["voice"]), ("", "Zephyr"))
+        self.assertIn("Nova", self.ctx.nova_panel.title.text())
+
+    def test_chat_remembers_persona_and_gets_a_name(self):
+        self.nova.switch_persona("m1")
+        log = self.nova.log
+        log.new()
+        log.add("user", "wie wird das wetter morgen in münchen")
+        self.assertEqual(log.chat["persona"], "m1")
+        self.assertFalse(log.needs_name(log.active_id))  # erst nach der ersten Antwort
+        log.add("nova", "Sonnig, Käpt'n!")
+        self.assertTrue(log.needs_name(log.active_id))
+        self.assertTrue(log.auto_name(log.active_id, '"☀️ Wetter in München."'))
+        self.assertEqual(log.chat["title"], "☀️ Wetter in München")
+        self.assertFalse(log.needs_name(log.active_id))
+        self.nova.toolbox.on_main = lambda fn: fn()
+        self.nova.toolbox.t_name_chat("Piratenwetter")  # auf Zuruf: auch nach dem automatischen Namen
+        self.assertEqual(log.chat["title"], "Piratenwetter")
+        self.assertFalse(log.auto_name(log.active_id, "Anderes"))  # von Hand/auf Zuruf benannt bleibt
+
+    def test_settings_lists_and_switches_personas(self):
+        window = SettingsWindow(self.ctx)
+        self.assertEqual(window.persona_active.count(), 2)
+        window.persona_active.setCurrentIndex(window.persona_active.findData("m1"))
+        self.assertEqual(self.ctx.config.get("nova.persona"), "m1")
+        window._persona_new()
+        self.assertEqual(len(self.ctx.config.get("nova.personas")), 2)
+        window._persona_delete()
+        self.assertEqual(len(self.ctx.config.get("nova.personas")), 1)
 
 
 class NovaSpace(unittest.TestCase):

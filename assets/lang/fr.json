@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Dossiers par écran (sinon identiques sur toutes les barres)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Les dossiers regroupent des apps, qui continuent de tourner. Créer : clic droit sur une app › « Dans un dossier … », Ctrl+clic sur plusieurs puis « Grouper en dossier », ou glisser une icône au centre d’une autre et maintenir un instant. Clic droit sur le dossier : nom, symbole, couleur et apparence.",
   "Theme wählen …": "Choisir un thème …",
-  "Hell und Dunkel, Sprache und Animationen": "Clair et sombre, langue et animations"
+  "Hell und Dunkel, Sprache und Animationen": "Clair et sombre, langue et animations",
+  "Persönlichkeiten": "Personnalités",
+  "Keins": "Aucun",
+  "Wie das Theme": "Comme le thème",
+  "Wie bisher": "Inchangée",
+  "etwa „ruhig und etwas langsamer“": "p. ex. « calme et un peu plus lente »",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Qui est-ce, comment parle-t-elle, ce qui compte pour elle …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "À la place de Nova, une autre personnalité IA peut répondre, avec son propre nom, son style et sa voix. Tu peux aussi changer en cliquant sur le nom en haut du panneau ou dans le chat (« passe à Max »). Toutes partagent mémoire et historique. Le texte de Nova se modifie ci-dessous.",
+  "Persönlichkeit wechseln": "Changer de personnalité",
+  "Persönlichkeiten verwalten …": "Gérer les personnalités …",
+  "{} möchte: {}": "{} veut : {}",
+  "Neue Persönlichkeit": "Nouvelle personnalité"
 }

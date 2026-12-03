@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Foldery osobno dla ekranów (inaczej wspólne)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Foldery grupują aplikacje, które dalej działają. Tworzenie: prawy klik na aplikację › „Do folderu …”, zaznacz kilka Ctrl+klik i „Zgrupuj w folder” albo przeciągnij ikonę na środek innej i chwilę przytrzymaj. Prawy klik na folder: nazwa, symbol, kolor i wygląd.",
   "Theme wählen …": "Wybierz motyw …",
-  "Hell und Dunkel, Sprache und Animationen": "Jasny i ciemny, język i animacje"
+  "Hell und Dunkel, Sprache und Animationen": "Jasny i ciemny, język i animacje",
+  "Persönlichkeiten": "Osobowości",
+  "Keins": "Brak",
+  "Wie das Theme": "Jak motyw",
+  "Wie bisher": "Bez zmian",
+  "etwa „ruhig und etwas langsamer“": "np. „spokojnie i nieco wolniej”",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Kim jest, jak mówi, co jest dla niej ważne …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "Zamiast Novy może odpowiadać inna osobowość AI, z własnym imieniem, charakterem i głosem. Przełączysz też kliknięciem nazwy u góry panelu lub w czacie („przełącz na Maxa”). Wszystkie dzielą pamięć i historię. Tekst Novy edytujesz poniżej.",
+  "Persönlichkeit wechseln": "Zmień osobowość",
+  "Persönlichkeiten verwalten …": "Zarządzaj osobowościami …",
+  "{} möchte: {}": "{} chce: {}",
+  "Neue Persönlichkeit": "Nowa osobowość"
 }

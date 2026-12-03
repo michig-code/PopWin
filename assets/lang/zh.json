@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "按屏幕区分文件夹（否则所有任务栏相同）",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "文件夹把应用归在一起，应用继续运行。创建：右键单击应用 ›“放入文件夹 …”，用 Ctrl+单击选中多个后选“分组为文件夹”，或把一个图标拖到另一个图标中央并稍作停留。右键单击文件夹可设置名称、符号、颜色和外观。",
   "Theme wählen …": "选择主题 …",
-  "Hell und Dunkel, Sprache und Animationen": "浅色和深色、语言和动画"
+  "Hell und Dunkel, Sprache und Animationen": "浅色和深色、语言和动画",
+  "Persönlichkeiten": "个性",
+  "Keins": "无",
+  "Wie das Theme": "跟随主题",
+  "Wie bisher": "保持不变",
+  "etwa „ruhig und etwas langsamer“": "例如“平静、稍慢一些”",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "它是谁、怎么说话、在意什么 …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "除了 Nova，也可以由另一个拥有自己名字、风格和声音的 AI 个性来回答。点击面板顶部的名字或在聊天中（“切换到 Max”）即可切换。它们共享记忆和历史。Nova 自己的文本在下方编辑。",
+  "Persönlichkeit wechseln": "切换个性",
+  "Persönlichkeiten verwalten …": "管理个性 …",
+  "{} möchte: {}": "{} 想要：{}",
+  "Neue Persönlichkeit": "新个性"
 }

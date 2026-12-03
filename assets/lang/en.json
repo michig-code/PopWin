@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Folders per screen (otherwise the same on all taskbars)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Folders group apps together; the apps keep running. Create one: right-click an app › “Into folder …”, Ctrl+click several and choose “Group as folder”, or drag an icon onto the middle of another and hold briefly. Right-click the folder for name, symbol, color and look.",
   "Theme wählen …": "Choose theme …",
-  "Hell und Dunkel, Sprache und Animationen": "Light and dark, language and animations"
+  "Hell und Dunkel, Sprache und Animationen": "Light and dark, language and animations",
+  "Persönlichkeiten": "Personalities",
+  "Keins": "None",
+  "Wie das Theme": "Like the theme",
+  "Wie bisher": "Unchanged",
+  "etwa „ruhig und etwas langsamer“": "e.g. “calm and a little slower”",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Who is it, how does it talk, what matters to it …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "Instead of Nova, another AI personality can answer, with its own name, manner and voice. You can also switch by clicking the name at the top of the panel or in the chat (“switch to Max”). All share memory and history. Edit Nova's own text below.",
+  "Persönlichkeit wechseln": "Switch personality",
+  "Persönlichkeiten verwalten …": "Manage personalities …",
+  "{} möchte: {}": "{} wants to: {}",
+  "Neue Persönlichkeit": "New personality"
 }

@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Cartelle per schermo (altrimenti uguali su tutte le barre)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Le cartelle raggruppano le app, che continuano a funzionare. Crea: clic destro su un'app › «Nella cartella …», seleziona più app con Ctrl+clic e «Raggruppa in cartella», oppure trascina un'icona al centro di un'altra e tienila un attimo. Clic destro sulla cartella: nome, simbolo, colore e aspetto.",
   "Theme wählen …": "Scegli tema …",
-  "Hell und Dunkel, Sprache und Animationen": "Chiaro e scuro, lingua e animazioni"
+  "Hell und Dunkel, Sprache und Animationen": "Chiaro e scuro, lingua e animazioni",
+  "Persönlichkeiten": "Personalità",
+  "Keins": "Nessuno",
+  "Wie das Theme": "Come il tema",
+  "Wie bisher": "Invariata",
+  "etwa „ruhig und etwas langsamer“": "ad es. «calma e un po' più lenta»",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Chi è, come parla, cosa le importa …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "Al posto di Nova può rispondere un'altra personalità IA, con nome, modo e voce propri. Puoi cambiare anche cliccando sul nome in alto nel pannello o nella chat («passa a Max»). Tutte condividono memoria e cronologia. Il testo di Nova si modifica qui sotto.",
+  "Persönlichkeit wechseln": "Cambia personalità",
+  "Persönlichkeiten verwalten …": "Gestisci personalità …",
+  "{} möchte: {}": "{} vuole: {}",
+  "Neue Persönlichkeit": "Nuova personalità"
 }

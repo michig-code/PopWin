@@ -1946,5 +1946,16 @@
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Carpetas por pantalla (si no, iguales en todas las barras)",
   "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Las carpetas agrupan apps, que siguen ejecutándose. Crear: clic derecho en una app › «A la carpeta …», marcar varias con Ctrl+clic y «Agrupar en carpeta», o arrastrar un icono al centro de otro y mantenerlo un momento. Clic derecho en la carpeta: nombre, símbolo, color y aspecto.",
   "Theme wählen …": "Elegir tema …",
-  "Hell und Dunkel, Sprache und Animationen": "Claro y oscuro, idioma y animaciones"
+  "Hell und Dunkel, Sprache und Animationen": "Claro y oscuro, idioma y animaciones",
+  "Persönlichkeiten": "Personalidades",
+  "Keins": "Ninguno",
+  "Wie das Theme": "Como el tema",
+  "Wie bisher": "Sin cambios",
+  "etwa „ruhig und etwas langsamer“": "p. ej. «tranquila y algo más lenta»",
+  "Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …": "Quién es, cómo habla, qué le importa …",
+  "Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.": "En lugar de Nova puede responder otra personalidad de IA, con su propio nombre, carácter y voz. También puedes cambiar haciendo clic en el nombre arriba del panel o en el chat («cambia a Max»). Todas comparten memoria e historial. El texto de Nova se edita abajo.",
+  "Persönlichkeit wechseln": "Cambiar personalidad",
+  "Persönlichkeiten verwalten …": "Gestionar personalidades …",
+  "{} möchte: {}": "{} quiere: {}",
+  "Neue Persönlichkeit": "Nueva personalidad"
 }
