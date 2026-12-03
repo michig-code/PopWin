@@ -1667,6 +1667,8 @@ class Dock(BarWindow):
         self.search.style().polish(self.search)
 
     def _on_config(self, key: str) -> None:
+        if key == "taskbar.folders":
+            return  # _store_folders aktualisiert selbst, ohne Neubau (sonst laufen die Klapp-Animationen ins Leere)
         if key == "profile" or key.startswith("taskbar") or key in ("nova.enabled", "performance.level"):
             # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
             self._sync_orientation()
@@ -2377,6 +2379,8 @@ class Dock(BarWindow):
         self.refresh()  # hinter dem Spiel lief kein Abgleich, die Icons sollen beim Hereinkommen stimmen
 
     def refresh(self, force: bool = False) -> None:
+        if not force and (getattr(self, "_closing_folder", None) or getattr(self, "_growing_folder", False)):
+            return  # ein Ordner klappt gerade animiert zu: nichts dazwischen neu aufbauen
         if not force and self.behind_game() and self._dragged is None:
             return  # im Spiel nicht alle 0,7 s Fenster abfragen, solange die Taskbar unsichtbar ist
         # Beim Ziehen darf nichts neu gebaut werden: Der Knopf in der Hand würde gelöscht und das Icon fiele heraus.
@@ -2505,7 +2509,9 @@ class Dock(BarWindow):
         self.ctx.config.set("taskbar.folders", folders)
         self.selected.clear()
         for dock in [self, *self._other_docks()]:
-            dock.refresh(force=True)
+            # ohne force: Dieselben Apps bleiben dieselben Knöpfe (nur umgestellt), sonst liefe eine Animation ins Leere
+            dock._closing_folder = None
+            dock.refresh()
 
     def _all_folders(self) -> list[dict]:
         return [dict(f) for f in self.ctx.config.get("taskbar.folders") or []]
@@ -2540,8 +2546,51 @@ class Dock(BarWindow):
 
     def expand_folder(self, folder_id: str) -> None:
         """Aufklappen: Die Apps wachsen weich aus dem Chip heraus (siehe _place_folders)."""
-        self._opening_folder = folder_id
+        for dock in [self, *self._other_docks()]:
+            dock._opening_folder = folder_id
         self.set_folder(folder_id, collapsed=False)
+
+    def _grow_members(self, members: list, size: int) -> None:
+        """Aufklappen: Die Apps wachsen aus dem Chip heraus, eine kurz nach der anderen, mit leichtem Nachfedern."""
+        length = duration_of(self.ctx.config)
+        if not length:
+            for button in members:
+                button.setIconSize(QSize(size, size))
+                button.setMaximumWidth(UNLIMITED_WIDTH)
+            return
+        full = {}
+        for button in members:  # Zielbreite messen, ohne dass sich etwas zeigt
+            button.setIconSize(QSize(size, size))
+            full[button] = button.sizeHint().width()
+            button.setIconSize(QSize(1, 1))
+        stagger = 0.18  # Anteil der Zeit, um den jede weitere App später startet
+        total = 1 + stagger * (len(members) - 1)
+        animation = QVariantAnimation(self, duration=round(max(160, length + 60) * total), startValue=0.0, endValue=1.0)
+        curve = QEasingCurve(QEasingCurve.Type.OutBack)
+        curve.setOvershoot(1.2)
+
+        def grow(value) -> None:
+            for index, button in enumerate(members):
+                if not shiboken6.isValid(button):
+                    continue
+                local = max(0.0, min(1.0, (float(value) * total - index * stagger)))
+                eased = curve.valueForProgress(local)
+                button.setIconSize(QSize(max(1, round(size * min(eased, 1.15))), max(1, round(size * min(eased, 1.15)))))
+                button.setMaximumWidth(max(1, round(full[button] * min(eased, 1.0))))
+            self.marks.update()
+
+        def done() -> None:
+            for button in members:
+                if shiboken6.isValid(button):
+                    button.setIconSize(QSize(size, size))
+                    button.setMaximumWidth(UNLIMITED_WIDTH)
+            self._growing_folder = False
+            self._fit_width()
+
+        self._growing_folder = True
+        animation.valueChanged.connect(grow)
+        animation.finished.connect(done)
+        animation.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def collapse_folder(self, folder_id: str) -> None:
         """Zuklappen: Die Apps schrumpfen weich in den Chip, erst dann verschwinden sie."""
@@ -2565,14 +2614,18 @@ class Dock(BarWindow):
             self.marks.update()
 
         def done() -> None:
+            # Erst verstecken, dann die Größe zurücksetzen: andersherum stünden die Apps einen Moment lang wieder
+            # in voller Größe da, bevor der Ordner sie wegnimmt.
             for button in members:
                 if shiboken6.isValid(button):
+                    button.hide()
                     button.setMaximumWidth(UNLIMITED_WIDTH)
                     button.setIconSize(QSize(size, size))
             self.set_folder(folder_id, collapsed=True)
 
+        self._closing_folder = folder_id
         animation.valueChanged.connect(shrink)
-        animation.finished.connect(done)
+        animation.finished.connect(lambda: (setattr(self, "_closing_folder", None), done()))
         animation.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def dissolve_folder(self, folder_id: str) -> None:
@@ -2607,13 +2660,16 @@ class Dock(BarWindow):
             button.present = len(members)
             open_inline = button.chip and not folder.get("collapsed", True)
             opening = open_inline and getattr(self, "_opening_folder", None) == folder.get("id")
-            for index, member in enumerate(members):
+            if opening:  # vor dem Zeigen winzig machen: sonst stünden sie einen Moment in voller Größe da
+                for member in members:
+                    self._buttons[member].setIconSize(QSize(1, 1))
+                    self._buttons[member].setMaximumWidth(1)
+            for member in members:
                 self._buttons[member].setVisible(open_inline)
-                if opening:  # gerade aufgeklappt: nacheinander weich aus dem Chip wachsen
-                    QTimer.singleShot(index * 35, lambda b=self._buttons[member]: shiboken6.isValid(b) and self._pop_in(b, size))
                 self._buttons[member].folder_color = button.color() if open_inline else None
             if opening:
                 self._opening_folder = None
+                self._grow_members([self._buttons[m] for m in members], size)
             if button.chip:
                 button.setIcon(QIcon())
                 button.setFixedWidth(button.sizeHint().width())  # so breit wie der Name, nicht wie ein Icon

@@ -2911,6 +2911,68 @@ class TaskbarFolders(unittest.TestCase):
         self.assertIsNotNone(dock._buttons[keys[0]].folder_color)
         dock.hide()
 
+    def test_collapsing_never_shows_the_apps_full_size_again(self):
+        ctx = ResetContext()
+        ctx.config.data["animations"]["enabled"] = True
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\\Apps\\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        dock.group_keys(keys)
+        fid = ctx.config.get("taskbar.folders")[0]["id"]
+        dock.set_folder(fid, collapsed=False)
+        seen = []  # (versteckt?, Icon-Größe) jeder App bei jeder Änderung
+        for key in keys:
+            button = dock._buttons[key]
+            original = button.setIconSize
+            button.setIconSize = lambda size, b=button, o=original: (seen.append((b.isHidden(), size.width())), o(size))
+        with unittest.mock.patch("ui.taskbar.duration_of", return_value=60):
+            dock.collapse_folder(fid)
+            end = time.monotonic() + 1
+            while time.monotonic() < end and not ctx.config.get("taskbar.folders")[0]["collapsed"]:
+                QApplication.processEvents()
+                time.sleep(0.01)
+        size = dock._icon_size()
+        self.assertTrue(ctx.config.get("taskbar.folders")[0]["collapsed"])
+        shrunk = next(i for i, entry in enumerate(seen) if entry[1] < size)
+        self.assertNotIn((False, size), seen[shrunk:])  # einmal kleiner geworden, nie wieder sichtbar in voller Größe
+        dock.hide()
+
+    def test_expanding_grows_from_small_without_a_full_size_flash(self):
+        ctx = ResetContext()
+        ctx.config.data["animations"]["enabled"] = True
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\\Apps\\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.show()
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        dock.group_keys(keys)
+        fid = ctx.config.get("taskbar.folders")[0]["id"]
+        from PySide6.QtCore import QTimer
+        widths = []
+        button = dock._buttons[keys[0]]
+        timer = QTimer(interval=5)
+        timer.timeout.connect(lambda: widths.append(button.width() if not button.isHidden() else None))
+        timer.start()
+        with unittest.mock.patch("ui.taskbar.duration_of", return_value=120):
+            dock.expand_folder(fid)
+            widths.append(button.width() if not button.isHidden() else None)
+            end = time.monotonic() + 1
+            while time.monotonic() < end and getattr(dock, "_growing_folder", False) is not False:
+                QApplication.processEvents()
+                time.sleep(0.005)
+        timer.stop()
+        shown = [w for w in widths if w is not None]
+        self.assertLess(shown[0], button.width() / 2)  # beginnt klein, nicht in voller Größe
+        self.assertEqual(button.iconSize().width(), dock._icon_size())
+        dock.hide()
+
     def test_holding_over_an_icon_marks_it_as_folder_target(self):
         ctx = ResetContext()
         windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
