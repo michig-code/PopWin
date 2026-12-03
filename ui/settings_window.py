@@ -342,7 +342,7 @@ class Page(QScrollArea):
 
     def group(self, title: str, full: bool = False) -> QFormLayout:
         """Ein Block; mit full geht er über die ganze Breite statt in eine Spalte."""
-        box = QGroupBox(title)
+        box = QGroupBox(title.replace("&", "&&"))  # sonst liest Qt „&“ als Tastenkürzel und lässt es weg
         form = QFormLayout(box)
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
@@ -866,7 +866,7 @@ class SettingsWindow(NativeWindow):
             for index in range(self.tabs.count()):
                 page = self.tabs.widget(index)
                 for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
-                    label = widget.title() if isinstance(widget, QGroupBox) else widget.text()
+                    label = widget.title().replace("&&", "&") if isinstance(widget, QGroupBox) else widget.text()
                     if label and len(label) < 60 and "<" not in label:
                         entries.append((label.lower(), label, index, widget))
             self._search_cache = entries
@@ -2436,7 +2436,7 @@ class SettingsWindow(NativeWindow):
         index = 0
         while index < layout.count():
             widget = layout.itemAt(index).widget()
-            if isinstance(widget, QGroupBox) and widget.title() in titles:
+            if isinstance(widget, QGroupBox) and widget.title().replace("&&", "&") in titles:
                 full = widget in layout._full
                 layout.takeAt(index)
                 (target.box.add_full if full else target.box.addWidget)(widget)
@@ -2498,7 +2498,9 @@ class SettingsWindow(NativeWindow):
         self.persona_text.setFixedHeight(130)
         self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …")
         form.addRow(self.persona_text)
-        row = QHBoxLayout()
+        buttons = QWidget()
+        row = QHBoxLayout(buttons)
+        row.setContentsMargins(0, 0, 0, 0)
         for label, slot, style in (("Speichern", self._persona_save, "Primary"), ("Neu", self._persona_new, "Secondary"),
                                    ("Duplizieren", self._persona_duplicate, "Secondary"),
                                    ("Löschen", self._persona_delete, "Secondary")):
@@ -2506,7 +2508,7 @@ class SettingsWindow(NativeWindow):
             button.clicked.connect(slot)
             row.addWidget(button)
         row.addStretch(1)
-        form.addRow(row)
+        form.addRow(buttons)
         page.note("Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. "
                   "Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). "
                   "Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.")
@@ -2540,8 +2542,11 @@ class SettingsWindow(NativeWindow):
         own = bool(persona_id)
         self.persona_name.setText(persona["name"])
         self.persona_name.setEnabled(own)  # Nova heißt Nova; wer anders heißen soll, legt eine eigene an
+        # Feld bleibt immer sichtbar (Ein-/Ausblenden ließ die Gruppe falsch hoch); Novas Text steht weiter unten
         self.persona_text.setPlainText(persona.get("text", "") if own else "")
-        self.persona_text.setVisible(own)  # Novas Text steht in „Persönlichkeit & Charakter“
+        self.persona_text.setEnabled(own)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …" if own else
+                                             "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.")
         active = persona_id == brain.active_persona(self._persona_settings())["id"]
         voice = self._persona_settings()["voice"] if active else persona.get("voice", "")
         style = self._persona_settings()["voice_style"] if active else persona.get("voice_style", "")

@@ -2645,6 +2645,29 @@ class NovaPersonas(unittest.TestCase):
         window._persona_delete()
         self.assertEqual(len(self.ctx.config.get("nova.personas")), 1)
 
+    def test_persona_group_does_not_overlap(self):
+        window = SettingsWindow(self.ctx)
+        window.resize(1100, 800)
+        window.open_named("Persönlichkeit")
+        window.show()
+        for persona_id in ("", "m1", ""):  # Wechsel Nova ↔ eigene darf die Höhe nicht durcheinanderbringen
+            window.persona_pick.setCurrentIndex(window.persona_pick.findData(persona_id))
+            QApplication.processEvents()
+            text = window.persona_text
+            self.assertTrue(text.isVisible())
+            self.assertEqual(text.isEnabled(), bool(persona_id))
+            box = text.parentWidget()
+            rows = [w for w in box.findChildren(QWidget) if w.parentWidget() is box and w.isVisible()]
+            rects = sorted((w.geometry() for w in rows), key=lambda r: r.top())
+            for upper, lower in zip(rects, rects[1:]):
+                if upper.left() < lower.right() and lower.left() < upper.right():  # gleiche Spalte
+                    self.assertLessEqual(upper.top(), lower.top())
+            self.assertGreaterEqual(min(w.geometry().top() for w in rows if w is not text and w.geometry().top() > text.geometry().top()),
+                                    text.geometry().bottom())
+        titles = [g.title() for g in window.findChildren(QGroupBox)]
+        self.assertTrue(any("&&" in title for title in titles))  # „&“ verdoppelt, sonst schluckt Qt es
+        window.close()
+
 
 class NovaSpace(unittest.TestCase):
     def setUp(self):
