@@ -1944,5 +1944,7 @@
   "Live-Bild schließen": "Close live picture",
   "Live-Bild des Fensters vorne": "Live picture of the front window",
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Folders per screen (otherwise the same on all taskbars)",
-  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Folders group apps together; the apps keep running. Create one: right-click an app › “Into folder …”, Ctrl+click several and choose “Group as folder”, or drag an icon onto the middle of another and hold briefly. Right-click the folder for name, symbol, color and look."
+  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Folders group apps together; the apps keep running. Create one: right-click an app › “Into folder …”, Ctrl+click several and choose “Group as folder”, or drag an icon onto the middle of another and hold briefly. Right-click the folder for name, symbol, color and look.",
+  "Theme wählen …": "Choose theme …",
+  "Hell und Dunkel, Sprache und Animationen": "Light and dark, language and animations"
 }

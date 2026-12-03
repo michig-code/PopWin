@@ -1944,5 +1944,7 @@
   "Live-Bild schließen": "Cerrar imagen en vivo",
   "Live-Bild des Fensters vorne": "Imagen en vivo de la ventana activa",
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "Carpetas por pantalla (si no, iguales en todas las barras)",
-  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Las carpetas agrupan apps, que siguen ejecutándose. Crear: clic derecho en una app › «A la carpeta …», marcar varias con Ctrl+clic y «Agrupar en carpeta», o arrastrar un icono al centro de otro y mantenerlo un momento. Clic derecho en la carpeta: nombre, símbolo, color y aspecto."
+  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "Las carpetas agrupan apps, que siguen ejecutándose. Crear: clic derecho en una app › «A la carpeta …», marcar varias con Ctrl+clic y «Agrupar en carpeta», o arrastrar un icono al centro de otro y mantenerlo un momento. Clic derecho en la carpeta: nombre, símbolo, color y aspecto.",
+  "Theme wählen …": "Elegir tema …",
+  "Hell und Dunkel, Sprache und Animationen": "Claro y oscuro, idioma y animaciones"
 }

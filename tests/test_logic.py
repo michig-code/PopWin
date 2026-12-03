@@ -7530,10 +7530,13 @@ class PowerAndBeta(unittest.TestCase):
         self.assertGreater(magnify_scale(20, 100), magnify_scale(60, 100))
         self.assertEqual(magnify_scale(10, 0), 1.0)
 
-    def test_magnify_is_beta_and_off_by_default(self):
+    def test_magnify_is_on_the_taskbar_page_and_off_by_default(self):
         self.assertFalse(DEFAULTS["taskbar"]["magnify"])
         labels = [box.text() for box in self.ctx.settings.findChildren(QCheckBox)]
         self.assertIn("Taskbar-Icons wachsen unter der Maus (wie am Mac)", labels)
+        beta = self.ctx.settings._beta_page()
+        self.assertNotIn("Taskbar-Icons wachsen unter der Maus (wie am Mac)", [box.text() for box in beta.findChildren(QCheckBox)])
+        beta.deleteLater()
         dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")
         dock.start_magnify()
         self.assertFalse(dock._magnify_timer.isActive())
@@ -9398,6 +9401,25 @@ class SettingsLikeWindows(unittest.TestCase):
         style = window.hits.styleSheet()
         self.assertRegex(style, r"background: #[0-9a-f]{6};")  # deckend, ohne Alpha
         self.assertEqual(window.hits.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def test_no_double_theme_or_dock_width(self):
+        ctx = ResetContext()
+        window = SettingsWindow(ctx)
+        labels = [box.text() for box in window.findChildren(QCheckBox)]
+        self.assertNotIn("Schwebendes Dock (runde Pille mit Abstand zum Rand)", labels)  # jetzt in der Auswahl „Breite“
+        self.assertIsNone(window.theme_combo)  # Theme nur noch auf der Seite „Themes“
+        combos = [c for c in window.findChildren(QComboBox) if c.findData("float") >= 0 and c.findData("fit") >= 0]
+        self.assertTrue(combos)
+        kinds = combos[0]
+        kinds.setCurrentIndex(kinds.findData("float"))
+        profile = ctx.config.monitor(None)
+        self.assertTrue(profile["dock_floating"])
+        self.assertEqual(profile["dock_style"], "fit")
+        kinds.setCurrentIndex(kinds.findData("full"))
+        profile = ctx.config.monitor(None)
+        self.assertEqual((profile["dock_floating"], profile["dock_style"]), (False, "full"))
+        from ui.taskbar import dock_kind
+        self.assertEqual(dock_kind({"dock_style": "full", "dock_floating": True}), "float")
 
     def setUp(self):
         self.window = SettingsWindow(ResetContext())

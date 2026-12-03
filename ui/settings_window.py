@@ -150,6 +150,9 @@ PAGE_ALIASES: dict[str, str] = {
     "extensions": "Erweiterungen",
     "plugins": "Erweiterungen",
     "beta": "Beta",
+    "vergrößern": "Apps und Anheften",
+    "lupe": "Apps und Anheften",
+    "magnify": "Apps und Anheften",
     "bêta": "Beta",
     "experimentell": "Beta",
     "desktop-system": "Beta",
@@ -629,7 +632,7 @@ class SettingsWindow(NativeWindow):
 
         tabs.addSection("Personalisierung", G.PERSONALIZE)
         self.design_tab = tabs.addTab(self._design_page(), "Design", G.PERSONALIZE,
-                                      "UI-Stil, Hell und Dunkel, Sprache und Animationen")
+                                      "Hell und Dunkel, Sprache und Animationen")
         tabs.addTab(self._themes_page(), "Themes", G.DARK, "Themes wählen, Kacheln um die Icons, eigenes Theme")
         tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER, "Wallpaper Engine und animierte Hintergründe")
 
@@ -1046,6 +1049,8 @@ class SettingsWindow(NativeWindow):
 
     # --- Seiten -------------------------------------------------------------
     def _update_theme_preview(self) -> None:
+        if not getattr(self, "_theme_swatches", None):
+            return  # die Farbvorschau zeigt jetzt nur die Seite „Themes“
         theme = self.ctx.theme.current
         mode = self.ctx.theme.mode
         palette = THEME_PALETTES.get(theme, THEME_PALETTES["aurora"]).get(
@@ -1058,34 +1063,11 @@ class SettingsWindow(NativeWindow):
     def _design_page(self) -> Page:
         page = Page()
         form = page.group("Erscheinungsbild")
-        self.theme_combo = QComboBox()
-        for value, label in self.ctx.theme.all_themes().items():  # Vorlagen und eigene Themes aus dem Editor
-            self.theme_combo.addItem(label, value)
-        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.theme.current)))
-        self.theme_combo.currentIndexChanged.connect(
-            lambda _i: self.ctx.theme.set_theme(self.theme_combo.currentData()))
-        form.addRow("UI-Stil", self.theme_combo)
-
-        preview = QFrame(objectName="ThemePreview")
-        preview_layout = QVBoxLayout(preview)
-        preview_layout.setContentsMargins(12, 10, 12, 10)
-        preview_layout.setSpacing(8)
-        swatch_row = QHBoxLayout()
-        swatch_row.setContentsMargins(0, 0, 0, 0)
-        swatch_row.setSpacing(6)
-        self._theme_swatches: list[QFrame] = []
-        for _ in range(5):
-            swatch = QFrame(objectName="ThemeSwatch")
-            swatch.setFixedSize(18, 18)
-            swatch_row.addWidget(swatch)
-            self._theme_swatches.append(swatch)
-        swatch_row.addStretch(1)
-        preview_layout.addLayout(swatch_row)
-        self.theme_desc = QLabel(objectName="Muted")
-        self.theme_desc.setWordWrap(True)
-        preview_layout.addWidget(self.theme_desc)
-        form.addRow(preview)
-        self._update_theme_preview()
+        # Das Theme wählt man nur noch auf der Seite „Themes“ (Galerie), hier stand dieselbe Auswahl noch einmal.
+        self.theme_combo = None
+        themes = QPushButton("Theme wählen …", objectName="Secondary")
+        themes.clicked.connect(lambda: self.open_named("Themes"))
+        form.addRow("Theme", themes)
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Dunkel", "dark")
@@ -1605,19 +1587,45 @@ class SettingsWindow(NativeWindow):
         check("task_counts", "Anzahl offener Fenster am Icon")
         check("task_badges", "Rote Zahl für neue Mitteilungen am Icon")
 
-        check, combo, spin = group("Position, Größe und Verhalten", "position")
+        position_form = self._option_group(hosts["position"], selected, "Position, Größe und Verhalten")
+        check, combo, spin = self._monitor_controls(position_form, selected.key)
         # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
         from ui import sidebar
         combo("taskbar_position", "Taskbar-Position", sidebar.taskbar_positions())
         # --- [Antigravity Ende: Sidebar Support] ---
-        combo("dock_style", "Breite", {"full": "Ganze Bildschirmbreite", "fit": "Nur so breit wie die Icons"})
-        check("dock_floating", "Schwebendes Dock (runde Pille mit Abstand zum Rand)")
-        spin("dock_gap", "Abstand des schwebenden Docks zum Rand", 0, 40)
+        self._dock_kind_rows(position_form, selected.key)
         combo("dock_align", "Ausrichtung", {"left": "Links", "center": "Mitte", "right": "Rechts"})
         spin("dock_height", "Höhe", 0, 96, "Wie im Theme")
         check("auto_hide", "Nur zeigen, wenn die Maus an den Rand kommt")
         combo("edge_level", "Empfindlichkeit am Rand", EDGE_LABELS)
         check("reserve_space", "Platz freihalten (sonst gehen Fenster bis zum Rand)")
+
+    def _dock_kind_rows(self, form: QFormLayout, key: str) -> None:
+        """Breite der Taskbar als eine Auswahl (ganze Breite, nur Icons, schwebend); der Abstand zum Rand nur, wenn
+        sie schwebt."""
+        from ui.taskbar import DOCK_KINDS, dock_kind, dock_kind_fields
+        config = self.ctx.config
+        kinds = QComboBox()
+        for value, text in DOCK_KINDS.items():
+            kinds.addItem(text, value)
+        kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(config.monitor(key)))))
+        gap = QSpinBox()
+        gap.setRange(0, 40)
+        gap.setSuffix(" px")
+        gap.setValue(config.monitor(key)["dock_gap"])
+        gap.valueChanged.connect(lambda value: config.set_monitor(key, "dock_gap", value))
+        gap_row = self._resettable(gap, lambda: gap.setValue(MONITOR_DEFAULTS["dock_gap"]))
+
+        def picked(_index: int) -> None:
+            for field, value in dock_kind_fields(kinds.currentData()).items():
+                config.set_monitor(key, field, value)
+            form.setRowVisible(gap_row, kinds.currentData() == "float")
+
+        kinds.currentIndexChanged.connect(picked)
+        form.addRow("Breite", self._resettable(kinds, lambda: kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(
+            {"dock_style": MONITOR_DEFAULTS["dock_style"], "dock_floating": MONITOR_DEFAULTS["dock_floating"]}))))))
+        form.addRow("Abstand des schwebenden Docks zum Rand", gap_row)
+        form.setRowVisible(gap_row, kinds.currentData() == "float")
 
     def _pick_taskbar_monitor(self, key: str) -> None:
         self._use_monitor("_taskbar_monitor", key)
@@ -2043,7 +2051,6 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("keep_icons_off_widgets", "Desktop-Symbole von Widgets fernhalten"))
         form.addRow(self._check("launcher.override_win_s", "Win + S übernehmen (ersetzt die Windows-Suche)"))
         form.addRow(self._check("network.hourly_test", "Jede Stunde automatisch einen Speedtest machen"))
-        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         tools = QPushButton("Symbolleiste über der Taskbar einstellen", objectName="Secondary")
         tools.setToolTip("Home, Suche, Nova und mehr schweben in einer eigenen Leiste über der Taskbar. Pro Monitor im Tab Taskbar.")
         tools.clicked.connect(lambda: self.open_named("Taskbar"))
@@ -2118,6 +2125,7 @@ class SettingsWindow(NativeWindow):
             "primary": "Jeder Monitor zeigt nur seine eigenen Apps"}))
         form.addRow(self._check("taskbar.preview", "Vorschau beim Draufbleiben auf einem Task"))
         form.addRow(self._check("taskbar.drag_switch", "Beim Ziehen über einem Task hinhalten wechselt zur App"))
+        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         take_over = QPushButton("Apps der Windows-Taskleiste übernehmen", objectName="Secondary")
         take_over.clicked.connect(self.ctx.import_windows_pins)
         form.addRow(take_over)

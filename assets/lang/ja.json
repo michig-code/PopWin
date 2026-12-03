@@ -1944,5 +1944,7 @@
   "Live-Bild schließen": "ライブ画像を閉じる",
   "Live-Bild des Fensters vorne": "手前のウィンドウのライブ画像",
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "画面ごとのフォルダー (オフ: すべてのタスクバーで共通)",
-  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "フォルダーはアプリをまとめます。アプリは動作し続けます。作成: アプリを右クリック › 「フォルダーへ …」、Ctrl+クリックで複数選択して「フォルダーにまとめる」、またはアイコンを別のアイコンの中央へドラッグして少し待ちます。フォルダーを右クリックすると名前・記号・色・外観を変更できます。"
+  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "フォルダーはアプリをまとめます。アプリは動作し続けます。作成: アプリを右クリック › 「フォルダーへ …」、Ctrl+クリックで複数選択して「フォルダーにまとめる」、またはアイコンを別のアイコンの中央へドラッグして少し待ちます。フォルダーを右クリックすると名前・記号・色・外観を変更できます。",
+  "Theme wählen …": "テーマを選択 …",
+  "Hell und Dunkel, Sprache und Animationen": "ライトとダーク、言語、アニメーション"
 }

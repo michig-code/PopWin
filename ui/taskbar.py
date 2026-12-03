@@ -165,6 +165,21 @@ def task_state(groups: dict, foreground: int, is_minimized, notices: list, optio
 MEDIA_WIDTHS = {"controls": 118, "cover": 88}  # die anderen Stile nehmen die eingestellte Breite
 SEARCH_WIDTHS = {"pill": 96, "field": 170, "wide": 260}
 GLIDE_MS = 170  # wie schnell die Icons Platz machen
+# Form der Taskbar, eine Auswahl statt Breite plus Haken „schwebend“: Schwebend ist so breit wie die Icons, nur runder
+# und mit Abstand zum Rand.
+DOCK_KINDS = {"full": "Ganze Bildschirmbreite", "fit": "Nur so breit wie die Icons",
+              "float": "Schwebendes Dock (runde Pille mit Abstand zum Rand)"}
+
+
+def dock_kind(profile: dict) -> str:
+    return "float" if profile.get("dock_floating") else ("fit" if profile.get("dock_style") == "fit" else "full")
+
+
+def dock_kind_fields(kind: str) -> dict:
+    """Die beiden gespeicherten Felder zu einer Form."""
+    return {"dock_style": "full" if kind == "full" else "fit", "dock_floating": kind == "float"}
+
+
 FOLD_HOLD_MS = 300  # so lange ein gezogenes Icon über der Mitte eines anderen halten, bis daraus ein Ordner wird
 FOLDER_LINE = 2.5  # Stärke der Ordnerlinie unter aufgeklappten Apps
 FOLD_ZONE = 0.3  # Anteil der Icon-Breite um die Mitte, in dem Halten einen Ordner bildet statt umzuordnen
@@ -1399,13 +1414,13 @@ class Dock(BarWindow):
             if toggle_label:
                 toggle(toggle_label, "dev_claude_button")
         toggle("App-Namen", "task_labels")
-        toggle("Schwebendes Dock", "dock_floating")
         menu.addSeparator()
-        for label, value in (("Ganze Bildschirmbreite", "full"), ("Nur so breit wie die Icons", "fit")):
+        current = dock_kind({"dock_style": self.option("dock_style"), "dock_floating": self.option("dock_floating")})
+        for value, label in DOCK_KINDS.items():
             action = menu.addAction(label)
             action.setCheckable(True)
-            action.setChecked(self.option("dock_style") == value)
-            action.triggered.connect(lambda _=False, v=value: config.set_monitor(self.screen_id, "dock_style", v))
+            action.setChecked(current == value)
+            action.triggered.connect(lambda _=False, v=value: self._set_dock_kind(v))
         menu.addSeparator()
         menu.addAction("Taskbar neu laden", self.reload_bar)  # [Antigravity]
         # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
@@ -1740,6 +1755,10 @@ class Dock(BarWindow):
                         self._sync_auto_hide()
                 elif self._fits_content():
                     self._fit_width()
+
+    def _set_dock_kind(self, kind: str) -> None:
+        for field, value in dock_kind_fields(kind).items():
+            self.ctx.config.set_monitor(self.screen_id, field, value)
 
     def _fits_content(self) -> bool:
         return self.option("dock_style") == "fit" or self.floating()

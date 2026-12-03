@@ -1944,5 +1944,7 @@
   "Live-Bild schließen": "关闭实时画面",
   "Live-Bild des Fensters vorne": "前台窗口的实时画面",
   "Ordner je Bildschirm (sonst auf allen Taskbars gleich)": "按屏幕区分文件夹（否则所有任务栏相同）",
-  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "文件夹把应用归在一起，应用继续运行。创建：右键单击应用 ›“放入文件夹 …”，用 Ctrl+单击选中多个后选“分组为文件夹”，或把一个图标拖到另一个图标中央并稍作停留。右键单击文件夹可设置名称、符号、颜色和外观。"
+  "Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.": "文件夹把应用归在一起，应用继续运行。创建：右键单击应用 ›“放入文件夹 …”，用 Ctrl+单击选中多个后选“分组为文件夹”，或把一个图标拖到另一个图标中央并稍作停留。右键单击文件夹可设置名称、符号、颜色和外观。",
+  "Theme wählen …": "选择主题 …",
+  "Hell und Dunkel, Sprache und Animationen": "浅色和深色、语言和动画"
 }
