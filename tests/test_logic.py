@@ -3025,10 +3025,26 @@ class LiveViewTest(unittest.TestCase):
         view._check()  # App wurde minimiert: statt dessen geparkt, das Bild läuft weiter
         self.assertTrue(views.is_parked(42))
         self.assertEqual(parking.load(self.folder / "geparkt.json")[0]["hwnd"], 42)
+        views.parked[42]["rect"] = [5, 5, 50, 50]  # alter Platz vor dem ersten Parken
+        view._check()  # wieder minimiert (z. B. per Alt+Tab hervorgeholt): erneut parken, alten Platz behalten
+        self.assertEqual(win_api.park_window.call_count, 2)
+        self.assertEqual(views.parked[42]["rect"], [5, 5, 50, 50])
         views.close(42)
         win_api.unpark_window.assert_called_once()
         self.assertEqual(parking.load(self.folder / "geparkt.json"), [])
         self.assertIn("c:\\apps\\video.exe", self.ctx.config.get("live_view.places"))
+
+    def test_park_spot_keeps_a_strip_on_the_rightmost_screen(self):
+        spot = getattr(win_api.park_spot, "__wrapped__", None) or win_api.park_spot
+        if isinstance(spot, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei
+            source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+            code = source[source.index("def park_spot"):source.index("def park_window")]
+            space = {"PARK_VISIBLE": 1}
+            exec(code, space)
+            spot = space["park_spot"]
+        self.assertEqual(spot([(0, 0, 1920, 1080), (1920, 200, 3840, 1280)], 50), (3839, 200))
+        self.assertEqual(spot([(0, 0, 1920, 1080)], 5000), (1919, 960))
+        self.assertEqual(spot([], 30), (None, 30))
 
     def test_bar_toggles_on_top_with_red_slash(self):
         from ui.live_view import LiveViews

@@ -324,10 +324,10 @@ class LiveViews:
         return self.show(win_api.foreground_window())
 
     def park(self, hwnd: int) -> None:
-        if hwnd in self.parked:
-            return
         parked = win_api.park_window(hwnd)
         if parked:
+            if hwnd in self.parked:  # wieder minimiert, nachdem sie hervorgeholt wurde: alten Platz behalten
+                parked = dict(parked, rect=self.parked[hwnd]["rect"], maximized=self.parked[hwnd]["maximized"])
             self.parked[hwnd] = parked
             parking.save(list(self.parked.values()))
 

@@ -2046,7 +2046,16 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
 
 
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 77, 78
-PARK_VISIBLE = 2  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
+PARK_VISIBLE = 1  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
+
+
+def park_spot(monitors: list[tuple[int, int, int, int]], top: int) -> tuple[int | None, int]:
+    """Wohin ein geparktes Fenster kommt: an den rechten Rand des am weitesten rechts liegenden Bildschirms, so dass nur
+    PARK_VISIBLE Pixel im Bild bleiben, in der Höhe innerhalb dieses Bildschirms."""
+    if not monitors:
+        return None, top
+    left, mon_top, right, bottom = max(monitors, key=lambda rect: (rect[2], -rect[1]))
+    return right - PARK_VISIBLE, max(mon_top, min(top, bottom - 120))
 
 
 def park_window(hwnd: int) -> dict | None:
@@ -2057,8 +2066,12 @@ def park_window(hwnd: int) -> dict | None:
         if user32.IsIconic(hwnd) or maximized:
             user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
         left, top, right, bottom = window_rect(hwnd)
-        edge = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
-        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_BOTTOM), edge - PARK_VISIBLE, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+        x, y = park_spot(monitor_rects(), top)
+        if x is None:
+            x = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) - PARK_VISIBLE
+        # Ganz oben in der Z-Reihenfolge: Chromium-Apps (Discord, Spotify, Browser) hören auf zu zeichnen, sobald ein
+        # anderes Fenster ihren letzten sichtbaren Streifen verdeckt, und das Live-Bild fröre ein.
+        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
         return {"hwnd": hwnd, "rect": [left, top, right, bottom], "maximized": maximized}
     except OSError:
         return None
@@ -2070,7 +2083,7 @@ def unpark_window(parked: dict, activate: bool = True) -> None:
     if not hwnd or not user32.IsWindow(hwnd):
         return
     left, top, right, bottom = parked.get("rect") or window_rect(hwnd)
-    user32.SetWindowPos(hwnd, None, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
+    user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), left, top, right - left, bottom - top, SWP_NOACTIVATE)
     if parked.get("maximized"):
         user32.ShowWindow(hwnd, SW_MAXIMIZE)
     if activate:
