@@ -3251,6 +3251,17 @@ class LiveViewTest(unittest.TestCase):
         self.assertEqual(parking.load(self.folder / "geparkt.json"), [])
         self.assertIn("c:\\apps\\video.exe", self.ctx.config.get("live_view.places"))
 
+    def test_parked_window_keeps_its_maximized_size(self):
+        size = win_api.park_size
+        if isinstance(size, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei
+            source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+            space: dict = {}
+            exec(source[source.index("def park_size"):source.index("def park_window")], space)
+            size = space["park_size"]
+        self.assertEqual(size(True, (100, 100, 900, 700), (0, 40, 1920, 1040)), (1920, 1000))
+        self.assertEqual(size(False, (100, 100, 900, 700), (0, 40, 1920, 1040)), (800, 600))
+        self.assertEqual(size(True, (100, 100, 900, 700), None), (800, 600))
+
     def test_park_spot_keeps_a_strip_on_the_rightmost_screen(self):
         spot = getattr(win_api.park_spot, "__wrapped__", None) or win_api.park_spot
         if isinstance(spot, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei

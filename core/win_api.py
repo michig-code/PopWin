@@ -2059,6 +2059,15 @@ def park_spot(monitors: list[tuple[int, int, int, int]], top: int) -> tuple[int 
     return right - PARK_VISIBLE, max(mon_top, min(top, bottom - 120))
 
 
+def park_size(maximized: bool, rect: tuple[int, int, int, int],
+              work: tuple[int, int, int, int] | None) -> tuple[int, int]:
+    """Größe des geparkten Fensters: war es maximiert, so groß wie der Arbeitsbereich seines Bildschirms (sonst bräche
+    die App ihre Ansicht für die kleinere Normalgröße neu um und das Live-Bild sähe anders aus), sonst wie bisher."""
+    if maximized and work:
+        return work[2] - work[0], work[3] - work[1]
+    return rect[2] - rect[0], rect[3] - rect[1]
+
+
 def park_window(hwnd: int) -> dict | None:
     """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
     nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
@@ -2069,6 +2078,7 @@ def park_window(hwnd: int) -> dict | None:
         iconic = bool(user32.IsIconic(hwnd))
         # Minimiert aus dem Vollbild: Windows würde maximiert wiederherstellen, dann ließe es sich nicht verschieben
         maximized = bool(user32.IsZoomed(hwnd)) or (iconic and known and bool(placement.flags & WPF_RESTORETOMAXIMIZED))
+        work = window_work_area(hwnd) if maximized else None  # vor dem Wiederherstellen: Bildschirm, auf dem es maximiert war
         if iconic or maximized:
             if known:  # normal und ohne Aktivieren zurück auf die gemerkte Normalposition
                 placement.showCmd = SW_SHOWNOACTIVATE_RESTORE
@@ -2082,7 +2092,8 @@ def park_window(hwnd: int) -> dict | None:
             x = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) - PARK_VISIBLE
         # Ganz oben in der Z-Reihenfolge: Chromium-Apps (Discord, Spotify, Browser) hören auf zu zeichnen, sobald ein
         # anderes Fenster ihren letzten sichtbaren Streifen verdeckt, und das Live-Bild fröre ein.
-        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+        width, height = park_size(maximized, (left, top, right, bottom), work)
+        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE)
         return {"hwnd": hwnd, "rect": [left, top, right, bottom], "maximized": maximized}
     except OSError:
         return None
