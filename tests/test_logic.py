@@ -3251,6 +3251,20 @@ class LiveViewTest(unittest.TestCase):
         self.assertEqual(parking.load(self.folder / "geparkt.json"), [])
         self.assertIn("c:\\apps\\video.exe", self.ctx.config.get("live_view.places"))
 
+    def test_live_view_wakes_a_frozen_picture_after_start(self):
+        from ui.live_view import LiveViews
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(43))
+        win_api.thumbnail_fill.reset_mock()
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:  # die Weck-Timer laufen ab
+            QApplication.processEvents()
+            time.sleep(0.02)
+        rects = {call.args[1] for call in win_api.thumbnail_fill.call_args_list}
+        self.assertGreaterEqual(len(rects), 2)  # erst 1 px kleiner, dann richtig: wie Größe ändern
+        self.assertGreaterEqual(win_api.thumbnail_register.call_count, 2)  # einmal neu eingehängt
+        views.close(43)
+
     def test_parked_window_keeps_its_maximized_size(self):
         size = win_api.park_size
         if isinstance(size, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei

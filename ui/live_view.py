@@ -172,6 +172,11 @@ class LiveView(QWidget):
             self.setGeometry(area.right() - size.width() - 24, area.bottom() - size.height() - 24, size.width(), size.height())
         self._update_thumbnail()
         self._watch.start()
+        # Direkt nach dem Anzeigen übernimmt DWM das Bild manchmal nur als Standbild; ein neues Zielrechteck (wie beim
+        # Größe ändern) bzw. ein Neu-Einhängen, sobald das Fenster sicher sichtbar ist, bringt es zum Laufen.
+        for delay in (100, 400, 1200):
+            QTimer.singleShot(delay, self._wake)
+        QTimer.singleShot(300, self._reattach)
         return True
 
     def _app_key(self) -> str:
@@ -184,6 +189,15 @@ class LiveView(QWidget):
         if self.thumbnail:
             ratio = self.devicePixelRatioF() or 1.0
             win_api.thumbnail_fill(self.thumbnail, (0, 0, round(self.width() * ratio), round(self.height() * ratio)))
+
+    def _wake(self) -> None:
+        """Bild kurz 1 px kleiner und gleich wieder richtig setzen: weckt ein stehendes DWM-Bild, wie Größe ändern."""
+        if not shiboken6.isValid(self) or not self.thumbnail or not self.isVisible():
+            return
+        ratio = self.devicePixelRatioF() or 1.0
+        width, height = round(self.width() * ratio), round(self.height() * ratio)
+        win_api.thumbnail_fill(self.thumbnail, (0, 0, max(1, width - 1), max(1, height - 1)))
+        win_api.thumbnail_fill(self.thumbnail, (0, 0, width, height))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -280,7 +294,7 @@ class LiveView(QWidget):
         if self.thumbnail:
             win_api.thumbnail_unregister(self.thumbnail)
         self.thumbnail = fresh
-        self._update_thumbnail()
+        self._wake()
 
     # --- Maus: verschieben, Größe, Klick, Doppelklick -----------------------------------
     def _edge(self, point: QPoint) -> str:
