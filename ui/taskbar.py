@@ -560,7 +560,7 @@ class Trash(IconButton):
         menu.addSeparator()
         empty = menu.addAction("Papierkorb leeren")
         empty.setEnabled(count > 0)
-        empty.triggered.connect(lambda: win_api.empty_recycle_bin(int(self.winId())))
+        empty.triggered.connect(lambda: win_api.empty_recycle_bin(int(self.window().winId())))
         menu.popup(event.globalPos())
         win_api.force_foreground(int(menu.winId()))
 

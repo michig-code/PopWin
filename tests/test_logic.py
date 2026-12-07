@@ -10410,6 +10410,31 @@ class UiScale(unittest.TestCase):
         ctx.config.set("ui_scale", 100)
 
 
+class TrashEmpty(unittest.TestCase):
+    def test_emptying_keeps_taskbar_buttons_plain_widgets(self):
+        """winId() auf einem Knopf macht alle Teile der Taskbar zu Windows-Unterfenstern; die Indikator-Ebene schluckt
+        dann jeden Klick. Besitzer der Abfrage ist deshalb die Taskbar selbst."""
+        from PySide6.QtGui import QContextMenuEvent
+        from ui import taskbar
+        ctx = ResetContext()
+        dock = taskbar.Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.show()
+        menus = []
+
+        def menu(*_args):
+            menus.append(QMenu())
+            return menus[-1]
+        with unittest.mock.patch.object(taskbar.win_api, "recycle_bin_info", return_value=(3, 100)), \
+                unittest.mock.patch.object(taskbar.win_api, "empty_recycle_bin") as empty, \
+                unittest.mock.patch.object(taskbar, "themed_menu", side_effect=menu):
+            dock.trash.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(2, 2)))
+            menus[-1].actions()[-1].trigger()  # „Papierkorb leeren“
+        empty.assert_called_once_with(int(dock.winId()))
+        native = [w for w in dock.findChildren(QWidget) if w.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)]
+        self.assertEqual(native, [])
+        dock.hide()
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt
