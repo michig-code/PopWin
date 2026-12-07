@@ -9896,6 +9896,35 @@ class PackageImport(unittest.TestCase):
         pi.clear_restart_pending(backups)
         self.assertEqual(pi.restart_pending(backups), [])
 
+    def test_dialog_fits_small_screen_and_can_be_dragged(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtTest import QTest
+        from core import package_import as pi
+        from ui.package_dialog import PackageDialog
+        from ui.task_panel import CenteredPanel
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        files = {f"ui/f{n}.py": b"neu" for n in range(60)}
+        package, keys = self.build(folder, files, sign=True, name="viel")
+        area = QRect(0, 0, 1280, 600)
+        ctx = ResetContext()
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys), \
+                unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch.object(CenteredPanel, "work_area", return_value=area):
+            dialog = PackageDialog(ctx, pi.read(package))
+            dialog.present(720)
+            QApplication.processEvents()
+            self.assertTrue(area.contains(dialog.geometry()), dialog.geometry())
+            go = dialog.go.mapTo(dialog, QPoint(0, dialog.go.height()))
+            self.assertLessEqual(dialog.y() + go.y(), area.bottom())  # Knopf ist erreichbar
+            start = dialog.pos()
+            QTest.mousePress(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+            QTest.mouseMove(dialog.title, QPoint(45, 25))
+            QTest.mouseRelease(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(45, 25))
+            self.assertNotEqual(dialog.pos(), start)  # am Titel gezogen
+            dialog.dismiss()
+
     def test_multi_package_knows_every_earlier_state(self):
         import hashlib
         from core import package_import as pi

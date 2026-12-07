@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
@@ -199,7 +199,11 @@ class PackageDialog(CenteredPanel):
             keep = {c.path for c in changes if self.decisions.get((str(package.source), c.path)) == KEEP}
             pending = package_import.after(changes, keep, pending)
         self.rows.addStretch(1)
-        self.scroll.setMinimumHeight(min(440, 30 * visible_rows + 10))
+        # Platz für Kopf, Häkchen und Knöpfe lassen: Die Liste scrollt, die Knöpfe bleiben immer sichtbar.
+        room = self.work_area().height() - 2 * self.MARGIN - 300
+        self.scroll.setMinimumHeight(max(120, min(440, 30 * visible_rows + 10, room)))
+        if self.isVisible():
+            QTimer.singleShot(0, self.fit_on_screen)
         self.trust.setVisible(any(not p.signer and not p.bad_signature for p in self.packages))
         self._update_buttons()
 

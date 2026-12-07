@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -26,18 +26,61 @@ class CenteredPanel(PopupPanel):
     def event(self, event) -> bool:
         return QWidget.event(self, event) if self.STAYS else super().event(event)
 
+    MARGIN = 16
+    _drag_from = None
+
+    def work_area(self):
+        """Arbeitsbereich des Bildschirms unter der Maus (dort wurde das Fenster aufgerufen)."""
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        return screen.availableGeometry()
+
+    def fit_on_screen(self) -> None:
+        """Nie höher als der Bildschirm und immer ganz sichtbar, damit die Knöpfe unten erreichbar bleiben."""
+        area = self.work_area()
+        self.setMaximumHeight(area.height() - 2 * self.MARGIN)
+        self.adjustSize()
+        x = min(max(self.x(), area.left() + self.MARGIN), area.right() - self.width() - self.MARGIN)
+        y = min(max(self.y(), area.top() + self.MARGIN), area.bottom() - self.height() - self.MARGIN)
+        self.move(x, max(area.top() + self.MARGIN, y))
+
     def present(self, width: int = 460) -> None:
         self._take_over()
         self.setFixedWidth(width)
         self.apply_theme()
+        area = self.work_area()
+        self.setMaximumHeight(area.height() - 2 * self.MARGIN)
         self.adjustSize()
-        area = QGuiApplication.primaryScreen().availableGeometry()
         self.move(area.center().x() - width // 2, area.top() + area.height() // 4)
+        self.fit_on_screen()
         self.show()
         self.raise_()
         self.activateWindow()
         self.setFocus()
         self.animator.enter(1.0, slide=-10)
+
+
+    # Verschieben: Klicks auf freie Fläche (Titel, Texte, Ränder) kommen hier an, Knöpfe und Listen nehmen sie selbst.
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            handle = self.windowHandle()
+            if handle is not None and handle.startSystemMove():
+                event.accept()
+                return
+            self._drag_from = event.globalPosition().toPoint() - self.pos()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_from is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_from)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_from = None
+        super().mouseReleaseEvent(event)
 
 
 class ActionConfirm(CenteredPanel):
