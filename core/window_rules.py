@@ -25,6 +25,20 @@ def find_rule(exe: str, title: str, rules: list[dict]) -> dict | None:
     return (with_title or without or [None])[0]
 
 
+def placement_mode(resizable: bool, maximizable: bool, dialog: bool) -> str:
+    """„full“: Platz und Größe dürfen gesetzt werden. „move“: nur verschieben, die Größe bleibt, nie maximieren.
+    Dialoge und Fenster ohne Größenrahmen (Ordneroptionen, Eigenschaften, Ausführen) haben eine feste Größe."""
+    return "move" if dialog or not resizable else "full"
+
+
+def moved_only(rect: Rect, frame: Rect, area: Rect) -> Rect:
+    """Ziel `rect` nur als Lage: das Fenster behält die Größe von `frame` und bleibt ganz im Arbeitsbereich."""
+    width, height = frame[2] - frame[0], frame[3] - frame[1]
+    left = min(max(rect[0], area[0]), max(area[0], area[2] - width))
+    top = min(max(rect[1], area[1]), max(area[1], area[3] - height))
+    return left, top, left + width, top + height
+
+
 def to_fraction(rect: Rect, area: Rect) -> list[float]:
     """Rechteck als Anteile des Arbeitsbereichs: übersteht andere Auflösungen und Skalierungen."""
     width, height = max(1, area[2] - area[0]), max(1, area[3] - area[1])

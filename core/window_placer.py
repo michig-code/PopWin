@@ -15,8 +15,8 @@ from PySide6.QtGui import QGuiApplication
 from core import win_api
 from core.monitor_manager import native_rect, screen_key
 from core.window_rules import (
-    exe_key, from_fraction, keep_inside, out_of_bars, outer_from_frame, placement_for, remember_entry, target_rect,
-    to_fraction,
+    exe_key, from_fraction, keep_inside, moved_only, out_of_bars, outer_from_frame, placement_for, placement_mode,
+    remember_entry, target_rect, to_fraction,
 )
 
 log = logging.getLogger(__name__)
@@ -70,14 +70,25 @@ class WindowPlacer(QObject):
         self._placed[hwnd] = time.monotonic()
         try:
             exe = win_api.window_exe(hwnd)
-            placement = placement_for(exe, win_api.window_title(hwnd), options.get("rules") or [],
-                                      options.get("last") or {}, bool(options.get("remember", True)))
+            # Dialoge und Fenster mit fester Größe (Ordneroptionen, Eigenschaften, Ausführen) bleiben, wie Windows
+            # sie öffnet: Sonst erbten sie Platz und Größe des Explorer-Fensters.
+            placement = None
+            if self._mode(hwnd) == "full":
+                placement = placement_for(exe, win_api.window_title(hwnd), options.get("rules") or [],
+                                          options.get("last") or {}, bool(options.get("remember", True)))
             if placement is not None:
                 self._apply(hwnd, placement)
             if options.get("keep_out_of_bars", True):
                 self.out_of_bars(hwnd)
         except Exception:  # ein Fenster kann jederzeit verschwinden
             log.debug("Fenster nicht platziert", exc_info=True)
+
+    @staticmethod
+    def _mode(hwnd: int) -> str:
+        try:
+            return placement_mode(*win_api.window_shape(hwnd))
+        except Exception:
+            return "move"  # im Zweifel nie die Größe ändern
 
     def _apply(self, hwnd: int, placement: dict) -> None:
         screen = self._screen_by_key(placement.get("monitor", "")) or self._screen_of(hwnd)
@@ -88,6 +99,8 @@ class WindowPlacer(QObject):
             return
         rect = target_rect(placement, area)
         if rect is None:
+            if not win_api.window_shape(hwnd)[1]:
+                return  # ohne Maximieren-Knopf nie maximieren
             if not win_api.is_maximized(hwnd):
                 # erst auf den richtigen Monitor, dann maximieren: sonst maximiert es auf dem alten
                 frame = win_api.visible_rect(hwnd)
@@ -114,6 +127,10 @@ class WindowPlacer(QObject):
         wanted = out_of_bars(frame, work, monitor)
         if wanted is None:
             return False
+        if self._mode(hwnd) == "move":
+            wanted = moved_only(wanted, frame, work)  # feste Größe: nur verschieben, nie stauchen
+            if wanted == tuple(frame):
+                return False
         left, top, right, bottom = outer_from_frame(frame, wanted, outer)
         win_api.place_window(hwnd, left, top, right - left, bottom - top)
         log.info("Fenster aus der Leiste geholt: %s", exe_key(win_api.window_exe(hwnd)))
@@ -143,8 +160,8 @@ class WindowPlacer(QObject):
             return
         if not win_api.is_window(hwnd) or win_api.own_window(hwnd) or win_api.is_minimized(hwnd):
             return
-        if win_api.is_fullscreen_window(hwnd):
-            return
+        if win_api.is_fullscreen_window(hwnd) or self._mode(hwnd) != "full":
+            return  # Dialoge merken nichts: sonst überschreiben sie den Platz des Explorers
         screen = self._screen_of(hwnd)
         if screen is None:
             return

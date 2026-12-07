@@ -295,6 +295,10 @@ und die Qt-Teile ohne Bildschirm.
     Rückfrage, KI-Einschätzung (Key der Suche). Teile von Windows und PopWin lassen sich nicht beenden.
 11. Papierkorb per Rechtsklick leeren → Taskbar bleibt klickbar. Mehrere Pakete importieren → Fenster passt auf den
     Bildschirm und lässt sich ziehen.
+11a. Fenster-Regeln: Explorer maximiert schließen, neu öffnen, dann Ansicht › Optionen (Ordneroptionen),
+    Eigenschaften eines Ordners und Win+R → alle öffnen in ihrer normalen Größe; Explorer behält seinen Platz.
+11b. Vollbild-Spiel (z. B. Valorant): Alt+Tab, eine App öffnen/maximieren → liegt zwischen Topbar und Taskbar.
+    Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
 12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
 
 ## Änderungsnotizen (Version 4.5.0)

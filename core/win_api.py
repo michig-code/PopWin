@@ -1646,6 +1646,43 @@ def own_window(hwnd: int) -> bool:
     return _pid(hwnd) == os.getpid()
 
 
+WS_THICKFRAME, WS_MAXIMIZEBOX, WS_EX_DLGMODALFRAME = 0x40000, 0x10000, 0x1
+
+
+def window_shape(hwnd: int) -> tuple[bool, bool, bool]:
+    """(frei skalierbar, hat Maximieren-Knopf, ist ein Dialog). Dialoge wie die Ordneroptionen gehören zwar zum
+    Explorer, dürfen aber nie dessen Größe bekommen."""
+    style = int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE))
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    dialog = class_name(hwnd) == "#32770" or bool(ex & WS_EX_DLGMODALFRAME)
+    return bool(style & WS_THICKFRAME), bool(style & WS_MAXIMIZEBOX), dialog
+
+
+def normal_app_in_front(monitor: tuple[int, int, int, int]) -> bool:
+    """Liegt auf diesem Monitor eine normale App ganz oben (kein Vollbild, nicht PopWin)? Dann hat man das Spiel
+    verlassen, und die Leisten dürfen sich ihren Platz nehmen."""
+    found = [False]
+
+    def callback(candidate, _lparam):  # von oben nach unten
+        if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+            return True
+        if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+            return True
+        if not contains_center(window_rect(candidate), monitor):
+            return True
+        found[0] = not _fills(candidate, monitor)
+        return False
+
+    user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return found[0]
+
+
+def fill_monitor(hwnd: int, monitor: tuple[int, int, int, int]) -> None:
+    """Setzt ein Fenster (das Spiel) wieder genau auf den Monitor, ohne es zu aktivieren oder umzusortieren."""
+    left, top, right, bottom = monitor
+    user32.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
+
+
 @functools.lru_cache(maxsize=256)  # die Taskbar fragt das bei jeder Aktualisierung, das Manifest ändert sich nie
 def packaged_app_target(exe: str) -> str:
     """Store-Apps tragen ihr Logo im Paket, die .exe hat oft nur das leere Standardsymbol. Liefert ihren Eintrag im App-Ordner."""

@@ -36,7 +36,7 @@ from core import nova_brain, theme_maker
 from core import win_api
 from core.app_index import App, AppIndex
 from core.media_controller import RECONNECT_AFTER, MediaController
-from core.monitor_manager import screen_key
+from core.monitor_manager import native_rect, screen_key
 from core.notifications import (
     Notice, app_name, format_age, from_filetime, local_image, parse_payload, read_notices, to_filetime, visible_notices,
 )
@@ -202,7 +202,8 @@ for _name, _stub in (("suppress_secondary_taskbars", lambda: False), ("restore_s
                      ("install_logon_task", lambda *a: False), ("remove_logon_task", lambda: None),
                      ("ensure_logon_task", lambda *a: None), ("watch_window_changes", lambda callback, known: 0),
                      ("_in_background", lambda job, *a: None), ("_schtasks", lambda *a: False),
-                     ("fullscreen_present", lambda monitor: False)):
+                     ("fullscreen_present", lambda monitor: False), ("normal_app_in_front", lambda monitor: False),
+                     ("fill_monitor", lambda hwnd, monitor: None)):
     setattr(win_api, _name, _stub)
 import core.brightness as _brightness  # noqa: E402
 # Kein Test fragt echte Bildschirme ab oder stellt ihre Helligkeit um (WMI und DDC/CI).
@@ -3684,16 +3685,22 @@ class FullscreenGaming(unittest.TestCase):
             menu.animator.closing = False
             self.assertTrue(self.dock._keeps_open())
 
-    def test_no_work_area_change_while_fullscreen(self):
+    def test_fullscreen_gets_the_space_back_and_leaving_takes_it_again(self):
         self.dock._rect = (0, 1000, 1920, 1080)
-        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1000, 1920, 1080)) as place:
-            self.dock.reposition()
-            place.assert_not_called()
-            self.assertTrue(self.dock._reposition_later)
-            with unittest.mock.patch.object(win_api, "fullscreen_on", return_value=False):
-                self.dock._check_fullscreen()  # Spiel zu: jetzt nachholen
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1080, 1920, 1080)) as place, \
+                unittest.mock.patch("ui.base.QTimer.singleShot"):
+            self.dock.reposition()  # Spiel vorn: Platz freigeben, damit es den ganzen Bildschirm hat
             place.assert_called_once()
-        self.assertFalse(self.dock._reposition_later)
+            self.assertEqual(place.call_args.args[3], 0)
+            self.assertTrue(self.dock._yielded)
+            self.dock.reposition()  # weitere Anstöße ändern nichts mehr
+            place.assert_called_once()
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1000, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "fullscreen_on", return_value=False):
+            self.dock._check_fullscreen()  # Spiel zu oder Alt+Tab: Platz wieder nehmen
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)
+        self.assertFalse(self.dock._yielded)
 
     def test_popwin_start_over_a_game_takes_no_space_yet(self):
         self.dock._rect = None  # erstes Andocken, etwa beim (Neu-)Start von PopWin mitten in Valorant
@@ -4175,6 +4182,49 @@ class TopbarKeepsFullscreenUp(unittest.TestCase):
             bar.apply_fullscreen_state(False)  # Spiel zu: jetzt erst Platz nehmen
             place.assert_called_once()
             self.assertFalse(bar._reposition_later)
+
+    def test_alt_tab_out_of_the_game_takes_the_space_and_back_gives_it(self):
+        bar = self._bar()
+        monitor = native_rect(bar.bar_screen)
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "fullscreen_present", return_value=True), \
+                unittest.mock.patch.object(win_api, "normal_app_in_front", return_value=True):
+            bar.reposition()  # Leisten nach dem Auflösungswechsel neu, eine App ist vorn
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)  # Apps halten sich an die Leiste
+        bar._game = 77
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 0, 1920, 0)) as place, \
+                unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=77), \
+                unittest.mock.patch("ui.base.QTimer.singleShot"):
+            bar.apply_fullscreen_state(False)  # Spiel wieder vorn, im Hintergrund verkleinert: zählt trotzdem
+        place.assert_called_once()
+        self.assertEqual(place.call_args.args[3], 0)  # Platz frei, das Spiel füllt den Bildschirm
+        self.assertTrue(bar._yielded and bar._fullscreen)
+        self.assertEqual(place.call_args.args[2], monitor)
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=5):
+            bar.apply_fullscreen_state(False)  # wieder Alt+Tab
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)
+        self.assertFalse(bar._yielded)
+
+    def test_game_back_in_front_is_refilled_if_windows_does_not(self):
+        bar = self._bar()
+        bar._rect, bar._game = (0, 40, 1920, 1080), 77
+        monitor = native_rect(bar.bar_screen)
+        later = []
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 0, 1920, 0)), \
+                unittest.mock.patch("ui.base.QTimer.singleShot", side_effect=lambda ms, call: later.append(call)):
+            bar._on_foreground(77)
+        with unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "is_minimized", return_value=False), \
+                unittest.mock.patch.object(win_api, "window_rect", return_value=(0, 40, 1920, 1080)), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=77), \
+                unittest.mock.patch.object(win_api, "fill_monitor") as fill:
+            later[-1]()
+        fill.assert_called_once_with(77, monitor)
 
     def test_without_a_game_the_bar_takes_its_space_right_away(self):
         bar = self._bar()
@@ -10126,6 +10176,59 @@ class WindowRulesLogic(unittest.TestCase):
         self.assertEqual(out_of_bars((100, 600, 900, 1060), work, monitor), (100, 572, 900, 1032))
         self.assertIsNone(out_of_bars((100, 100, 900, 600), work, monitor))
         self.assertIsNone(out_of_bars((-300, 100, 500, 600), work, monitor))  # links ist keine Leiste
+
+
+class WindowRulesLeaveDialogsAlone(unittest.TestCase):
+    """Ordneroptionen, Eigenschaften und andere Fenster mit fester Größe bleiben, wie Windows sie öffnet."""
+
+    def _placer(self, last):
+        from core.window_placer import WindowPlacer
+        ctx = QObject()
+        ctx.config = unittest.mock.Mock()
+        ctx.config.get.return_value = {"enabled": True, "remember": True, "rules": [], "last": last,
+                                       "keep_out_of_bars": False}
+        return WindowPlacer(ctx)
+
+    def test_mode(self):
+        from core.window_rules import placement_mode
+        self.assertEqual(placement_mode(True, True, False), "full")
+        self.assertEqual(placement_mode(False, False, False), "move")
+        self.assertEqual(placement_mode(True, True, True), "move")
+
+    def _place(self, shape):
+        placer = self._placer({"explorer.exe": {"monitor": "M1", "rect": [0, 0, 1, 1], "maximized": True}})
+        with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, is_minimized=lambda h: False,
+                                          is_fullscreen_window=lambda h: False, window_exe=lambda h: "explorer.exe",
+                                          window_title=lambda h: "Ordneroptionen", window_shape=lambda h: shape), \
+                unittest.mock.patch.object(placer, "_apply") as apply:
+            placer.place(5)
+        return apply
+
+    def test_folder_options_never_get_the_explorer_size(self):
+        self._place((False, False, True)).assert_not_called()
+
+    def test_real_explorer_window_still_gets_its_place(self):
+        self._place((True, True, False)).assert_called_once()
+
+    def test_dialogs_are_not_remembered(self):
+        placer = self._placer({})
+        with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, own_window=lambda h: False,
+                                          is_minimized=lambda h: False, is_fullscreen_window=lambda h: False,
+                                          window_shape=lambda h: (False, False, True)), \
+                unittest.mock.patch.object(placer, "_screen_of") as screen:
+            placer._remember(5)
+        screen.assert_not_called()
+        placer.ctx.config.set.assert_not_called()
+
+    def test_no_maximize_without_maximize_button(self):
+        placer = self._placer({})
+        area = (0, 0, 1920, 1040)
+        with unittest.mock.patch.multiple(win_api, work_area_of=lambda m: area, window_shape=lambda h: (True, False, False),
+                                          is_maximized=lambda h: False), \
+                unittest.mock.patch.object(placer, "_screen_of", return_value=QGuiApplication.primaryScreen()), \
+                unittest.mock.patch.object(win_api, "tile_window") as tile:
+            placer._apply(5, {"monitor": "", "place": "max"})
+        tile.assert_not_called()
 
 
 class ShortcutLogic(unittest.TestCase):
