@@ -177,6 +177,13 @@ class PopWinApp(QObject):
         logging.getLogger().addHandler(self.diagnostics.handler)
         self.error_hint = ErrorHint(self)
         self.diagnostics.error.connect(self.error_hint.show_error)
+        # Länger überlastet (CPU oder RAM): Hinweis unten rechts, Prüfung mit KI auf Klick
+        from core.perf_watch import OverloadWatch
+        from ui.perf_hint import PerfHint
+        self.overload = OverloadWatch()
+        self.perf_hint = PerfHint(self)
+        self.perf_check = None
+        self.status.updated.connect(self._watch_load)
         self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
         if self.config.get("diagnostics.freeze_watch", True):
             from core.diagnostics import FreezeWatch
@@ -623,6 +630,21 @@ class PopWinApp(QObject):
     def undo_package(self) -> None:
         from ui.package_dialog import undo_last
         undo_last(self)
+
+    def _watch_load(self, state: dict) -> None:
+        quiet = (not self.config.get("performance.overload_hint", True) or self._game_focused
+                 or self.is_exiting())
+        cpu, ram = float(state.get("cpu") or 0), float(state.get("ram") or 0)
+        kind = self.overload.feed(time.monotonic(), cpu, ram, quiet)
+        if kind:
+            self.perf_hint.show_overload(kind, cpu if kind == "cpu" else ram)
+
+    def open_perf_check(self) -> None:
+        """Leistung prüfen: größte Verbraucher und KI-Einschätzung (Key der Suche)."""
+        from ui.perf_check import PerfCheckWindow
+        if self.perf_check is None:
+            self.perf_check = PerfCheckWindow(self)
+        self.perf_check.present()
 
     def open_settings_at(self, page: str) -> None:
         self.settings.open_named(page)

@@ -109,7 +109,7 @@ DEFAULTS: dict[str, Any] = {
     "animations": {"enabled": True, "duration": 220, "reduced": False},
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte
     # game_mode: Leisten ruhen hinter Vollbild-Spielen
-    "performance": {"level": "balanced", "game_mode": True},
+    "performance": {"level": "balanced", "game_mode": True, "overload_hint": True},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",

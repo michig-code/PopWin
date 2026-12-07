@@ -1998,6 +1998,11 @@ class SettingsWindow(NativeWindow):
             "balanced": "Ausgewogen (empfohlen)",
             "beautiful": "Schön: alle Effekte"}))
         form.addRow(self._check("performance.game_mode", "Spielmodus: Leisten ruhen, solange ein Vollbild-Spiel läuft"))
+        form.addRow(self._check("performance.overload_hint",
+                                "Hinweis, wenn CPU oder Arbeitsspeicher länger als 30 Sekunden über 90 % liegen"))
+        check = QPushButton("Leistung jetzt prüfen …", objectName="Secondary")
+        check.clicked.connect(lambda: getattr(self.ctx, "open_perf_check", lambda: None)())
+        form.addRow(check)
         page.note("Den Unschärfe-Effekt (Blur) rechnet schon jetzt die Grafikkarte. Den Rest zeichnet Windows immer mit dem "
                   "Prozessor, darum spart „Sparsam“ am meisten.")
         form = page.group("Windows entlasten", full=True)

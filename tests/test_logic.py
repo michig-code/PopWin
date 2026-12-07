@@ -10435,6 +10435,73 @@ class TrashEmpty(unittest.TestCase):
         dock.hide()
 
 
+class OverloadHint(unittest.TestCase):
+    def test_watch_waits_holds_and_cools_down(self):
+        from core.perf_watch import OverloadWatch
+        watch = OverloadWatch(threshold=90, hold_s=30, cooldown_s=1800)
+        self.assertIsNone(watch.feed(0, 50, 50))
+        self.assertIsNone(watch.feed(1, 95, 50))
+        self.assertIsNone(watch.feed(30, 95, 50))  # erst 29 s
+        self.assertEqual(watch.feed(31, 95, 50), "cpu")
+        self.assertIsNone(watch.feed(40, 95, 50))
+        self.assertIsNone(watch.feed(100, 95, 50))  # Pause von 30 Minuten
+        self.assertIsNone(watch.feed(2000, 40, 96))
+        self.assertIsNone(watch.feed(2010, 40, 96, quiet=True))  # Spiel im Vollbild: zählt neu
+        self.assertIsNone(watch.feed(2020, 40, 96))
+        self.assertEqual(watch.feed(2051, 40, 96), "ram")
+
+    def test_windows_and_popwin_are_protected(self):
+        from core import perf_watch
+        for name in ("svchost.exe", "DWM.exe", "explorer.exe", "pythonw.exe", ""):
+            self.assertTrue(perf_watch.is_protected(name), name)
+        self.assertFalse(perf_watch.is_protected("chrome.exe"))
+        with unittest.mock.patch.object(perf_watch, "_processes") as found:
+            self.assertEqual(perf_watch.terminate("svchost.exe"), 0)
+            self.assertEqual(perf_watch.lower_priority("explorer.exe"), 0)
+        found.assert_not_called()
+        prompt = perf_watch.analysis_prompt(97, 60, [("chrome.exe", 55, 12.5, "C:/chrome.exe"), ("svchost.exe", 9, 1, "")])
+        self.assertIn("chrome.exe (C:/chrome.exe): CPU 55 %", prompt)
+        self.assertIn("svchost.exe: CPU 9 %, RAM 1.0 % [Teil von Windows oder PopWin]", prompt)
+
+    def test_hint_appears_after_long_load(self):
+        ctx = ResetContext()
+        ctx.overload = __import__("core.perf_watch", fromlist=["x"]).OverloadWatch(hold_s=0)
+        with unittest.mock.patch.object(ctx.perf_hint, "show_overload") as shown:
+            ctx.config.set("performance.overload_hint", False)
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            shown.assert_not_called()
+            ctx.config.set("performance.overload_hint", True)
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            shown.assert_called_once_with("cpu", 99.0)
+        ctx.perf_hint.show_overload("ram", 93)
+        self.assertIn("93", ctx.perf_hint.detail.text())
+        ctx.perf_hint.dismiss()
+
+    def test_check_window_lists_consumers_and_asks_ai(self):
+        from ui.perf_check import PerfCheckWindow
+        ctx = ResetContext()
+        window = PerfCheckWindow(ctx)
+        consumers = [("chrome.exe", 60.0, 20.0, "C:/chrome.exe"), ("svchost.exe", 5.0, 1.0, "")]
+        with unittest.mock.patch.object(ctx.config, "api_key", return_value=""):
+            window._measured(95.0, 70.0, consumers)
+        self.assertEqual(window.table.rowCount(), 2)
+        protected = window.table.cellWidget(1, 3).findChildren(QPushButton)
+        self.assertTrue(all(not button.isEnabled() for button in protected))
+        self.assertTrue(all(b.isEnabled() for b in window.table.cellWidget(0, 3).findChildren(QPushButton)))
+        self.assertIn("API", window.analysis.text())
+        with unittest.mock.patch.object(ctx.config, "api_key", return_value="k"), \
+                unittest.mock.patch("core.gemini_client.generate", return_value=("- Chrome braucht viel.", "m")) as ask:
+            window._measured(95.0, 70.0, consumers)
+            for worker in list(window._workers):
+                worker.wait(3000)
+            QApplication.processEvents()
+        self.assertIn("chrome.exe", ask.call_args.args[2])
+        self.assertEqual(window.analysis.text(), "- Chrome braucht viel.")
+        window.close()
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt
