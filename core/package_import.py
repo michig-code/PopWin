@@ -299,7 +299,9 @@ def _write_atomic(target: Path, data: bytes) -> None:
 
 
 def _safe_name(name: str) -> str:
-    clean = "".join(char if char.isalnum() or char in "-_ " else "_" for char in name).strip()[:40]
+    # Erst kürzen, dann Ränder weg: Windows schneidet Leerzeichen und Punkte am Ende eines Ordnernamens still ab,
+    # dann fehlt der Ordner beim Weiterschreiben (WinError 3).
+    clean = "".join(char if char.isalnum() or char in "-_ " else "_" for char in name)[:40].strip(" ._")
     return clean or "paket"
 
 

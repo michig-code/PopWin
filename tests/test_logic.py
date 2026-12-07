@@ -3200,6 +3200,13 @@ class LiveViewTest(unittest.TestCase):
         self.assertEqual((view.width(), view.height()), (400, 400))
         views.close(44)
 
+    def test_backup_folder_name_has_no_trailing_space(self):
+        from core.package_import import _safe_name
+        name = _safe_name("4.7.0 Fix: Live-Bild im Spiel + Fenster nach Vollbild")
+        self.assertEqual(name, name.strip(" ."))  # Windows schneidet das sonst ab: Ordner nicht gefunden
+        self.assertLessEqual(len(name), 40)
+        self.assertEqual(_safe_name(" . "), "paket")
+
     def test_game_input_modes(self):
         from ui.live_view import game_input, game_mode_for
         self.assertEqual(game_input("auto", True), "through")  # Valorant im Match: Klicks gehen ins Spiel
