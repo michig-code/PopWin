@@ -113,6 +113,7 @@ DEFAULTS: dict[str, Any] = {
     "extensions": {
         "enabled": {},
         "discord": {"monitors": [], "layout": "windows", "size": 1080, "fps": 15},
+        "keystack": {"settings": {}, "bindings": None},  # KeyStack: Kürzel, None = Beispiele beim ersten Start
         # --- [Antigravity Start] TexttoSpeech for Windows Standardwerte ---
         "tts_for_windows": {
             "voice": "auto",

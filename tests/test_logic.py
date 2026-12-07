@@ -10409,6 +10409,51 @@ class SongLyrics(unittest.TestCase):
         view.close()
 
 
+class KeyStack(unittest.TestCase):
+    def test_texts_of_shortcuts(self):
+        from extensions.keystack_core import MOD_CONTROL, MOD_SHIFT, combo_text, steps_text
+        self.assertEqual(combo_text([MOD_CONTROL | MOD_SHIFT, ord("M")]), "Strg+Umschalt+M")
+        self.assertEqual(steps_text([[MOD_CONTROL, ord("M")], [0, ord("P")]]), "Strg+M  →  P")
+
+    def test_import_replaces_bindings_and_merges_settings(self):
+        from extensions.keystack_core import DEFAULT_SETTINGS, import_keystack, merge_config
+        current = merge_config(None)
+        self.assertTrue(current["bindings"])  # ab Werk Beispiele
+        self.assertTrue(all(b["id"] for b in current["bindings"]))
+        data = {"settings": {"toast_ms": 3000, "start_hidden": True, "unbekannt": 1},
+                "bindings": [{"name": "A", "steps": [[2, 65]], "type": "url", "url": "x.de"}, {"kaputt": True}]}
+        merged = import_keystack(data, current)
+        self.assertEqual([b["name"] for b in merged["bindings"]], ["A"])
+        self.assertTrue(merged["bindings"][0]["id"])
+        self.assertEqual(merged["settings"]["toast_ms"], 3000)
+        self.assertEqual(set(merged["settings"]), set(DEFAULT_SETTINGS))  # Fremdes fällt weg
+        only_settings = import_keystack({"settings": {"toast": False}}, current)
+        self.assertEqual(only_settings["bindings"], current["bindings"])
+        self.assertFalse(only_settings["settings"]["toast"])
+
+    def test_extension_is_registered_off_and_window_saves_to_config(self):
+        ctx = ResetContext()
+        extension = ctx.extensions.items["keystack"]
+        self.assertFalse(ctx.extensions.enabled("keystack"))
+        self.assertFalse(extension.running)
+        extension.open_window()
+        try:
+            self.assertTrue(ctx.extensions.enabled("keystack"))
+            service = extension.service
+            self.assertIsNotNone(service.window)
+            panel = service.panel
+            self.assertEqual(panel.table.rowCount(), len(service.cfg["bindings"]))
+            service.cfg["bindings"].append({"id": "neu", "name": "Neu", "enabled": True, "steps": [[2, 66]],
+                                            "type": "url", "url": "example.org"})
+            service.apply()
+            self.assertIn("neu", [b["id"] for b in ctx.config.get("extensions.keystack")["bindings"]])
+            panel.s_pos.setCurrentIndex(panel.s_pos.findData("oben rechts"))
+            self.assertEqual(ctx.config.get("extensions.keystack")["settings"]["toast_pos"], "oben rechts")
+        finally:
+            ctx.extensions.set_enabled("keystack", False)
+        self.assertFalse(extension.running)
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt
