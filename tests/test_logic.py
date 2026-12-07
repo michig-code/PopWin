@@ -26,9 +26,10 @@ import faulthandler  # noqa: E402
 CRASH_LOG = open(Path(tempfile.gettempdir()) / "popwin-test-crash.txt", "w", encoding="utf-8")
 faulthandler.enable(file=CRASH_LOG, all_threads=True)
 
+import shiboken6  # noqa: E402
 import main as popwin_main
 import psutil
-from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTime, QUrl
+from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QIcon, QFontMetricsF, QGuiApplication, QImage, QPainter, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox,
@@ -102,7 +103,7 @@ from ui.widgets.gallery import WidgetGallery
 from ui.widgets.metrics import CpuWidget, NetworkWidget, format_speed
 from ui.widgets.system import format_uptime
 from ui.widgets.time_widgets import format_stopwatch
-from ui.clock_place import PlacePicker
+from ui.clock_place import ClockPill, PlacePicker
 from ui import window_frame
 from core import updater
 from ui.update_dialog import UpdateDialog
@@ -150,6 +151,24 @@ def release_contexts(_cls=None) -> None:
 
 
 unittest.TestCase.tearDownClass = classmethod(release_contexts)
+
+
+def dispose(*widgets) -> None:
+    """Fenster eines Tests gleich am Ende abbauen, nicht erst mit der Klasse: Timer stoppen, abdocken, löschen.
+    Laufen sie weiter (die Topbar fragt jede Sekunde Windows ab), knallt es oft erst Tests später."""
+    from PySide6.QtCore import QTimer as _Timer
+    for widget in widgets:
+        if widget is None or not shiboken6.isValid(widget):
+            continue
+        for timer in widget.findChildren(_Timer):
+            timer.stop()
+        if hasattr(widget, "drop_pill"):
+            widget.drop_pill()
+        if getattr(widget, "_registered", False):
+            widget.undock()
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class TestClipboard:
@@ -6422,8 +6441,31 @@ class ClockPlace(unittest.TestCase):
         self.dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")
 
     def tearDown(self):
-        self.bar.hide()
-        self.dock.hide()
+        dispose(self.bar, self.dock)
+
+    def test_dispose_takes_bar_dock_and_pill_with_their_timers(self):
+        self.ctx.config.set_monitor(None, "clock_place", "dock_center")
+        pill = self.dock.pill
+        self.assertIsNotNone(pill)
+        timers = self.bar.findChildren(QTimer) + self.dock.findChildren(QTimer) + pill.findChildren(QTimer)
+        dispose(self.bar, self.dock)
+        for widget in (self.bar, self.dock, pill):
+            self.assertFalse(shiboken6.isValid(widget))
+        self.assertTrue(all(not shiboken6.isValid(timer) or not timer.isActive() for timer in timers))
+
+    def test_pill_does_not_keep_the_dock_alive(self):
+        import weakref
+        self.ctx.config.set_monitor(None, "clock_place", "dock_center")
+        pill = self.dock.pill
+        self.assertIs(pill.dock, self.dock)
+        self.dock.drop_pill()
+        self.assertIsNone(self.dock.pill)
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertFalse(shiboken6.isValid(pill))
+        orphan = ClockPill(self.dock)
+        self.assertIsInstance(orphan._dock, weakref.ref)  # die Pille hält den Dock nicht fest
+        self.assertNotIn("dock", vars(orphan))
+        orphan.deleteLater()
 
     def shown(self):
         """Wo man die Uhrzeit gerade lesen könnte."""
@@ -10913,6 +10955,11 @@ if __name__ == "__main__":
             tests = list(suite)
             if tests:
                 print(type(tests[0]).__name__)
+        sys.exit(0)
+    if "--list-tests" in sys.argv:  # für tests/find_crash.py: die Tests einer Klasse, in ihrer Reihenfolge
+        wanted = sys.argv[sys.argv.index("--list-tests") + 1]
+        for name in unittest.defaultTestLoader.getTestCaseNames(getattr(sys.modules[__name__], wanted)):
+            print(f"{wanted}.{name}")
         sys.exit(0)
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

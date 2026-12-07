@@ -1375,12 +1375,19 @@ class Dock(BarWindow):
         self.timer.stop()
         self._pill_timer.stop()
         self.clock.timer.stop()
-        if self.pill is not None:
-            self.pill.face.timer.stop()
-            self.pill.hide()
+        self.drop_pill()
         if self.tools is not None:
             self.tools.stop()
         super().undock()
+
+    def drop_pill(self) -> None:
+        """Die Uhr-Pille ist ein eigenes Fenster: Sie geht mit dem Dock, ausdrücklich und solange beide noch ganz da sind."""
+        self._pill_timer.stop()
+        if self.pill is not None:
+            pill, self.pill = self.pill, None
+            pill.face.timer.stop()
+            pill.hide()
+            pill.deleteLater()
 
     def _layout_key(self) -> tuple:
         return (self.bar_size(), self.auto_hides(), self.reserves_space(), self._fits_content(), self.option("dock_align"))
@@ -1795,7 +1802,6 @@ class Dock(BarWindow):
         if place == "dock_center":
             if self.pill is None:
                 self.pill = ClockPill(self)
-                self.destroyed.connect(self.pill.deleteLater)
             if not self.pill.face.timer.isActive():
                 self.pill.face.timer.start()
             self.pill.face.tick()

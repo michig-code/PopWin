@@ -301,7 +301,8 @@ und die Qt-Teile ohne Bildschirm.
     Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
 12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
     Stürzt die ganze Reihe hart ab (nicht nur rote Tests): `python tests/find_crash.py` sucht die Testklasse, die den
-    Absturz verursacht (dauert 30–60 Minuten). Bericht in `%TEMP%/popwin-find-crash.txt`, Absturzstapel in
+    Absturz verursacht, bis zum einzelnen Test (dauert 30–60 Minuten; ist die Klasse bekannt:
+    `python tests/find_crash.py --within ClockPlace`, etwa 10 Minuten). Bericht in `%TEMP%/popwin-find-crash.txt`, Absturzstapel in
     `%TEMP%/popwin-test-crash.txt`.
 
 ## Änderungsnotizen (Version 4.5.0)
