@@ -121,6 +121,10 @@ def translate(text: str) -> str:
     direct = _table.get(text)
     if direct is not None:
         return direct
+    if "&&" in text:  # „&“ in Gruppentiteln ist verdoppelt, damit Qt es zeigt statt als Tastenkürzel zu schlucken
+        plain = text.replace("&&", "&")
+        found = translate(plain)
+        return found.replace("&", "&&") if found != plain else text
     for pattern, target in _patterns:
         match = pattern.match(text)
         if match:

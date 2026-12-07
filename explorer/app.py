@@ -13,7 +13,6 @@ import subprocess
 import sys
 import threading
 
-import shiboken6
 import logging
 import time
 from pathlib import Path
@@ -575,35 +574,59 @@ def read_thumbnail(path: str, side: int = THUMBNAIL_SIZE) -> QImage:
     return reader.read()
 
 
+def _read_thumbnails(waiting: "queue.Queue[str | None]", done: "queue.Queue[tuple[str, QImage]]",
+                     gone: threading.Event) -> None:
+    """Hintergrund-Thread: liest Bilder klein ein und legt sie in `done`. Fasst kein Qt-Objekt an, das sterben kann."""
+    while True:
+        path = waiting.get()
+        if path is None or gone.is_set():
+            return
+        try:
+            image = read_thumbnail(path)
+        except Exception:  # noqa: BLE001 - ein kaputtes Bild darf den Thread nicht beenden
+            image = QImage()
+        done.put((path, image))
+
+
 class ThumbnailLoader(QObject):
-    """Holt Vorschaubilder nacheinander im Hintergrund; das Fenster zeigt solange das normale Dateisymbol."""
+    """Holt Vorschaubilder nacheinander im Hintergrund; das Fenster zeigt solange das normale Dateisymbol.
+
+    Der Thread schickt nie selbst ein Signal: Wurde das Fenster genau dabei gelöscht, stürzte der ganze Prozess ab
+    (kam ab und zu im Testlauf vor). Statt dessen holt ein Timer im UI-Thread die fertigen Bilder ab."""
     loaded = Signal(str, QImage)
+    PICKUP_MS = 30
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.waiting: queue.Queue[str | None] = queue.Queue()
+        self.done: queue.Queue[tuple[str, QImage]] = queue.Queue()
         self._gone = threading.Event()
+        self._pending = 0
         waiting, gone = self.waiting, self._gone
-        # Geht das Fenster zu, endet auch der Thread. Sonst schickte er noch Bilder an ein gelöschtes Objekt,
-        # und das kann den ganzen Prozess abstürzen lassen.
+        # Geht das Fenster zu, endet auch der Thread.
         self.destroyed.connect(lambda *_: (gone.set(), waiting.put(None)))
         QImageReader.supportedImageFormats()  # lädt die Bildformate im UI-Thread; zwei Threads zugleich beim ersten Laden stürzen ab
-        threading.Thread(target=self._run, daemon=True, name="thumbnails").start()
+        self._pickup = QTimer(self, interval=self.PICKUP_MS)
+        self._pickup.timeout.connect(self._deliver)
+        threading.Thread(target=_read_thumbnails, args=(waiting, self.done, gone), daemon=True, name="thumbnails").start()
 
-    def _run(self) -> None:
+    def request(self, path: str) -> None:
+        self._pending += 1
+        self.waiting.put(path)
+        if not self._pickup.isActive():
+            self._pickup.start()
+
+    def _deliver(self) -> None:
         while True:
-            path = self.waiting.get()
-            if path is None or self._gone.is_set():
-                return
-            image = read_thumbnail(path)
-            if image.isNull():
-                continue
-            if self._gone.is_set() or not shiboken6.isValid(self):
-                return
             try:
+                path, image = self.done.get_nowait()
+            except queue.Empty:
+                break
+            self._pending = max(0, self._pending - 1)
+            if not image.isNull():
                 self.loaded.emit(path, image)
-            except RuntimeError:  # das Fenster ist inzwischen zu
-                return
+        if not self._pending:
+            self._pickup.stop()
 
 
 class TrackedModel(QFileSystemModel):
@@ -873,7 +896,7 @@ class Pane(QWidget):
             return None
         if path not in self._asked_thumbnails:
             self._asked_thumbnails.add(path)
-            self.thumbnail_loader.waiting.put(path)
+            self.thumbnail_loader.request(path)
         return self.thumbnails.get(path)
 
     def _thumbnail_ready(self, path: str, image: QImage) -> None:

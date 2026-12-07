@@ -98,7 +98,8 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 WCA_ACCENT_POLICY = 19
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
-DWMWCP_DONOTROUND, DWMWCP_ROUND = 1, 2
+DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWCP_ROUNDSMALL = 1, 2, 3
+CORNER_PREFERENCE = {"square": DWMWCP_DONOTROUND, "small": DWMWCP_ROUNDSMALL, "round": DWMWCP_ROUND}
 DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_BORDER_COLOR = 34
@@ -125,6 +126,18 @@ def set_blur(hwnd: int, mode: str, tint: str = "#00000000") -> None:
 def set_rounded(hwnd: int, rounded: bool) -> None:
     pref = ctypes.c_int(DWMWCP_ROUND if rounded else DWMWCP_DONOTROUND)
     dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))
+
+
+def set_corners(hwnd: int, kind: str) -> bool:
+    """Ecken eines Fensters: "square", "small" oder "round". False, wenn Windows das nicht kann (Windows 10)."""
+    if not hwnd:
+        return False
+    pref = ctypes.c_int(CORNER_PREFERENCE.get(kind, DWMWCP_ROUND))
+    try:
+        return dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref),
+                                            ctypes.sizeof(pref)) == 0
+    except (OSError, AttributeError):
+        return False
 
 
 def _bgr(rgb_hex: str) -> int:
@@ -810,7 +823,7 @@ def window_app_id(hwnd: int) -> str:
 
 
 def web_app_id(exe: str, aumid: str) -> str:
-    if os.path.basename(exe).lower() not in BROWSERS:
+    if os.path.basename((exe or "").replace("\\", "/")).lower() not in BROWSERS:
         return ""
     return aumid if aumid and is_web_app_id(aumid) else ""
 
@@ -980,9 +993,25 @@ def overlaps(window: tuple[int, int, int, int], monitor: tuple[int, int, int, in
     return window[0] < monitor[2] and window[2] > monitor[0] and window[1] < monitor[3] and window[3] > monitor[1]
 
 
+SCREEN_TOOLS = {"snippingtool.exe", "screenclippinghost.exe"}  # Overlay von Win+Umschalt+S
+_screen_tool_pids: dict[int, bool] = {}
+
+
+def _is_screen_tool(hwnd: int) -> bool:
+    """Das Ausschneide-Overlay liegt im Vollbild über allem, ist aber kein Spiel: Die Leisten sollen mit aufs Bild,
+    statt wegzugleiten und ihren Platz freizugeben (sonst springen alle Fenster mitten im Ausschneiden)."""
+    pid = _pid(hwnd)
+    if pid not in _screen_tool_pids:
+        if len(_screen_tool_pids) > 512:
+            _screen_tool_pids.clear()
+        exe = (exe_of(pid) or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        _screen_tool_pids[pid] = exe in SCREEN_TOOLS
+    return _screen_tool_pids[pid]
+
+
 def _counts_for_fullscreen(hwnd: int) -> bool:
     return bool(hwnd) and _pid(hwnd) != os.getpid() and class_name(hwnd) not in (
-        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") and not _is_screen_tool(hwnd)
 
 
 def _fills(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
@@ -1234,6 +1263,29 @@ def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, i
     return width, height
 
 
+def thumbnail_fill(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Wie thumbnail_show, aber auch größer als das Original (Live-Bild): füllt das Rechteck seitenrichtig."""
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    left, top, right, bottom = rect
+    scale = min((right - left) / max(1, size.cx), (bottom - top) / max(1, size.cy))
+    width, height = round(size.cx * scale), round(size.cy * scale)
+    x, y = left + (right - left - width) // 2, top + (bottom - top - height) // 2
+    props = DWM_THUMBNAIL_PROPERTIES()
+    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+    props.rcDestination = wintypes.RECT(x, y, x + width, y + height)
+    props.opacity = 255
+    props.fVisible = True
+    dwmapi.DwmUpdateThumbnailProperties(handle, ctypes.byref(props))
+    return width, height
+
+
+def thumbnail_source_size(handle: int) -> tuple[int, int]:
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    return size.cx, size.cy
+
+
 def thumbnail_unregister(handle: int) -> None:
     dwmapi.DwmUnregisterThumbnail(handle)
 
@@ -1462,7 +1514,7 @@ def redraw_wallpaper() -> None:
 
 def is_fullscreen_window(hwnd: int) -> bool:
     """Füllt dieses Fenster seinen Monitor genau aus (Spiel, Video, F11)? Der Desktop zählt nicht."""
-    if not hwnd or is_desktop_window(hwnd):
+    if not hwnd or is_desktop_window(hwnd) or _is_screen_tool(hwnd):
         return False
     return window_rect(hwnd) == window_monitor(hwnd)
 
@@ -1499,6 +1551,15 @@ def watch_foreground(callback) -> int:
     _event_procs.append(proc)
     return int(user32.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, proc, 0, 0,
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+user32.UnhookWinEvent.argtypes = (wintypes.HANDLE,)
+
+
+def unwatch(hook: int) -> None:
+    """Meldet einen Hook von watch_* wieder ab. Sonst riefe Windows ihn weiter auf, auch wenn sein Ziel längst weg ist."""
+    if hook:
+        user32.UnhookWinEvent(hook)
 
 
 EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE = 0x8001, 0x8002, 0x8003
@@ -1608,6 +1669,43 @@ def is_maximized(hwnd: int) -> bool:
 
 def own_window(hwnd: int) -> bool:
     return _pid(hwnd) == os.getpid()
+
+
+WS_THICKFRAME, WS_MAXIMIZEBOX, WS_EX_DLGMODALFRAME = 0x40000, 0x10000, 0x1
+
+
+def window_shape(hwnd: int) -> tuple[bool, bool, bool]:
+    """(frei skalierbar, hat Maximieren-Knopf, ist ein Dialog). Dialoge wie die Ordneroptionen gehören zwar zum
+    Explorer, dürfen aber nie dessen Größe bekommen."""
+    style = int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE))
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    dialog = class_name(hwnd) == "#32770" or bool(ex & WS_EX_DLGMODALFRAME)
+    return bool(style & WS_THICKFRAME), bool(style & WS_MAXIMIZEBOX), dialog
+
+
+def normal_app_in_front(monitor: tuple[int, int, int, int]) -> bool:
+    """Liegt auf diesem Monitor eine normale App ganz oben (kein Vollbild, nicht PopWin)? Dann hat man das Spiel
+    verlassen, und die Leisten dürfen sich ihren Platz nehmen."""
+    found = [False]
+
+    def callback(candidate, _lparam):  # von oben nach unten
+        if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+            return True
+        if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+            return True
+        if not contains_center(window_rect(candidate), monitor):
+            return True
+        found[0] = not _fills(candidate, monitor)
+        return False
+
+    user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return found[0]
+
+
+def fill_monitor(hwnd: int, monitor: tuple[int, int, int, int]) -> None:
+    """Setzt ein Fenster (das Spiel) wieder genau auf den Monitor, ohne es zu aktivieren oder umzusortieren."""
+    left, top, right, bottom = monitor
+    user32.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
 @functools.lru_cache(maxsize=256)  # die Taskbar fragt das bei jeder Aktualisierung, das Manifest ändert sich nie
@@ -2020,6 +2118,73 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     rect = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))
     return rect.left, rect.top, rect.right, rect.bottom
+
+
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 77, 78
+WPF_RESTORETOMAXIMIZED = 2
+PARK_VISIBLE = 1  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
+
+
+def park_spot(monitors: list[tuple[int, int, int, int]], top: int) -> tuple[int | None, int]:
+    """Wohin ein geparktes Fenster kommt: an den rechten Rand des am weitesten rechts liegenden Bildschirms, so dass nur
+    PARK_VISIBLE Pixel im Bild bleiben, in der Höhe innerhalb dieses Bildschirms."""
+    if not monitors:
+        return None, top
+    left, mon_top, right, bottom = max(monitors, key=lambda rect: (rect[2], -rect[1]))
+    return right - PARK_VISIBLE, max(mon_top, min(top, bottom - 120))
+
+
+def park_size(maximized: bool, rect: tuple[int, int, int, int],
+              work: tuple[int, int, int, int] | None) -> tuple[int, int]:
+    """Größe des geparkten Fensters: war es maximiert, so groß wie der Arbeitsbereich seines Bildschirms (sonst bräche
+    die App ihre Ansicht für die kleinere Normalgröße neu um und das Live-Bild sähe anders aus), sonst wie bisher."""
+    if maximized and work:
+        return work[2] - work[0], work[3] - work[1]
+    return rect[2] - rect[0], rect[3] - rect[1]
+
+
+def park_window(hwnd: int) -> dict | None:
+    """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
+    nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
+    try:
+        placement = WINDOWPLACEMENT()
+        placement.length = ctypes.sizeof(placement)
+        known = bool(user32.GetWindowPlacement(hwnd, ctypes.byref(placement)))
+        iconic = bool(user32.IsIconic(hwnd))
+        # Minimiert aus dem Vollbild: Windows würde maximiert wiederherstellen, dann ließe es sich nicht verschieben
+        maximized = bool(user32.IsZoomed(hwnd)) or (iconic and known and bool(placement.flags & WPF_RESTORETOMAXIMIZED))
+        work = window_work_area(hwnd) if maximized else None  # vor dem Wiederherstellen: Bildschirm, auf dem es maximiert war
+        if iconic or maximized:
+            if known:  # normal und ohne Aktivieren zurück auf die gemerkte Normalposition
+                placement.showCmd = SW_SHOWNOACTIVATE_RESTORE
+                placement.flags &= ~WPF_RESTORETOMAXIMIZED
+                user32.SetWindowPlacement(hwnd, ctypes.byref(placement))
+            if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+        left, top, right, bottom = window_rect(hwnd)
+        x, y = park_spot(monitor_rects(), top)
+        if x is None:
+            x = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) - PARK_VISIBLE
+        # Ganz oben in der Z-Reihenfolge: Chromium-Apps (Discord, Spotify, Browser) hören auf zu zeichnen, sobald ein
+        # anderes Fenster ihren letzten sichtbaren Streifen verdeckt, und das Live-Bild fröre ein.
+        width, height = park_size(maximized, (left, top, right, bottom), work)
+        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE)
+        return {"hwnd": hwnd, "rect": [left, top, right, bottom], "maximized": maximized}
+    except OSError:
+        return None
+
+
+def unpark_window(parked: dict, activate: bool = True) -> None:
+    """Fenster an seinen alten Platz zurück; war es maximiert, wieder maximiert."""
+    hwnd = int(parked.get("hwnd") or 0)
+    if not hwnd or not user32.IsWindow(hwnd):
+        return
+    left, top, right, bottom = parked.get("rect") or window_rect(hwnd)
+    user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), left, top, right - left, bottom - top, SWP_NOACTIVATE)
+    if parked.get("maximized"):
+        user32.ShowWindow(hwnd, SW_MAXIMIZE)
+    if activate:
+        activate_window(hwnd)
 
 
 def move_window(hwnd: int, x: int, y: int) -> None:

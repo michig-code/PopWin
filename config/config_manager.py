@@ -17,6 +17,17 @@ from core.paths import DATA_DIR
 log = logging.getLogger(__name__)
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
+UI_SCALE_RANGE = (75, 200)
+
+
+def read_ui_scale(path: Path = SETTINGS_PATH) -> int:
+    """Größe der Oberfläche in Prozent, direkt aus settings.json: Sie muss feststehen, bevor es die Qt-App gibt."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8")).get("ui_scale", 100)
+        value = int(value)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 100
+    return min(UI_SCALE_RANGE[1], max(UI_SCALE_RANGE[0], value))
 KEYRING_SERVICE = "PopWin"
 KEYRING_USER = "gemini_api_key"
 DEFAULT_DEBOUNCE_MS = 300
@@ -57,6 +68,7 @@ _TERMINAL = "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
 DEFAULTS: dict[str, Any] = {
     "first_run": True,
     "language": "system",  # "system" = Windows-Anzeigesprache, sonst ein Code aus assets/lang
+    "ui_scale": 100,  # Größe der ganzen Oberfläche in Prozent, wirkt beim nächsten Start (UI_SCALE_RANGE)
     "hide_missing_hardware": True,
     "network": {"hourly_test": False},
     # pause_covered: ruht, solange Fenster den Desktop verdecken; pause_on_battery: ruht ohne Netzteil
@@ -79,6 +91,10 @@ DEFAULTS: dict[str, Any] = {
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
     # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
     "packages": {"delete_source": False},
+    # Live-Bild (ui/live_view.py): immer oben ab Werk an, Platz und Größe je App; Ecken "square" | "small" | "round";
+    # ist die App selbst vorne: "badge" (abgedunkelt mit Symbol), "hide" (ausblenden) oder "none"
+    "live_view": {"on_top": True, "places": {}, "corners": "round", "snap": True, "when_front": "badge",
+                  "zones": True, "gap": 8, "tuck": True},
     # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
     "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
     # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
@@ -95,7 +111,7 @@ DEFAULTS: dict[str, Any] = {
     "animations": {"enabled": True, "duration": 220, "reduced": False},
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte
     # game_mode: Leisten ruhen hinter Vollbild-Spielen
-    "performance": {"level": "balanced", "game_mode": True},
+    "performance": {"level": "balanced", "game_mode": True, "overload_hint": True},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",
@@ -111,6 +127,7 @@ DEFAULTS: dict[str, Any] = {
     "extensions": {
         "enabled": {},
         "discord": {"monitors": [], "layout": "windows", "size": 1080, "fps": 15},
+        "keystack": {"settings": {}, "bindings": None},  # KeyStack: Kürzel, None = Beispiele beim ersten Start
         # --- [Antigravity Start] TexttoSpeech for Windows Standardwerte ---
         "tts_for_windows": {
             "voice": "auto",
@@ -135,6 +152,8 @@ DEFAULTS: dict[str, Any] = {
     "replacements": {"explorer": False, "editor": False, "terminal": False, "studio": False},
     "notifications": {"clear_on_open": True, "side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
     "taskbar": {
+        "folders": [],  # Ordner in der Taskbar (core/taskbar_folders.py)
+        "folders_per_monitor": False,  # an: jeder Ordner gehört zur Taskbar, auf der er entstand
         "windows_pins_imported": False,
         "window_filter": "smart",
         "pin_scope": "all",
@@ -220,6 +239,12 @@ DEFAULTS: dict[str, Any] = {
         "speak_engine": "live",  # live: mit Stimme läuft Nova über Gemini Live; tts: normales Modell und Vorlese-Stimme
         "voice": "Zephyr",
         "voice_style": "",  # Sprechweise in Worten, etwa „ruhig und etwas langsamer“
+        "persona": "",  # aktive KI-Persönlichkeit, leer: Nova
+        "personas": [],  # eigene Persönlichkeiten: {id, name, text, voice, voice_style, color, symbol}
+        "nova_voice": "",  # Stimme, Farbe und Symbol von Nova selbst, solange eine andere spricht
+        "nova_voice_style": "",
+        "nova_color": "",
+        "nova_symbol": "",
         "live_model": "gemini-3.8-live",  # [Antigravity: Aktualisiert von gemini-3.1-flash-live-preview auf gemini-3.8-live]
         "listen_silence": 1.0,  # Sekunden Pause, nach denen Nova merkt, dass man fertig ist
         "listen_followup": True,  # fragt Nova zurück, hört sie gleich wieder zu
@@ -360,7 +385,7 @@ _SEP = "\x1f"
 UNDO_LIMIT = 50
 UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
 # Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
-UNDO_SKIPPED = ("taskbar.order", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+UNDO_SKIPPED = ("taskbar.order", "live_view.places", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
                 "profiles.active", "profiles.baseline", "first_run", "mode")
 
 

@@ -41,14 +41,16 @@ class Summarizer(QThread):
     """Fasst im Hintergrund den älteren Teil eines Chats zusammen. `done(chat_id, bis, text)`; leer bei Fehler."""
     done = Signal(str, int, str)
 
-    def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None):
+    def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None,
+                 system: str = ""):
         super().__init__(parent)
         self.key, self.models, self.prompt, self.chat_id, self.end = key, models, prompt, chat_id, end
+        self.system = system  # leer: zusammenfassen; sonst etwa: Titel für den Chat ausdenken
 
     def run(self) -> None:
         try:
             from core.gemini_client import generate
-            text, _model = generate(self.key, self.models, self.prompt, SUMMARY_PROMPT)
+            text, _model = generate(self.key, self.models, self.prompt, self.system or SUMMARY_PROMPT)
         except Exception as exc:  # ohne Zusammenfassung kürzt Nova wie bisher einfach von vorn
             log.info("Chat nicht zusammengefasst: %s", exc)
             text = ""
@@ -65,6 +67,9 @@ SUMMARY_PROMPT = (
     "Fasse das folgende Gespräch zwischen dem Host und dir (Nova) knapp auf Deutsch zusammen, höchstens 200 Wörter. "
     "Behalte Fakten über den Host, Entscheidungen, Ergebnisse und offene Aufgaben; lass Höflichkeiten weg. "
     "Schreibe nur die Zusammenfassung.")
+TITLE_PROMPT = (
+    "Gib diesem Chat einen kurzen, treffenden und gern etwas besonderen Namen für die Verlaufsliste: 2 bis 5 Wörter, "
+    "in der Sprache des Gesprächs, gern mit einem passenden Emoji vorn. Schreibe nur den Namen, ohne Anführungszeichen.")
 
 
 def summary_plan(messages: list[dict], summarized: int, limit: int) -> tuple[int, int] | None:
@@ -152,7 +157,7 @@ class NovaTurn(QThread):
         allowed = nova.ctx.config.get("nova")
         return types.GenerateContentConfig(
             system_instruction=nova_brain.system_prompt(nova.memory.as_prompt() if allowed["allow_memory"] else "", datetime.now(),
-                                                        nova.artifacts.as_prompt()),
+                                                        nova.artifacts.as_prompt(), nova_brain.active_persona(allowed)),
             tools=nova_tools.declarations(allowed))
 
     def _converse(self) -> None:
@@ -402,12 +407,14 @@ class NovaController(QObject):
     stage = Signal(str)
     listening = Signal(bool)
     _main_call = Signal(object)
+    persona_changed = Signal()  # andere KI-Persönlichkeit: Name oben im Panel, Farbe, Stimme
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self.memory = Memory(NOVA_DATA / "memory.json", nova_brain.OLD_MEMORY)
         self.log = ChatLog(NOVA_DATA / "chat.json")
+        self.log.persona = self.persona()["id"]
         self.artifacts = ArtifactStore()
         self.toolbox = nova_tools.Toolbox(ctx, self.memory, self._on_main, self.artifacts, self.artifacts_changed.emit)
         self.toolbox.on_connection = self.connection_wanted.emit
@@ -566,6 +573,7 @@ class NovaController(QObject):
         if turn.answer.strip() and not turn.discarded:
             self.log.add("nova", turn.answer.strip())
             self._summarize_later()
+            self._name_later()
         if self._speaking():
             self.speech.finish()
         turn.deleteLater()
@@ -600,6 +608,25 @@ class NovaController(QObject):
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
+    def _name_later(self) -> None:
+        """Nach der ersten Antwort: Die KI denkt sich einen Namen für den Chat im Verlauf aus (von Hand umbenannt
+        bleibt es dabei)."""
+        chat = self.log.chat
+        key = self.api_key()
+        if not key or getattr(self, "_namer", None) is not None or not self.log.needs_name(chat["id"]):
+            return
+        speaker = self.persona()["name"]
+        lines = [f"{'Host' if m['role'] == 'user' else speaker}: {m['text'][:600]}" for m in chat["messages"][:4]]
+        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT)
+        worker.done.connect(self._named)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _named(self, chat_id: str, _end: int, text: str) -> None:
+        self._namer = None
+        if self.log.auto_name(chat_id, text):
+            self.history_changed.emit()
+
     def _summarized(self, chat_id: str, end: int, text: str) -> None:
         self._summarizer = None
         if not text or chat_id != self.log.active_id:  # inzwischen anderer Chat: nichts überschreiben
@@ -623,6 +650,23 @@ class NovaController(QObject):
                     getattr(turn, name).disconnect(getattr(self, name))
         self.contents = None
         self.allowed_now.clear()
+
+    # --- Persönlichkeiten ----------------------------------------------------------------
+    def persona(self) -> dict:
+        return nova_brain.active_persona(self.ctx.config.get("nova"))
+
+    def personas(self) -> list[dict]:
+        return nova_brain.all_personas(self.ctx.config.get("nova"))
+
+    def switch_persona(self, persona_id: str) -> dict:
+        """Andere Persönlichkeit; gilt ab der nächsten Antwort. Gedächtnis und Verlauf bleiben gemeinsam."""
+        if persona_id != self.persona()["id"]:
+            for field, value in nova_brain.persona_switch(self.ctx.config.get("nova"), persona_id).items():
+                self.ctx.config.set(f"nova.{field}", value)
+        persona = self.persona()
+        self.log.persona = persona["id"]
+        self.persona_changed.emit()
+        return persona
 
     def new_chat(self) -> None:
         """Plus: neuer Chat, der bisherige bleibt im Verlauf."""

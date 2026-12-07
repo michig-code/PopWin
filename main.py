@@ -177,6 +177,13 @@ class PopWinApp(QObject):
         logging.getLogger().addHandler(self.diagnostics.handler)
         self.error_hint = ErrorHint(self)
         self.diagnostics.error.connect(self.error_hint.show_error)
+        # Länger überlastet (CPU oder RAM): Hinweis unten rechts, Prüfung mit KI auf Klick
+        from core.perf_watch import OverloadWatch
+        from ui.perf_hint import PerfHint
+        self.overload = OverloadWatch()
+        self.perf_hint = PerfHint(self)
+        self.perf_check = None
+        self.status.updated.connect(self._watch_load)
         self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
         if self.config.get("diagnostics.freeze_watch", True):
             from core.diagnostics import FreezeWatch
@@ -487,7 +494,15 @@ class PopWinApp(QObject):
             if wanted < count:
                 win_api.switch_virtual_desktop(wanted - current)
             return
-        if action == "next_monitor":
+        if action == "live_view":
+            hwnd = self._target_window()
+            if hwnd:
+                self.show_live_view(hwnd)
+        elif action in ("live_view_next_corner", "live_view_next_screen"):
+            live = getattr(self, "live", None)
+            if live is not None:
+                live.next_corner() if action == "live_view_next_corner" else live.next_screen()
+        elif action == "next_monitor":
             hwnd = self._target_window()
             if hwnd:
                 self.placer.move_to_next_monitor(hwnd)
@@ -594,6 +609,13 @@ class PopWinApp(QObject):
         from ui.package_dialog import open_package
         open_package(self, None, path)
 
+    def show_live_view(self, hwnd: int) -> None:
+        """Live-Bild (Bild-im-Bild) einer App, siehe ui/live_view.py."""
+        if getattr(self, "live", None) is None:
+            from ui.live_view import LiveViews
+            self.live = LiveViews(self)
+        self.live.show(hwnd)
+
     def sync_builds(self) -> None:
         """Dev-Menü: mit dem anderen Devbuild abgleichen (ui/build_sync_dialog.py)."""
         from ui.build_sync_dialog import open_build_sync
@@ -612,6 +634,21 @@ class PopWinApp(QObject):
     def undo_package(self) -> None:
         from ui.package_dialog import undo_last
         undo_last(self)
+
+    def _watch_load(self, state: dict) -> None:
+        quiet = (not self.config.get("performance.overload_hint", True) or self._game_focused
+                 or self.is_exiting())
+        cpu, ram = float(state.get("cpu") or 0), float(state.get("ram") or 0)
+        kind = self.overload.feed(time.monotonic(), cpu, ram, quiet)
+        if kind:
+            self.perf_hint.show_overload(kind, cpu if kind == "cpu" else ram)
+
+    def open_perf_check(self) -> None:
+        """Leistung prüfen: größte Verbraucher und KI-Einschätzung (Key der Suche)."""
+        from ui.perf_check import PerfCheckWindow
+        if self.perf_check is None:
+            self.perf_check = PerfCheckWindow(self)
+        self.perf_check.present()
 
     def open_settings_at(self, page: str) -> None:
         self.settings.open_named(page)
@@ -781,6 +818,8 @@ class PopWinApp(QObject):
         QApplication.quit()
 
     def shutdown(self) -> None:
+        if getattr(self, "live", None) is not None:
+            self.live.close_all()  # geparkte Fenster zurück, bevor PopWin geht
         logging.getLogger().removeHandler(self.diagnostics.handler)
         if self.freeze_watch is not None:
             self.freeze_watch.stop()
@@ -791,6 +830,9 @@ class PopWinApp(QObject):
         self._closed = True
         self._bar_sync_timer.stop()
         self._window_change_timer.stop()
+        self.placer.stop()
+        win_api.unwatch(self._window_hook)
+        self._window_hook = 0
         # Zuerst die Taskleiste: Sie muss zurückkommen, selbst wenn danach etwas schiefgeht.
         # Beim Neustart nicht: Sie nähme kurz Platz und schöbe ein laufendes Spiel (Valorant) nach oben.
         # Das neue PopWin versteckt sie gleich wieder; kommt es nicht, stellt der Wächter sie zurück.
@@ -874,7 +916,16 @@ def _qt_message(kind, _context, message: str) -> None:
                 f"\nGerade: {scene}" if scene else "")
 
 
+def apply_ui_scale(environ=os.environ, scale: int | None = None) -> None:
+    """Größe der Oberfläche (System › Anzeige): Qt skaliert damit alle Fenster und Leisten gleichmäßig. Ein von außen
+    gesetztes QT_SCALE_FACTOR bleibt unangetastet."""
+    scale = config_manager.read_ui_scale() if scale is None else scale
+    if scale != 100 and "QT_SCALE_FACTOR" not in environ:
+        environ["QT_SCALE_FACTOR"] = f"{scale / 100:g}"
+
+
 def create_application(argv: list[str]) -> QApplication:
+    apply_ui_scale()
     app = QApplication(argv)
     app.setApplicationName("PopWin")
     app.setQuitOnLastWindowClosed(False)
@@ -882,6 +933,8 @@ def create_application(argv: list[str]) -> QApplication:
     font = app.font()
     font.setStyleStrategy(QFont.StyleStrategy.NoSubpixelAntialias)
     app.setFont(font)
+    from core.main_thread_gc import MainThreadGC
+    app.main_thread_gc = MainThreadGC(app)  # Qt-Objekte dürfen nur im Hauptthread sterben, nie in einem Hintergrund-Thread
     return app
 
 

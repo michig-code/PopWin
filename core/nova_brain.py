@@ -37,6 +37,8 @@ WERKZEUGE:
 - Koordinaten für click sind ein Raster von 0 bis 1000 über dem Bildschirm des letzten look_at_screen. Schau vor dem Klicken hin
   und danach noch einmal, ob es geklappt hat.
 - PopWin-Einstellungen änderst du mit change_popwin_setting. Die Liste der Schlüssel liefert popwin_settings.
+- Bittet der Host, den Chat zu benennen oder umzubenennen, nutze name_chat.
+- Bittet der Host, mit einer anderen Persönlichkeit zu sprechen („wechsle zu …“), nutze switch_persona; personas_list zeigt alle.
 
 GEDÄCHTNIS:
 - Nutze remember für dauerhafte Fakten über den Host, wenn er darum bittet oder etwas offensichtlich wichtig ist. Mit forget löschst du.
@@ -97,12 +99,88 @@ def is_custom_persona() -> bool:
 # --- [Antigravity Ende] ---
 
 
+# --- Mehrere Persönlichkeiten: Nova ist die eingebaute, dazu beliebig viele eigene (nova.personas) ---------------
+NOVA_NAME = "Nova"
+
+
+def new_persona(name: str, existing: list[dict] | None = None) -> dict:
+    taken = {p.get("id") for p in existing or []}
+    persona_id = os.urandom(4).hex()
+    while persona_id in taken:
+        persona_id = os.urandom(4).hex()
+    return {"id": persona_id, "name": name.strip() or "Neue Persönlichkeit", "text": "", "voice": "",
+            "voice_style": "", "color": "", "symbol": ""}
+
+
+def builtin_persona(settings: dict) -> dict:
+    """Nova selbst, so wie heute (eigene Fassung aus custom_persona.md oder Standard)."""
+    return {"id": "", "name": NOVA_NAME, "text": load_persona(), "voice": settings.get("nova_voice", ""),
+            "voice_style": settings.get("nova_voice_style", ""), "color": settings.get("nova_color", ""),
+            "symbol": settings.get("nova_symbol", "")}
+
+
+def all_personas(settings: dict) -> list[dict]:
+    return [builtin_persona(settings)] + [p for p in settings.get("personas") or [] if isinstance(p, dict) and p.get("id")]
+
+
+def active_persona(settings: dict) -> dict:
+    """Die gerade gewählte Persönlichkeit; unbekannte Kennung (z. B. gelöscht) heißt Nova."""
+    wanted = settings.get("persona", "")
+    return next((p for p in all_personas(settings) if p["id"] == wanted), builtin_persona(settings))
+
+
+def persona_by_name(personas: list[dict], name: str) -> dict | None:
+    """Für „wechsle zu Max“: erst genauer Name, dann ein Name, der so beginnt oder es enthält (ohne Groß/klein)."""
+    wanted = " ".join(name.split()).casefold()
+    if not wanted:
+        return None
+    for test in (lambda n: n == wanted, lambda n: n.startswith(wanted), lambda n: wanted in n):
+        found = [p for p in personas if test(" ".join(p.get("name", "").split()).casefold())]
+        if found:
+            return found[0]
+    return None
+
+
+def persona_switch(settings: dict, target_id: str) -> dict:
+    """Welche Werte unter `nova` sich beim Wechsel ändern: Die Stimme der bisherigen Persönlichkeit wird bei ihr
+    gemerkt, die der neuen übernommen (ohne eigene Stimme bleibt die jetzige)."""
+    current = active_persona(settings)
+    voice, style = settings.get("voice", ""), settings.get("voice_style", "")
+    changes: dict = {}
+    personas = [dict(p) for p in settings.get("personas") or []]
+    if current["id"]:
+        for persona in personas:
+            if persona["id"] == current["id"]:
+                persona["voice"], persona["voice_style"] = voice, style
+    else:
+        changes["nova_voice"], changes["nova_voice_style"] = voice, style
+    changes["personas"] = personas
+    changes["persona"] = target_id
+    target = next((p for p in all_personas(dict(settings, **changes)) if p["id"] == target_id), None)
+    if target is None:
+        changes["persona"] = ""
+        target = builtin_persona(dict(settings, **changes))
+    if target.get("voice"):
+        changes["voice"] = target["voice"]
+    if target.get("voice") or target.get("voice_style"):
+        changes["voice_style"] = target.get("voice_style", "")
+    return changes
+
+
+def persona_prompt(persona: dict | None) -> str:
+    if not persona or not persona.get("id"):
+        return load_persona()
+    name = persona.get("name") or NOVA_NAME
+    text = (persona.get("text") or "").strip() or f"Du bist {name}, eine hilfreiche KI für den Host."
+    return f"Du heißt {name}. Stell dich mit diesem Namen vor, nicht als Nova.\n\n{text}"
+
+
 def now_line(moment: datetime) -> str:
     return f"Jetzt ist {DAYS[moment.weekday()]}, {moment:%d.%m.%Y, %H:%M} Uhr."
 
 
-def system_prompt(facts: str, moment: datetime, artifacts: str = "") -> str:
-    parts = [load_persona(), RULES, "Antworte immer in der Sprache, in der der Host schreibt."]
+def system_prompt(facts: str, moment: datetime, artifacts: str = "", persona: dict | None = None) -> str:
+    parts = [persona_prompt(persona), RULES, "Antworte immer in der Sprache, in der der Host schreibt."]
     if facts:
         parts.append("WAS DU ÜBER DEN HOST WEISST (Gedächtnis):\n" + facts)
     if artifacts:
@@ -182,6 +260,17 @@ def chat_title(text: str) -> str:
     return line if len(line) <= TITLE_LENGTH else line[:TITLE_LENGTH - 1].rstrip() + "…"
 
 
+def clean_title(text: str) -> str:
+    """Titel, den die KI vorschlägt: erste Zeile, ohne Anführungszeichen, Markdown und Schlusspunkt."""
+    line = next((part for part in (text or "").splitlines() if part.strip()), "")
+    line = line.strip().strip("#*_`").strip()
+    for prefix in ("Titel:", "Title:"):
+        if line.lower().startswith(prefix.lower()):
+            line = line[len(prefix):].strip()
+    line = line.strip("\"'„“”‚‘’«»").rstrip(".!").strip()
+    return chat_title(line) if line else ""
+
+
 def _new_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S-") + os.urandom(2).hex()
 
@@ -196,6 +285,7 @@ class ChatLog:
         self.path = path
         self.folder = path.parent / "chats"
         self._chat: dict | None = None
+        self.persona = ""  # Kennung der Persönlichkeit, die neue Chats führt (leer: Nova)
 
     # --- Offener Chat ------------------------------------------------------------------
     @property
@@ -229,12 +319,13 @@ class ChatLog:
         data.setdefault("pinned", False)
         data.setdefault("summary", "")
         data.setdefault("summarized", 0)
+        data.setdefault("persona", "")
         return data
 
     def _blank(self) -> dict:
         now = datetime.now().isoformat(timespec="seconds")
         return {"id": _new_id(), "title": "", "created": now, "updated": now, "pinned": False, "messages": [],
-                "summary": "", "summarized": 0}
+                "summary": "", "summarized": 0, "persona": self.persona}
 
     def _load_active(self) -> dict:
         try:
@@ -278,6 +369,8 @@ class ChatLog:
             cut = len(chat["messages"]) - MAX_CHAT_MESSAGES
             del chat["messages"][:cut]
             chat["summarized"] = max(0, chat.get("summarized", 0) - cut)
+        if not chat["messages"][:-1]:  # erste Nachricht: mit wem dieser Chat geführt wird
+            chat["persona"] = self.persona
         if not chat["title"] and role == "user":
             chat["title"] = chat_title(text)
         chat["updated"] = datetime.now().isoformat(timespec="seconds")
@@ -322,7 +415,20 @@ class ChatLog:
         return found
 
     def rename(self, chat_id: str, title: str) -> None:
-        self._change(chat_id, title=chat_title(title))
+        self._change(chat_id, title=chat_title(title), named=True)  # von Hand benannt: die KI benennt nicht mehr um
+
+    def needs_name(self, chat_id: str) -> bool:
+        """Soll die KI diesem Chat einen Namen geben? Einmal, nach der ersten Antwort, solange niemand ihn benannt hat."""
+        chat = self.chat if chat_id == self.active_id else self._read(chat_id)
+        return bool(chat and not chat.get("named") and any(m["role"] == "nova" for m in chat["messages"]))
+
+    def auto_name(self, chat_id: str, title: str) -> bool:
+        cleaned = clean_title(title)
+        chat = self.chat if chat_id == self.active_id else self._read(chat_id)
+        if not cleaned or chat is None or chat.get("named"):
+            return False
+        self._change(chat_id, title=cleaned, named=True)
+        return True
 
     def pin(self, chat_id: str, pinned: bool) -> None:
         self._change(chat_id, pinned=bool(pinned))

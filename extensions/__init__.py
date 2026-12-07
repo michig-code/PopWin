@@ -42,6 +42,7 @@ class Extension:
 BUILTIN = (
     ("extensions.discord", "DiscordStream"),
     ("extensions.tts_for_windows", "TextToSpeechExtension"),
+    ("extensions.keystack", "KeyStackExtension"),
 )
 
 

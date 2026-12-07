@@ -246,6 +246,66 @@ und die Qt-Teile ohne Bildschirm.
 9. Alle Kategorien und Kacheln einmal durchklicken, keine Seite ist leer. In einer anderen Sprache
    (z. B. Englisch) sind alle Kacheln übersetzt.
 
+## 12. Taskbar-Ordner und Live-Bild (Branch claude/taskbar-ordner-livebild)
+
+1. Ordner anlegen auf drei Wegen: Rechtsklick auf eine App › „In Ordner …“ › „Neuer Ordner“; zwei Apps mit
+   Strg+Klick markieren › Rechtsklick › „Als Ordner gruppieren“; ein Icon auf die Mitte eines anderen ziehen und
+   halten, bis ein halb durchsichtiges Rechteck erscheint, dann loslassen. Zwischen zwei Icons bleibt es Umordnen.
+2. Chip (wie Browser-Tabgruppen): Klick klappt die Apps daneben auf (farbig unterstrichen) und wieder zu. Die Apps
+   laufen weiter. Eine Benachrichtigung einer App im Ordner steht als Zahl am Ordner.
+3. Rechtsklick auf den Ordner: Umbenennen, Name/Symbol/Zahl/nichts, Symbol, Farbe, Aussehen „Ordner-Icon“ (Mini-Icons,
+   Klick öffnet ein kleines Fenster mit den Apps), Ordner auflösen.
+4. Mehrere Bildschirme: Ordner erscheinen auf jeder Taskbar; mit „Ordner je Bildschirm“ (Einstellungen › Taskbar)
+   nur dort, wo sie angelegt wurden.
+5. Live-Bild: Rechtsklick auf eine App (z. B. Browser mit Video) › „Als Live-Bild anzeigen“. Das Bild läuft mit,
+   lässt sich verschieben und an den Rändern größer/kleiner ziehen (Seitenverhältnis bleibt).
+6. Klick aufs Bild: Leiste darüber. Pin-Symbol klicken: rotes / im Symbol, Bild nicht mehr immer oben; nochmal: wieder
+   oben, auch über einem Vollbild-Spiel. ✕ schließt nur das Bild. Doppelklick holt die App nach vorn.
+7. App mit Live-Bild minimieren (Titelleiste oder Taskbar-Klick): sie verschwindet, das Bild läuft weiter. Klick aufs
+   Taskbar-Icon holt sie an ihren Platz zurück. Tastenkürzel „Live-Bild des Fensters vorne“ unter Tastenkürzel belegbar.
+8. Sicherheit: App mit Live-Bild minimieren, dann PopWin beenden (und einmal im Task-Manager hart beenden): die App
+   kommt jeweils an ihren Platz zurück.
+
+## 13. Neu in 4.7 (Branch claude/ki-persoenlichkeiten)
+
+1. Live-Bild starten, Maus darüber: Leiste gleitet oben weich herein; Maus weg: nach kurzer Zeit gleitet sie weg.
+   Steht das Bild ganz oben am Bildschirm, liegt die Leiste oben im Bild.
+2. Ecken-Knopf in der Leiste: eckig → leicht rund → rund; das Bild selbst wird mit beschnitten. Zahnrad öffnet
+   Einstellungen › Taskbar › Live-Bild (dort auch Ecken, Immer oben, Einrasten, Verhalten wenn die App vorne ist).
+3. Maus an rechten, linken oder unteren Rand bzw. eine untere Ecke (auch knapp daneben): leuchtende Mini-Leiste
+   gleitet außen heraus; zu einer anderen Ecke wechseln → gleitet dort weich hin; weg vom Rand → gleitet weich weg.
+   Ziehen ändert die Größe, auch an der Ecke unten links.
+4. Bild nahe an einen Bildschirmrand ziehen und loslassen → rastet weich mit kleinem Abstand ein.
+5. Doppelklick aufs Bild (App vorne) → Bild abgedunkelt mit „Im Fenster geöffnet“; App minimieren oder andere App
+   anklicken → Schleier weg. Mit „Live-Bild ausblenden“ verschwindet es statt dessen und kommt danach wieder (läuft).
+6. Windows 10: Ecken trotzdem rund (PopWin schneidet das Fenster zu).
+6a. Live-Bild ziehen: Nur das Zielfeld, in dessen Bereich die Maus gerade ist (Ecke oder Rand-Mitte), erscheint als
+    Vorschau und gleitet beim Wechsel weich zum nächsten; in der Bildschirmmitte keins. Loslassen → gleitet hinein. Größe ändern (auch an den oberen Ecken) → die Ecke am Rand bleibt stehen.
+    Taskbar ein/aus, Auflösung ändern, PopWin neu starten → wieder in der Ecke. Leicht ziehen → bleibt; weiter → löst
+    sich. Umschalt beim Ziehen → frei ablegen. „Abstand zum Rand“ auf 0 → ganz bündig.
+6b. Über den linken/rechten äußeren Rand schieben → klappt zu einem Streifen mit Akzent-Pille ein; Maus drauf → kommt
+    heraus, Maus weg → nach 1 s wieder ein. Zwischen zwei Monitoren klappt nichts ein.
+6c. Auf einen zweiten Bildschirm mit anderer Skalierung ziehen → kein Springen, Bild scharf, Ecken stimmen. Kürzel
+    „Live-Bild in die nächste Ecke“ / „… auf den nächsten Bildschirm“ (unter Tastenkürzel belegen).
+7. KI-Persönlichkeiten: Persönlichkeit anlegen, oben im Nova-Panel auf den Namen klicken und wechseln; im Chat
+   „wechsle zu Nova“.
+8. KeyStack: Einstellungen › Erweiterungen › KeyStack an, „KeyStack öffnen“, KeyStack.json importieren, Kürzel testen.
+9. System › Anzeige: Größe auf 125 % → PopWin neu starten → alles größer.
+10. Überlastung: Einstellungen › Leistung › „Leistung jetzt prüfen …“ → Verbraucher, Priorität senken/Beenden mit
+    Rückfrage, KI-Einschätzung (Key der Suche). Teile von Windows und PopWin lassen sich nicht beenden.
+11. Papierkorb per Rechtsklick leeren → Taskbar bleibt klickbar. Mehrere Pakete importieren → Fenster passt auf den
+    Bildschirm und lässt sich ziehen.
+11a. Fenster-Regeln: Explorer maximiert schließen, neu öffnen, dann Ansicht › Optionen (Ordneroptionen),
+    Eigenschaften eines Ordners und Win+R → alle öffnen in ihrer normalen Größe; Explorer behält seinen Platz.
+11b. Vollbild-Spiel (z. B. Valorant): Alt+Tab, eine App öffnen/maximieren → liegt zwischen Topbar und Taskbar.
+    Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
+11c. Win+Umschalt+S: Topbar und Taskbar bleiben stehen, nichts springt, beide sind mit auf dem Screenshot.
+12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
+    Stürzt die ganze Reihe hart ab (nicht nur rote Tests): `python tests/find_crash.py` sucht die Testklasse, die den
+    Absturz verursacht, bis zum einzelnen Test (dauert 30–60 Minuten; ist die Klasse bekannt:
+    `python tests/find_crash.py --within ClockPlace`, etwa 10 Minuten). Bericht in `%TEMP%/popwin-find-crash.txt`, Absturzstapel in
+    `%TEMP%/popwin-test-crash.txt`.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

@@ -76,6 +76,16 @@ TOOLS = (
          "„ruhig und etwas langsamer“ oder „fröhlich, mit leichtem bayerischem Einschlag“. Leere Sprechweise heißt natürlich.",
          {"voice": (_STRING, "Name der Stimme, leer lässt sie"), "style": (_STRING, "Sprechweise, '-' setzt sie zurück"),
           "speak": (_BOOL, "Wahr schaltet das Vorlesen ein, falsch aus")}),
+    Tool("personas_list", FREE, "Sieht die Persönlichkeiten durch",
+         "Listet die KI-Persönlichkeiten, zu denen du wechseln kannst, und welche gerade aktiv ist.", {}),
+    Tool("switch_persona", FREE, "Wechselt die Persönlichkeit",
+         "Wechselt zu einer anderen KI-Persönlichkeit (Name aus personas_list). Gilt ab der nächsten Antwort, mit deren "
+         "Namen, Art und Stimme. Gedächtnis und Verlauf bleiben.",
+         {"name": (_STRING, "Name der Persönlichkeit, etwa Nova")}, ("name",)),
+    Tool("name_chat", FREE, "Benennt den Chat",
+         "Gibt dem jetzigen Chat einen Namen für den Verlauf. Nur, wenn der Host darum bittet; einen kurzen, treffenden "
+         "Namen (2 bis 5 Wörter, gern mit Emoji) denkst du dir selbst aus, wenn er keinen vorgibt.",
+         {"title": (_STRING, "Der neue Name")}, ("title",)),
     Tool("open_target", ASK, "Öffnet etwas", "Startet ein Programm oder öffnet eine Datei, einen Ordner oder eine Webadresse.",
          {"target": (_STRING, "Programmname, Pfad oder URL")}, ("target",)),
     Tool("focus_window", ASK, "Holt ein Fenster nach vorn", "Bringt das Fenster, dessen Titel den Text enthält, nach vorn.",
@@ -465,6 +475,29 @@ class Toolbox:
         settings = config.get("nova")
         return (f"Stimme {settings['voice']}, Sprechweise {settings['voice_style'] or 'natürlich'}, "
                 f"Vorlesen {'an' if settings['speak'] else 'aus'}. Gilt ab der nächsten Antwort.")
+
+    def t_personas_list(self) -> str:
+        from core import nova_brain
+        settings = self.ctx.config.get("nova")
+        active = nova_brain.active_persona(settings)["id"]
+        return "\n".join(f"{p['name']}{' (aktiv)' if p['id'] == active else ''}" for p in nova_brain.all_personas(settings))
+
+    def t_switch_persona(self, name: str) -> str:
+        from core import nova_brain
+        target = nova_brain.persona_by_name(nova_brain.all_personas(self.ctx.config.get("nova")), name)
+        if target is None:
+            raise ValueError(f"Eine Persönlichkeit {name} gibt es nicht. Sieh mit personas_list nach.")
+        self.on_main(lambda: self.ctx.nova.switch_persona(target["id"]))
+        return f"Ab der nächsten Antwort spricht {target['name']}."
+
+    def t_name_chat(self, title: str) -> str:
+        from core import nova_brain
+        cleaned = nova_brain.clean_title(title)
+        if not cleaned:
+            raise ValueError("Der Name ist leer.")
+        nova = self.ctx.nova
+        self.on_main(lambda: (nova.log.rename(nova.log.active_id, cleaned), nova.history_changed.emit()))
+        return f"Der Chat heißt jetzt „{cleaned}“."
 
     def t_change_popwin_setting(self, key: str, value: str) -> str:
         return self.on_main(lambda: ai_actions.apply_setting(self.ctx, key, value)) or f"{key} steht jetzt auf {value}."

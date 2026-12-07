@@ -1,5 +1,27 @@
 ﻿# Änderungen
 
+## 4.7.0
+
+- **Live-Bild:** Lass eine App als kleines, frei skalierbares Video oder Fenster weiterlaufen – sogar über Vollbild-Spielen und wenn die App minimiert ist, damit du nichts verpasst.
+- **Live-Bild sauber platzieren:** Beim Verschieben hilft dir ein Zielgitter, das Bild passgenau an Ecken oder Rändern einrasten zu lassen, damit es immer ordentlich sitzt und sich per Tastenkürzel oder über Bildschirme hinweg blitzschnell bewegen lässt.
+- **Live-Bild noch angenehmer:** Genieße flüssige Animationen beim Berühren mit der Maus, wähle eigene Eckenformen, verändere die Größe mit visueller Hilfe und erkenne sofort, wenn die Haupt-App aktiv ist.
+- **Ordner in der Taskbar:** Sortiere deine Apps in übersichtliche Ordner als farbige Chips oder Symbole, damit deine Taskbar aufgeräumt bleibt, Apps im Hintergrund weiterarbeiten und Nachrichten gebündelt ankommen.
+- **KI-Persönlichkeiten:** Erstelle eigene KI-Assistenten mit eigenem Namen, Stimme und Aussehen, wechsle sie mit einem Klick aus und lass Chats automatisch benennen.
+- **KeyStack ist eingebaut:** Starte Programme, Musik oder Webseiten ganz bequem mit hintereinandergeschalteten Tastenkürzeln und behalte über die Einstellungen die volle Kontrolle.
+- **Hinweis bei Überlastung:** Erhalte bei zu viel Auslastung eine kurze Warnung mit direktem Blick auf die größten Strom- und Speicherfresser, um diese sofort zu bremsen oder zu beenden.
+- **Größe der Oberfläche:** Passe die Ansicht aller PopWin-Fenster und Leisten stufenlos von 75 bis 200 % an deine Bedürfnisse an.
+- **Vollbild-Spiele:** Wechsle problemlos mit Alt+Tab aus Spielen heraus, ohne dass sich andere Apps störend in den Vordergrund drängen.
+- **Screenshots mit Win+Umschalt+S:** Nimm deinen Bildschirm auf, ohne dass PopWin-Leisten wegrutschen oder Fenster unkontrolliert springen.
+- **Fenster-Regeln:** Kleine Zusatzfenster und Einstellungen öffnen sich wieder in ihrer gewohnten, fehlerfreien Größe.
+- **Aufgeräumte Einstellungen:** Finde alle Optionen für Designs und Leisten nun übersichtlich und ohne doppelte Einträge oder Anzeigefehler.
+- Profitiere von einem stabilen Import-Fenster, das auf jeden Bildschirm passt und immer bedienbar bleibt.
+- Genieße eine deutlich höhere Stabilität, da das Programm nun noch zuverlässiger arbeitet und Programmierfehler bei der Speicherverwaltung behoben wurden.
+- Verhindere Abstürze beim Laden großer Vorschaubilder, wenn sich Fenster plötzlich schließen.
+- Klicke nach dem Leeren des Papierkorbs sofort wieder ungestört auf deine Taskbar.
+- Erlebe, dass Live-Bilder nach dem Minimieren zuverlässig weiterlaufen und nicht schwarz bleiben.
+- Verabschiede dich von Leistungsbremsen beim Beenden, da PopWin genutzte Windows-Dienste nun sauber und fehlerfrei freigibt.
+- Erlebe ein sauberes Schließen aller Elemente, inklusive der Uhr über der Taskbar-Mitte.
+
 ## 4.6.0
 
 - Ein neuer Musik-Player im modernen Stil sitzt in der Taskleiste: Er zeigt Bild und Titel, wächst per Klick butterweich zu einer großen Karte aus, lässt dich direkt im bunten Zeitstrahl spulen und passt die schmale Taskleiste automatisch an.

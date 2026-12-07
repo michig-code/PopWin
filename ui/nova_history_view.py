@@ -32,7 +32,7 @@ class ChatRow(QFrame):
     clicked = Signal(str)
     menu_wanted = Signal(str)
 
-    def __init__(self, chat: dict, active: bool):
+    def __init__(self, chat: dict, active: bool, speaker: str = ""):
         super().__init__(objectName="NovaChatRow")
         self.chat_id = chat["id"]
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -49,6 +49,8 @@ class ChatRow(QFrame):
         count = len(chat.get("messages", []))
         amount = i18n.translate("1 Nachricht") if count == 1 else i18n.translate("{} Nachrichten").replace("{}", str(count))
         facts = f"{when_text(chat.get('updated', ''))} · {amount}"
+        if speaker:  # mit einer anderen KI-Persönlichkeit als Nova geführt
+            facts += f" · {speaker}"
         if active:
             facts += " · " + i18n.translate("offen")
         box.addWidget(plain_label(facts, "Muted"))
@@ -104,8 +106,9 @@ class HistoryView(QWidget):
                 item.widget().hide()
                 item.widget().deleteLater()
         chats = self.nova.log.chats()
+        names = {p["id"]: p["name"] for p in self.nova.personas()} if hasattr(self.nova, "personas") else {}
         for chat in chats:
-            row = ChatRow(chat, chat["id"] == self.nova.log.active_id)
+            row = ChatRow(chat, chat["id"] == self.nova.log.active_id, names.get(chat.get("persona") or "", "") if chat.get("persona") else "")
             row.clicked.connect(self._open)
             row.menu_wanted.connect(self._menu)
             self.rows.insertWidget(self.rows.count() - 1, row)

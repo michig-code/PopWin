@@ -21,6 +21,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from core.dev import is_dev
 from core.version import REPO, VERSION
 
 log = logging.getLogger(__name__)
@@ -186,6 +187,9 @@ class UpdateChecker(QObject):
         self._running = False
 
     def check(self, manual: bool = False) -> None:
+        if is_dev():  # Entwickler-Build läuft auf seiner eigenen Version; Update-Popups wären nur Lärm
+            self.finished.emit("Entwickler-Build: Updates werden hier nicht gesucht.")
+            return
         if self._running or (not manual and not self.config.get("updates.auto_check")):
             return
         if not REPO:

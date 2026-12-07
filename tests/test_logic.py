@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 import unittest.mock
 import uuid
@@ -20,9 +21,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import faulthandler  # noqa: E402
+# Harter Absturz (Qt, Windows): Python-Stapel aller Threads samt laufendem Test in diese Datei; tests/find_crash.py liest sie.
+CRASH_LOG = open(Path(tempfile.gettempdir()) / "popwin-test-crash.txt", "w", encoding="utf-8")
+faulthandler.enable(file=CRASH_LOG, all_threads=True)
+
+import shiboken6  # noqa: E402
 import main as popwin_main
 import psutil
-from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QTime, QUrl
+from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QIcon, QFontMetricsF, QGuiApplication, QImage, QPainter, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox,
@@ -31,11 +38,11 @@ from PySide6.QtWidgets import (
 from win32com.client import Dispatch
 
 from config.config_manager import DEFAULTS, ConfigManager, _merge
-from core import theme_maker
+from core import nova_brain, theme_maker
 from core import win_api
 from core.app_index import App, AppIndex
 from core.media_controller import RECONNECT_AFTER, MediaController
-from core.monitor_manager import screen_key
+from core.monitor_manager import native_rect, screen_key
 from core.notifications import (
     Notice, app_name, format_age, from_filetime, local_image, parse_payload, read_notices, to_filetime, visible_notices,
 )
@@ -77,7 +84,7 @@ from ui.audio_mixer import AppRow
 from ui.stat_pages import CachePanel, LineChart, gigabytes
 from core.shell_hooks import KBDLLHOOKSTRUCT, VK_LWIN, VK_S, WM_KEYDOWN, ShellHooks
 from ui.audio_outputs import AudioOutputs
-from ui.taskbar import mark_y, pin_key_of_window, web_app_name
+from ui.taskbar import FOLD_HOLD_MS, FolderButton, mark_y, pin_key_of_window, web_app_name
 from ui.widgets import clear_icons
 from ui.pin_editor import TopItemsEditor
 from ui.quick_panel import QuickPanel
@@ -96,7 +103,7 @@ from ui.widgets.gallery import WidgetGallery
 from ui.widgets.metrics import CpuWidget, NetworkWidget, format_speed
 from ui.widgets.system import format_uptime
 from ui.widgets.time_widgets import format_stopwatch
-from ui.clock_place import PlacePicker
+from ui.clock_place import ClockPill, PlacePicker
 from ui import window_frame
 from core import updater
 from ui.update_dialog import UpdateDialog
@@ -122,6 +129,10 @@ from ui.search_actions import SpeechGate, VoiceInput
 from ui.widgets.notes import NotesWidget
 
 app = QApplication([])
+from core.main_thread_gc import MainThreadGC  # noqa: E402
+# Wie im Programm: Python räumt nur im Hauptthread auf. Sonst zerstörte der Vorschaubild-Thread Qt-Objekte früherer
+# Tests, während der Hauptthread Ereignisse verarbeitet (Absturz in Qt6Core.dll mitten in der ganzen Reihe).
+MAIN_THREAD_GC = MainThreadGC(app)
 CONTEXTS = []
 
 
@@ -144,6 +155,24 @@ def release_contexts(_cls=None) -> None:
 
 
 unittest.TestCase.tearDownClass = classmethod(release_contexts)
+
+
+def dispose(*widgets) -> None:
+    """Fenster eines Tests gleich am Ende abbauen, nicht erst mit der Klasse: Timer stoppen, abdocken, löschen.
+    Laufen sie weiter (die Topbar fragt jede Sekunde Windows ab), knallt es oft erst Tests später."""
+    from PySide6.QtCore import QTimer as _Timer
+    for widget in widgets:
+        if widget is None or not shiboken6.isValid(widget):
+            continue
+        for timer in widget.findChildren(_Timer):
+            timer.stop()
+        if hasattr(widget, "drop_pill"):
+            widget.drop_pill()
+        if getattr(widget, "_registered", False):
+            widget.undock()
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class TestClipboard:
@@ -189,9 +218,10 @@ explorer_app.STORE = Path(tempfile.mkdtemp()) / "explorer.json"  # Tests fassen 
 # Was Fenster oder Fokus des Nutzers träfe, auch von einem unsichtbaren Desktop aus: AppBars teilen den Platz der ganzen Sitzung.
 for _name, _stub in (("appbar_register", lambda *a: None), ("appbar_remove", lambda *a: None),
                      ("appbar_set_pos", lambda hwnd, edge, monitor, thickness, current=None: tuple(monitor)),
-                     ("force_foreground", lambda *a: None), ("set_zorder", lambda *a: None), ("move_desktop_icon", lambda *a: None),
+                     ("force_foreground", lambda *a: None), ("set_zorder", lambda *a: None), ("set_corners", lambda *a: True), ("move_desktop_icon", lambda *a: None),
                      ("desktop_command", lambda *a: None), ("send_keys", lambda *a: None), ("own_by_desktop", lambda *a: True),
-                     ("shell_open", lambda *a: True), ("watch_foreground", lambda callback: 0)):  # kein Test startet je ein echtes Programm, eine Datei oder Webseite
+                     ("shell_open", lambda *a: True), ("watch_foreground", lambda callback: 0),
+                     ("watch_new_windows", lambda callback: 0), ("watch_move_end", lambda callback: 0)):  # kein Test startet je ein echtes Programm, eine Datei oder Webseite
     setattr(win_api, _name, _stub)
 # Registry, Aufgabenplanung und Fenster-Hooks des Nutzers bleiben unberührt; die echten Funktionen prüfen eigene Tests mit Attrappen.
 REAL_WIN_API = {name: getattr(win_api, name) for name in (
@@ -201,7 +231,8 @@ for _name, _stub in (("suppress_secondary_taskbars", lambda: False), ("restore_s
                      ("install_logon_task", lambda *a: False), ("remove_logon_task", lambda: None),
                      ("ensure_logon_task", lambda *a: None), ("watch_window_changes", lambda callback, known: 0),
                      ("_in_background", lambda job, *a: None), ("_schtasks", lambda *a: False),
-                     ("fullscreen_present", lambda monitor: False)):
+                     ("fullscreen_present", lambda monitor: False), ("normal_app_in_front", lambda monitor: False),
+                     ("fill_monitor", lambda hwnd, monitor: None)):
     setattr(win_api, _name, _stub)
 import core.brightness as _brightness  # noqa: E402
 # Kein Test fragt echte Bildschirme ab oder stellt ihre Helligkeit um (WMI und DDC/CI).
@@ -2583,6 +2614,91 @@ class SetupFolder(unittest.TestCase):
         self.assertEqual(arguments, r'--elevated "C:\Program Files\PopWin" --desktop --no-launch')
 
 
+class NovaPersonas(unittest.TestCase):
+    """Mehrere KI-Persönlichkeiten statt nur Nova, und Chats, die die KI selbst benennt."""
+
+    def setUp(self):
+        self.ctx = ResetContext()
+        self.nova = self.ctx.nova
+        self.ctx.config.set("nova.personas", [{"id": "m1", "name": "Max", "text": "Du bist Max, ein knurriger Pirat.",
+                                                "voice": "Charon", "voice_style": "rau", "color": "#E5484D",
+                                                "symbol": "⚡"}])
+
+    def test_prompt_uses_the_chosen_persona(self):
+        settings = self.ctx.config.get("nova")
+        self.assertEqual(nova_brain.active_persona(settings)["name"], "Nova")
+        max_ = nova_brain.persona_by_name(nova_brain.all_personas(settings), "max")
+        prompt = nova_brain.system_prompt("", datetime(2026, 1, 1), persona=max_)
+        self.assertIn("Du heißt Max", prompt)
+        self.assertIn("Pirat", prompt)
+        self.assertNotIn(nova_brain.default_persona()[:40], prompt)
+        self.assertIsNone(nova_brain.persona_by_name(nova_brain.all_personas(settings), "Lara"))
+
+    def test_switching_changes_name_voice_and_panel_title(self):
+        self.ctx.config.set("nova.voice", "Zephyr")
+        result = self.nova.toolbox.t_switch_persona("max")
+        self.assertIn("Max", result)
+        settings = self.ctx.config.get("nova")
+        self.assertEqual(settings["persona"], "m1")
+        self.assertEqual((settings["voice"], settings["voice_style"]), ("Charon", "rau"))
+        self.assertEqual(settings["nova_voice"], "Zephyr")  # Novas Stimme gemerkt
+        self.assertIn("Max", self.ctx.nova_panel.title.text())
+        self.nova.toolbox.t_switch_persona("Nova")
+        settings = self.ctx.config.get("nova")
+        self.assertEqual((settings["persona"], settings["voice"]), ("", "Zephyr"))
+        self.assertIn("Nova", self.ctx.nova_panel.title.text())
+
+    def test_chat_remembers_persona_and_gets_a_name(self):
+        self.nova.switch_persona("m1")
+        log = self.nova.log
+        log.new()
+        log.add("user", "wie wird das wetter morgen in münchen")
+        self.assertEqual(log.chat["persona"], "m1")
+        self.assertFalse(log.needs_name(log.active_id))  # erst nach der ersten Antwort
+        log.add("nova", "Sonnig, Käpt'n!")
+        self.assertTrue(log.needs_name(log.active_id))
+        self.assertTrue(log.auto_name(log.active_id, '"☀️ Wetter in München."'))
+        self.assertEqual(log.chat["title"], "☀️ Wetter in München")
+        self.assertFalse(log.needs_name(log.active_id))
+        self.nova.toolbox.on_main = lambda fn: fn()
+        self.nova.toolbox.t_name_chat("Piratenwetter")  # auf Zuruf: auch nach dem automatischen Namen
+        self.assertEqual(log.chat["title"], "Piratenwetter")
+        self.assertFalse(log.auto_name(log.active_id, "Anderes"))  # von Hand/auf Zuruf benannt bleibt
+
+    def test_settings_lists_and_switches_personas(self):
+        window = SettingsWindow(self.ctx)
+        self.assertEqual(window.persona_active.count(), 2)
+        window.persona_active.setCurrentIndex(window.persona_active.findData("m1"))
+        self.assertEqual(self.ctx.config.get("nova.persona"), "m1")
+        window._persona_new()
+        self.assertEqual(len(self.ctx.config.get("nova.personas")), 2)
+        window._persona_delete()
+        self.assertEqual(len(self.ctx.config.get("nova.personas")), 1)
+
+    def test_persona_group_does_not_overlap(self):
+        window = SettingsWindow(self.ctx)
+        window.resize(1100, 800)
+        window.open_named("Persönlichkeit")
+        window.show()
+        for persona_id in ("", "m1", ""):  # Wechsel Nova ↔ eigene darf die Höhe nicht durcheinanderbringen
+            window.persona_pick.setCurrentIndex(window.persona_pick.findData(persona_id))
+            QApplication.processEvents()
+            text = window.persona_text
+            self.assertTrue(text.isVisible())
+            self.assertEqual(text.isEnabled(), bool(persona_id))
+            box = text.parentWidget()
+            rows = [w for w in box.findChildren(QWidget) if w.parentWidget() is box and w.isVisible()]
+            rects = sorted((w.geometry() for w in rows), key=lambda r: r.top())
+            for upper, lower in zip(rects, rects[1:]):
+                if upper.left() < lower.right() and lower.left() < upper.right():  # gleiche Spalte
+                    self.assertLessEqual(upper.top(), lower.top())
+            self.assertGreaterEqual(min(w.geometry().top() for w in rows if w is not text and w.geometry().top() > text.geometry().top()),
+                                    text.geometry().bottom())
+        titles = [g.title() for g in window.findChildren(QGroupBox)]
+        self.assertTrue(any("&&" in title for title in titles))  # „&“ verdoppelt, sonst schluckt Qt es
+        window.close()
+
+
 class NovaSpace(unittest.TestCase):
     def setUp(self):
         self.ctx = ResetContext()
@@ -2858,6 +2974,495 @@ class LightMode(unittest.TestCase):
         self.assertEqual(hints.colorScheme(), Qt.ColorScheme.Dark)
 
 
+class TaskbarFolders(unittest.TestCase):
+    def setUp(self):
+        pixmap = QPixmap(8, 8)
+        pixmap.fill(QColor("teal"))
+        patcher = unittest.mock.patch.object(Dock, "_icon", lambda _self, _group: QIcon(pixmap))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_fold_keeps_members_together_at_the_first(self):
+        from core import taskbar_folders as tf
+        folder = {"id": "f1", "members": ["b", "d"]}
+        self.assertEqual(tf.fold(["a", "b", "c", "d", "e"], [folder]), ["a", "folder:f1", "b", "d", "c", "e"])
+        self.assertEqual(tf.fold(["a", "c"], [folder]), ["a", "c"])  # kein Mitglied da: kein Ordner
+
+    def test_group_add_remove_and_caption(self):
+        from core import taskbar_folders as tf
+        folders, fid = tf.group([], ["a", "b"], "screen1")
+        self.assertEqual(folders[0]["members"], ["a", "b"])
+        folders, same = tf.group(folders, ["c", "a"])  # a steckt schon drin: c kommt dazu
+        self.assertEqual((same, folders[0]["members"]), (fid, ["a", "b", "c"]))
+        folders = tf.remove_members(folders, ["a", "b", "c"])
+        self.assertEqual(folders, [])  # leer: weg
+        folder = tf.new_folder(["x"], "Spiele")
+        self.assertEqual([tf.caption(dict(folder, label=l), 3) for l in tf.LABELS], ["Spiele", "★", "3", ""])
+        mine = dict(folder, screen="links")
+        self.assertEqual(tf.visible_folders([mine], "rechts", per_monitor=True), [])
+        self.assertEqual(tf.visible_folders([mine], "rechts", per_monitor=False), [mine])
+
+    def test_taskbar_hides_members_and_sums_badges(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb", "Cc"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
+        dock.group_keys(keys[:2])
+        folder_buttons = [b for b in dock._buttons.values() if isinstance(b, FolderButton)]
+        self.assertEqual(len(folder_buttons), 1)
+        chip = folder_buttons[0]
+        self.assertTrue(all(dock._buttons[k].isHidden() for k in keys[:2]))  # zugeklappt
+        shown = [k for k in dock._shown_keys() if k == chip.key or k in keys]
+        self.assertEqual(shown, [chip.key, keys[2]])
+        dock._buttons[keys[0]].badge_number, dock._buttons[keys[1]].badge_number = 2, 3
+        dock._sum_folders()
+        self.assertEqual(chip.badge, "5")
+        chip.click()  # aufklappen
+        self.assertFalse(dock._buttons[keys[0]].isHidden())
+        self.assertIsNotNone(dock._buttons[keys[0]].folder_color)
+        dock.hide()
+
+    def test_collapsing_never_shows_the_apps_full_size_again(self):
+        ctx = ResetContext()
+        ctx.config.data["animations"]["enabled"] = True
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\\Apps\\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
+        dock.group_keys(keys)
+        fid = ctx.config.get("taskbar.folders")[0]["id"]
+        dock.set_folder(fid, collapsed=False)
+        seen = []  # (versteckt?, Icon-Größe) jeder App bei jeder Änderung
+        for key in keys:
+            button = dock._buttons[key]
+            original = button.setIconSize
+            button.setIconSize = lambda size, b=button, o=original: (seen.append((b.isHidden(), size.width())), o(size))
+        with unittest.mock.patch("ui.taskbar.duration_of", return_value=60):
+            dock.collapse_folder(fid)
+            end = time.monotonic() + 1
+            while time.monotonic() < end and not ctx.config.get("taskbar.folders")[0]["collapsed"]:
+                QApplication.processEvents()
+                time.sleep(0.01)
+        size = dock._icon_size()
+        self.assertTrue(ctx.config.get("taskbar.folders")[0]["collapsed"])
+        shrunk = next(i for i, entry in enumerate(seen) if entry[1] < size)
+        self.assertNotIn((False, size), seen[shrunk:])  # einmal kleiner geworden, nie wieder sichtbar in voller Größe
+        dock.hide()
+
+    def test_expanding_grows_from_small_without_a_full_size_flash(self):
+        ctx = ResetContext()
+        ctx.config.data["animations"]["enabled"] = True
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\\Apps\\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.show()
+        dock.refresh(force=True)
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
+        dock.group_keys(keys)
+        fid = ctx.config.get("taskbar.folders")[0]["id"]
+        from PySide6.QtCore import QTimer
+        widths = []
+        button = dock._buttons[keys[0]]
+        timer = QTimer(interval=5)
+        timer.timeout.connect(lambda: widths.append(button.width() if not button.isHidden() else None))
+        timer.start()
+        with unittest.mock.patch("ui.taskbar.duration_of", return_value=120):
+            dock.expand_folder(fid)
+            widths.append(button.width() if not button.isHidden() else None)
+            end = time.monotonic() + 1
+            while time.monotonic() < end and getattr(dock, "_growing_folder", False) is not False:
+                QApplication.processEvents()
+                time.sleep(0.005)
+        timer.stop()
+        shown = [w for w in widths if w is not None]
+        self.assertLess(shown[0], button.width() / 2)  # beginnt klein, nicht in voller Größe
+        self.assertEqual(button.iconSize().width(), dock._icon_size())
+        dock.hide()
+
+    def test_holding_over_an_icon_marks_it_as_folder_target(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.refresh(force=True)
+        first, second = [b for k, b in dock._buttons.items() if k in ("aa.exe", "bb.exe", "cc.exe")]
+        dock._dragged = first
+        slots = {first.key: 0, second.key: 600, "rand": 1200}
+        self.assertTrue(dock._fold_check(first, 600, slots))  # genau über der Mitte des zweiten
+        dock._fold_ready()
+        self.assertEqual(dock._fold_target, second.key)
+        self.assertFalse(dock._fold_check(first, 0, slots))  # wieder weg: Umordnen geht weiter
+        self.assertIsNone(dock._fold_target)
+        dock.hide()
+
+    def test_fold_hint_keeps_the_dragged_icon_in_hand(self):
+        ctx = ResetContext()
+        windows = [types.SimpleNamespace(hwnd=i, title=name, exe=rf"C:\Apps\{name}.exe", pid=10 + i, main_pid=10 + i,
+                                         popwin_app="", app_id="", aumid="") for i, name in enumerate(("Aa", "Bb", "Cc"), 1)]
+        ctx.windows = lambda: windows
+        dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock._windows_here = lambda: windows
+        dock.show()
+        dock.refresh(force=True)
+        QApplication.processEvents()
+        first, second, _third = [b for k, b in dock._buttons.items() if k in ("aa.exe", "bb.exe", "cc.exe")]
+        grab = first.mapToGlobal(QPoint(0, 0)).x()
+        target = second.mapToGlobal(QPoint(0, 0)).x()
+        with unittest.mock.patch.object(dock, "_left_held", return_value=True):
+            dock.drag_task(first, grab + 5, grab)
+            dock.drag_task(first, target, grab)  # genau über dem zweiten Icon halten, ohne weiterzubewegen
+            held = first.x()
+            dock._fold_ready()  # Rechteck erscheint
+            for _ in range(10):
+                QApplication.processEvents()
+            self.assertEqual(first.x(), held)  # das gezogene Icon bleibt in der Hand
+            self.assertEqual(dock._fold_target, second.key)
+        self.assertLessEqual(FOLD_HOLD_MS, 300)
+        dock.hide()
+
+
+class LiveViewTest(unittest.TestCase):
+    def setUp(self):
+        self.ctx = ResetContext()
+        self.folder = Path(tempfile.mkdtemp())
+        self.minimized = False
+        patches = [unittest.mock.patch.object(win_api, "is_window", return_value=True),
+                   unittest.mock.patch.object(win_api, "thumbnail_register", return_value=7),
+                   unittest.mock.patch.object(win_api, "thumbnail_fill", return_value=(400, 225)),
+                   unittest.mock.patch.object(win_api, "thumbnail_source_size", return_value=(1600, 900)),
+                   unittest.mock.patch.object(win_api, "thumbnail_unregister"),
+                   unittest.mock.patch.object(win_api, "window_exe", return_value=r"C:\Apps\Video.exe"),
+                   unittest.mock.patch.object(win_api, "is_minimized", side_effect=lambda _h: self.minimized),
+                   unittest.mock.patch.object(win_api, "park_window", side_effect=lambda h: {"hwnd": h, "rect": [0, 0, 9, 9],
+                                                                                             "maximized": False}),
+                   unittest.mock.patch.object(win_api, "unpark_window"),
+                   unittest.mock.patch.object(win_api, "set_zorder"),
+                   unittest.mock.patch("core.parking.PARK_FILE", self.folder / "geparkt.json")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_live_view_keeps_ratio_and_parks_instead_of_minimizing(self):
+        from core import parking
+        from ui.live_view import LiveViews, fit_size
+        self.assertEqual(fit_size((1600, 900), 400).height(), 225)
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(42))
+        view = views.views[42]
+        self.assertEqual((view.width(), view.height()), (400, 225))
+        self.minimized = True
+        view._check()  # App wurde minimiert: statt dessen geparkt, das Bild läuft weiter
+        self.assertTrue(views.is_parked(42))
+        self.assertEqual(parking.load(self.folder / "geparkt.json")[0]["hwnd"], 42)
+        views.parked[42]["rect"] = [5, 5, 50, 50]  # alter Platz vor dem ersten Parken
+        view._check()  # wieder minimiert (z. B. per Alt+Tab hervorgeholt): erneut parken, alten Platz behalten
+        self.assertEqual(win_api.park_window.call_count, 2)
+        self.assertEqual(views.parked[42]["rect"], [5, 5, 50, 50])
+        views.close(42)
+        win_api.unpark_window.assert_called_once()
+        self.assertEqual(parking.load(self.folder / "geparkt.json"), [])
+        self.assertIn("c:\\apps\\video.exe", self.ctx.config.get("live_view.places"))
+
+    def test_live_view_wakes_a_frozen_picture_after_start(self):
+        from ui.live_view import LiveViews
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(43))
+        win_api.thumbnail_fill.reset_mock()
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:  # die Weck-Timer laufen ab
+            QApplication.processEvents()
+            time.sleep(0.02)
+        rects = {call.args[1] for call in win_api.thumbnail_fill.call_args_list}
+        self.assertGreaterEqual(len(rects), 2)  # erst 1 px kleiner, dann richtig: wie Größe ändern
+        self.assertGreaterEqual(win_api.thumbnail_register.call_count, 2)  # einmal neu eingehängt
+        views.close(43)
+
+    def test_live_view_takes_the_shape_of_the_app(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("live_view.places", {"c:\\apps\\video.exe": [50, 50, 400, 400]})
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(44))
+        view = views.views[44]
+        self.assertEqual((view.x(), view.width(), view.height()), (50, 400, 225))  # Platz gemerkt, Form von der App
+        win_api.thumbnail_source_size.return_value = (1000, 1000)  # App wurde quadratisch (etwa geparkt)
+        view._wake()
+        self.assertEqual((view.width(), view.height()), (400, 400))
+        views.close(44)
+
+    def test_parked_window_keeps_its_maximized_size(self):
+        size = win_api.park_size
+        if isinstance(size, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei
+            source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+            space: dict = {}
+            exec(source[source.index("def park_size"):source.index("def park_window")], space)
+            size = space["park_size"]
+        self.assertEqual(size(True, (100, 100, 900, 700), (0, 40, 1920, 1040)), (1920, 1000))
+        self.assertEqual(size(False, (100, 100, 900, 700), (0, 40, 1920, 1040)), (800, 600))
+        self.assertEqual(size(True, (100, 100, 900, 700), None), (800, 600))
+
+    def test_park_spot_keeps_a_strip_on_the_rightmost_screen(self):
+        spot = getattr(win_api.park_spot, "__wrapped__", None) or win_api.park_spot
+        if isinstance(spot, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei
+            source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+            code = source[source.index("def park_spot"):source.index("def park_window")]
+            space = {"PARK_VISIBLE": 1}
+            exec(code, space)
+            spot = space["park_spot"]
+        self.assertEqual(spot([(0, 0, 1920, 1080), (1920, 200, 3840, 1280)], 50), (3839, 200))
+        self.assertEqual(spot([(0, 0, 1920, 1080)], 5000), (1919, 960))
+        self.assertEqual(spot([], 30), (None, 30))
+
+    def test_bar_toggles_on_top_with_red_slash(self):
+        from ui.live_view import LiveViews
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        view._single_click()
+        self.assertTrue(view.bar.isVisible())
+        view.bar.pin.click()
+        self.assertFalse(view.on_top)
+        self.assertFalse(view.bar.pin.on)  # rotes / im Symbol
+        self.assertFalse(bool(view.windowFlags() & Qt.WindowType.WindowStaysOnTopHint))
+        view.bar.pin.click()
+        self.assertTrue(view.on_top)
+        views.close_all()
+
+
+    def test_snap_rect_snaps_to_edges_and_corners(self):
+        from PySide6.QtCore import QRect
+        from ui.live_view import snap_rect
+        area = QRect(0, 0, 1920, 1040)
+        self.assertEqual(snap_rect(QRect(5, 500, 400, 225), area).topLeft(), QRect(12, 500, 1, 1).topLeft())
+        corner = snap_rect(QRect(1500, 800, 400, 225), area)  # rechts unten: beide Kanten
+        self.assertEqual((corner.right(), corner.bottom()), (1919 - 12, 1039 - 12))
+        self.assertEqual(snap_rect(QRect(700, 400, 400, 225), area), QRect(700, 400, 400, 225))  # Mitte bleibt
+
+    def test_corners_setting_cycles_and_applies_to_all_views(self):
+        from ui.live_view import LiveViews, next_corners
+        self.assertEqual([next_corners(k) for k in ("square", "small", "round", "?")], ["small", "round", "square", "round"])
+        with unittest.mock.patch.object(win_api, "set_corners", return_value=True) as corners:
+            views = LiveViews(self.ctx)
+            views.show(42)
+            view = views.views[42]
+            self.assertEqual(corners.call_args.args[1], "round")
+            view.cycle_corners()  # Knopf in der Leiste
+            self.assertEqual(self.ctx.config.get("live_view.corners"), "square")
+            self.assertEqual(corners.call_args.args[1], "square")
+            self.assertEqual(view.bar.corners.kind, "square")
+            self.ctx.config.set("live_view.corners", "small")  # aus den Einstellungen
+            self.assertEqual(view.corners, "small")
+            views.close_all()
+
+    def test_bar_slides_in_on_hover_and_away_after_leaving(self):
+        from ui.live_view import BAR_HIDE_MS, BAR_POLL_MS, LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        cursor = {"pos": view.geometry().center()}
+        with unittest.mock.patch("ui.live_view.QCursor.pos", side_effect=lambda: cursor["pos"]):
+            view.enterEvent(None)
+            self.assertTrue(view.bar.shown)
+            self.assertLess(view.bar.geometry().bottom(), view.geometry().top())  # über dem Bild
+            for _ in range(BAR_HIDE_MS // BAR_POLL_MS + 2):  # Maus bleibt: Leiste bleibt
+                view.bar._follow_mouse()
+            self.assertTrue(view.bar.isVisible())
+            cursor["pos"] = view.geometry().bottomRight() + QPoint(300, 300)
+            for _ in range(BAR_HIDE_MS // BAR_POLL_MS + 2):
+                view.bar._follow_mouse()
+            self.assertFalse(view.bar.isVisible())
+        views.close_all()
+
+    def test_grip_marks_the_edge_under_the_mouse(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        self.assertEqual(view._edge(QPoint(view.width() - 2, view.height() - 2)), "corner")
+        self.assertEqual(view._edge(QPoint(2, view.height() - 2)), "corner_left")
+        self.assertEqual(view._edge(QPoint(view.width() - 15, view.height() - 28)), "corner")  # knapp daneben zählt
+        self.assertEqual(view._edge(QPoint(view.width() - 15, 100)), "right")
+        self.assertEqual(view._edge(QPoint(200, 100)), "")  # Mitte: verschieben
+        grip = view.grip
+        grip.show_for("corner")
+        self.assertTrue(grip.isVisible())
+        corner = view.frameGeometry().bottomRight()
+        self.assertTrue(grip.geometry().contains(corner))  # sitzt an der Ecke ...
+        self.assertGreater(grip.geometry().right(), corner.x())  # ... und ragt außen heraus
+        grip.show_for("left")  # andere Stelle: alte zurück, neue heraus
+        self.assertEqual(grip.edge, "left")
+        self.assertLess(grip.geometry().right(), view.frameGeometry().left())
+        grip.show_for("")  # Maus weg vom Rand
+        self.assertFalse(view.grip.isVisible())
+        views.close_all()
+
+    def test_anchor_zone_and_tuck_math(self):
+        from PySide6.QtCore import QRect, QSize
+        from ui.live_view import anchor_of, anchor_rect, next_corner, tuck_side, tucked_rect, zone_at
+        area, size = QRect(0, 40, 1920, 1000), QSize(400, 225)
+        self.assertEqual(anchor_rect("bottom_right", size, area, 8), QRect(1512, 807, 400, 225))
+        self.assertEqual(anchor_rect("top_left", size, area, 0).topLeft(), QPoint(0, 40))
+        self.assertEqual(anchor_rect("top", size, area, 8).x(), 760)  # Rand-Mitte: waagerecht mittig
+        self.assertEqual(zone_at(QPoint(1900, 1030), area), "bottom_right")
+        self.assertEqual(zone_at(QPoint(960, 50), area), "top")
+        self.assertEqual(zone_at(QPoint(960, 540), area), "")  # Mitte bleibt frei
+        self.assertEqual(anchor_of(QRect(1512, 807, 400, 225), area, 8), "bottom_right")
+        self.assertEqual(anchor_of(QRect(700, 807, 400, 225), area, 8), "")
+        self.assertEqual(tuck_side(QRect(-250, 300, 400, 225), area), "left")
+        self.assertEqual(tuck_side(QRect(-100, 300, 400, 225), area), "")
+        self.assertEqual(tucked_rect(QRect(-250, 300, 400, 225), area, "left").x(), -400 + 14)
+        self.assertEqual(next_corner("bottom_right"), "bottom_left")
+        self.assertEqual(next_corner(""), "bottom_right")
+
+    def _live(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        area = view.screen().availableGeometry()
+        view.setGeometry(area.center().x() - 160, area.center().y() - 90, 320, 180)
+        return views, view, area
+
+    def _drag(self, view, start, end, press=None):
+        from PySide6.QtGui import QMouseEvent
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        local = lambda p: QPointF(view.mapFromGlobal(p))
+        with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=end), \
+                unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", return_value=view.screen()):
+            view.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, local(press or start), QPointF(press or start),
+                                             left, left, Qt.KeyboardModifier.NoModifier))
+            for step in (0.3, 0.7, 1.0):
+                point = start + (end - start) * step
+                view.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, local(point), QPointF(point), none, left,
+                                                Qt.KeyboardModifier.NoModifier))
+            view.mouseReleaseEvent(QMouseEvent(QEvent.Type.MouseButtonRelease, local(end), QPointF(end), left, none,
+                                               Qt.KeyboardModifier.NoModifier))
+
+    def test_drop_on_zone_anchors_and_resizing_keeps_the_corner(self):
+        from ui.live_view import anchor_rect
+        views, view, area = self._live()
+        self._drag(view, view.geometry().center(), QPoint(area.right() - 10, area.bottom() - 10))
+        self.assertEqual(view.anchor, "bottom_right")
+        self.assertEqual(view.geometry(), anchor_rect("bottom_right", view.size(), area, 8))
+        corner = view.geometry().bottomRight()
+        view._resize_by(view.geometry(), "corner_tl", QPoint(-80, -45))  # oben links größer ziehen
+        self.assertGreater(view.width(), 320)
+        self.assertEqual(view.geometry().bottomRight(), corner)  # die Ecke bleibt stehen
+        self.ctx.config.set("live_view.gap", 0)  # bündig
+        self.assertEqual(view.geometry().bottomRight(), area.bottomRight())
+        views.close_all()
+
+    def test_only_the_zone_under_the_mouse_is_previewed(self):
+        from PySide6.QtCore import QRectF
+        from ui.live_view import anchor_rect
+        views, view, area = self._live()
+        zones = view.zones
+        zones.show_on(area, view.size(), 8, "bottom_right")
+        self.assertTrue(zones.isVisible())
+        self.assertEqual(zones.shown_rect, QRectF(anchor_rect("bottom_right", view.size(), area, 8)
+                                                  .translated(-area.topLeft())))
+        zones.show_on(area, view.size(), 8, "top_left")  # anderer Bereich: nur dessen Vorschau
+        self.assertEqual((zones.hot, zones.shown_rect.topLeft()), ("top_left", QPointF(8, 8)))
+        zones.show_on(area, view.size(), 8, "")  # freie Mitte: nichts
+        self.assertFalse(zones.isVisible())
+        views.close_all()
+
+    def test_anchored_view_holds_until_dragged_further_and_is_remembered(self):
+        views, view, area = self._live()
+        view.anchor_to("top_left", view.screen())
+        before = view.geometry()
+        center = before.center()
+        self._drag(view, center, center + QPoint(10, 5))  # nur ein bisschen: bleibt
+        self.assertEqual((view.anchor, view.geometry()), ("top_left", before))
+        self.ctx.config.set("live_view.zones", False)  # frei ablegen, ohne Zielfeld
+        self._drag(view, center, center + QPoint(80, 60))  # weiter gezogen: löst sich und folgt der Maus
+        self.assertEqual(view.anchor, "")
+        self.assertEqual(view.geometry().topLeft(), before.topLeft() + QPoint(80, 60))
+        view.anchor_to("top_left", view.screen())
+        views.close(42)
+        place = self.ctx.config.get("live_view.places")["c:\\apps\\video.exe"]
+        self.assertEqual(place["anchor"], "top_left")
+        views.show(42)
+        self.assertEqual(views.views[42].anchor, "top_left")  # nach dem Neustart wieder verankert
+        views.close_all()
+
+    def test_pushed_over_the_edge_tucks_and_hover_brings_it_back(self):
+        views, view, area = self._live()
+        # Nur ein Bildschirm: Steht links daneben ein weiterer Monitor, läge die Mitte des Bilds nach dem Verschieben
+        # schon dort, und view.screen() wäre der linke Monitor.
+        screen = view.screen()
+        alone = lambda point: screen if screen.geometry().contains(point) else None
+        with unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", side_effect=alone), \
+                unittest.mock.patch.object(view, "screen", return_value=screen):
+            view.move(area.left() - 220, area.center().y())
+            view._drop("", view.geometry().center())
+            self.assertEqual(view.tucked, "left")
+            self.assertEqual(view.geometry().right(), area.left() + 14 - 1)  # nur ein Streifen sichtbar
+            self.assertEqual(view._edge(QPoint(view.width() - 5, 50)), "")  # Streifen verschiebt nur
+            view.enterEvent(None)
+            self.assertEqual(view.x(), area.left() + 8)
+            with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=QPoint(area.right(), area.bottom())):
+                view._maybe_fold()
+            self.assertEqual(view.geometry().right(), area.left() + 14 - 1)
+        views.close_all()
+
+    def test_shortcut_moves_the_view_to_the_next_corner(self):
+        views, view, area = self._live()
+        view.anchor_to("bottom_right", view.screen())
+        views.next_corner()
+        self.assertEqual(view.anchor, "bottom_left")
+        self.assertEqual(view.x(), area.left() + 8)
+        views.next_screen()  # nur ein Bildschirm: bleibt
+        self.assertEqual(view.anchor, "bottom_left")
+        views.close_all()
+
+    def test_gear_in_bar_opens_live_view_settings(self):
+        from ui.live_view import LiveViews
+        self.ctx.open_settings_at = unittest.mock.Mock()
+        views = LiveViews(self.ctx)
+        views.show(42)
+        views.views[42].open_settings()
+        self.ctx.open_settings_at.assert_called_once_with("Live-Bild")
+        views.close_all()
+
+    def test_front_app_dims_the_view_or_hides_it(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        front = {"hwnd": 0}
+        with unittest.mock.patch.object(win_api, "foreground_window", side_effect=lambda: front["hwnd"]):
+            views = LiveViews(self.ctx)
+            views.show(42)
+            view = views.views[42]
+            front["hwnd"] = 42  # Doppelklick: echte App vorne
+            view._check()
+            self.assertTrue(view.veil.isVisible())
+            self.assertTrue(view.isVisible())
+            front["hwnd"] = 7  # weggeklickt
+            view._check()
+            self.assertFalse(view.veil.isVisible())
+            self.ctx.config.set("live_view.when_front", "hide")
+            front["hwnd"] = 42
+            view._check()
+            self.assertFalse(view.isVisible())
+            front["hwnd"] = 7
+            view._check()
+            self.assertTrue(view.isVisible())
+            views.close_all()
+
+
 class TaskbarIcons(unittest.TestCase):
     """Welches Icon ein Fenster bekommt, in der Reihenfolge der Windows-Taskleiste."""
 
@@ -2914,6 +3519,7 @@ class TaskbarIcons(unittest.TestCase):
         icon, _ = self.resolve({"target": "", "name": "", "windows": [window]}, "never")
         self.assertFalse(icon.isNull())
 
+    @unittest.skipUnless(sys.platform == "win32", "liest echte Icon-Ressourcen über Windows")
     def test_generic_icon_is_recognised(self):
         with tempfile.TemporaryDirectory() as folder:
             bare = Path(folder) / "ohne_icon.exe"
@@ -2934,16 +3540,29 @@ class WebApps(unittest.TestCase):
         dock.refresh(True)
         return dock
 
+    @staticmethod
+    def _api():
+        """Die echten Funktionen; unter Linux ist win_api eine Attrappe, dann direkt aus der Datei."""
+        if not isinstance(win_api.web_app_id, unittest.mock.Mock):
+            return win_api
+        source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+        space: dict = {"os": os}
+        exec(source[source.index("BROWSERS = ("):source.index("_propsys_mods")], space)
+        exec(source[source.index("def web_app_id"):source.index("# Programme, die fremden Code")], space)
+        return types.SimpleNamespace(**space)
+
     def test_only_real_web_apps_count(self):
-        self.assertTrue(win_api.is_web_app_id(self.ID))
-        self.assertTrue(win_api.is_web_app_id("MSEdge._crx_hjlhbeff"))
-        self.assertFalse(win_api.is_web_app_id("MSEdge"))
-        self.assertFalse(win_api.is_web_app_id("Chrome.UserData.Default"))
+        api = self._api()
+        self.assertTrue(api.is_web_app_id(self.ID))
+        self.assertTrue(api.is_web_app_id("MSEdge._crx_hjlhbeff"))
+        self.assertFalse(api.is_web_app_id("MSEdge"))
+        self.assertFalse(api.is_web_app_id("Chrome.UserData.Default"))
 
     def test_only_browsers_make_web_apps(self):
-        self.assertEqual(win_api.web_app_id(r"C:\x\notepad.exe", self.ID), "")
-        self.assertEqual(win_api.web_app_id(self.EDGE, self.ID), self.ID)
-        self.assertEqual(win_api.web_app_id(self.EDGE, "MSEdge"), "")
+        api = self._api()
+        self.assertEqual(api.web_app_id(r"C:\x\notepad.exe", self.ID), "")
+        self.assertEqual(api.web_app_id(self.EDGE, self.ID), self.ID)
+        self.assertEqual(api.web_app_id(self.EDGE, "MSEdge"), "")
 
 
     def test_names(self):
@@ -3101,16 +3720,22 @@ class FullscreenGaming(unittest.TestCase):
             menu.animator.closing = False
             self.assertTrue(self.dock._keeps_open())
 
-    def test_no_work_area_change_while_fullscreen(self):
+    def test_fullscreen_gets_the_space_back_and_leaving_takes_it_again(self):
         self.dock._rect = (0, 1000, 1920, 1080)
-        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1000, 1920, 1080)) as place:
-            self.dock.reposition()
-            place.assert_not_called()
-            self.assertTrue(self.dock._reposition_later)
-            with unittest.mock.patch.object(win_api, "fullscreen_on", return_value=False):
-                self.dock._check_fullscreen()  # Spiel zu: jetzt nachholen
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1080, 1920, 1080)) as place, \
+                unittest.mock.patch("ui.base.QTimer.singleShot"):
+            self.dock.reposition()  # Spiel vorn: Platz freigeben, damit es den ganzen Bildschirm hat
             place.assert_called_once()
-        self.assertFalse(self.dock._reposition_later)
+            self.assertEqual(place.call_args.args[3], 0)
+            self.assertTrue(self.dock._yielded)
+            self.dock.reposition()  # weitere Anstöße ändern nichts mehr
+            place.assert_called_once()
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 1000, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "fullscreen_on", return_value=False):
+            self.dock._check_fullscreen()  # Spiel zu oder Alt+Tab: Platz wieder nehmen
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)
+        self.assertFalse(self.dock._yielded)
 
     def test_popwin_start_over_a_game_takes_no_space_yet(self):
         self.dock._rect = None  # erstes Andocken, etwa beim (Neu-)Start von PopWin mitten in Valorant
@@ -3592,6 +4217,49 @@ class TopbarKeepsFullscreenUp(unittest.TestCase):
             bar.apply_fullscreen_state(False)  # Spiel zu: jetzt erst Platz nehmen
             place.assert_called_once()
             self.assertFalse(bar._reposition_later)
+
+    def test_alt_tab_out_of_the_game_takes_the_space_and_back_gives_it(self):
+        bar = self._bar()
+        monitor = native_rect(bar.bar_screen)
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "fullscreen_present", return_value=True), \
+                unittest.mock.patch.object(win_api, "normal_app_in_front", return_value=True):
+            bar.reposition()  # Leisten nach dem Auflösungswechsel neu, eine App ist vorn
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)  # Apps halten sich an die Leiste
+        bar._game = 77
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 0, 1920, 0)) as place, \
+                unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=77), \
+                unittest.mock.patch("ui.base.QTimer.singleShot"):
+            bar.apply_fullscreen_state(False)  # Spiel wieder vorn, im Hintergrund verkleinert: zählt trotzdem
+        place.assert_called_once()
+        self.assertEqual(place.call_args.args[3], 0)  # Platz frei, das Spiel füllt den Bildschirm
+        self.assertTrue(bar._yielded and bar._fullscreen)
+        self.assertEqual(place.call_args.args[2], monitor)
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)) as place, \
+                unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=5):
+            bar.apply_fullscreen_state(False)  # wieder Alt+Tab
+        place.assert_called_once()
+        self.assertGreater(place.call_args.args[3], 0)
+        self.assertFalse(bar._yielded)
+
+    def test_game_back_in_front_is_refilled_if_windows_does_not(self):
+        bar = self._bar()
+        bar._rect, bar._game = (0, 40, 1920, 1080), 77
+        monitor = native_rect(bar.bar_screen)
+        later = []
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 0, 1920, 0)), \
+                unittest.mock.patch("ui.base.QTimer.singleShot", side_effect=lambda ms, call: later.append(call)):
+            bar._on_foreground(77)
+        with unittest.mock.patch.object(win_api, "is_window", return_value=True), \
+                unittest.mock.patch.object(win_api, "is_minimized", return_value=False), \
+                unittest.mock.patch.object(win_api, "window_rect", return_value=(0, 40, 1920, 1080)), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=77), \
+                unittest.mock.patch.object(win_api, "fill_monitor") as fill:
+            later[-1]()
+        fill.assert_called_once_with(77, monitor)
 
     def test_without_a_game_the_bar_takes_its_space_right_away(self):
         bar = self._bar()
@@ -4739,7 +5407,8 @@ class ListFixes(unittest.TestCase):
 
 class ExplorerList(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.TemporaryDirectory()
+        # Virenscanner oder Suche halten ein gerade gespeichertes Bild kurz fest: Aufräumen darf daran nicht scheitern
+        self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.folder.name)
         self.addCleanup(self.folder.cleanup)
         self.store = unittest.mock.patch("explorer.app.STORE", self.root / "store.json")
@@ -4873,6 +5542,37 @@ class ExplorerList(unittest.TestCase):
         pane.set_view_mode("list")
         pane._show_list()
         self.assertIsNone(pane.thumbnail(str(big)))  # die Liste bleibt schlicht wie in Windows
+
+    def test_thumbnail_loader_survives_closing_mid_load(self):
+        """Fenster geht zu, während noch Vorschaubilder geladen werden: Der Thread schickt nie selbst ein Signal."""
+        from explorer.app import ThumbnailLoader
+        pictures = []
+        for number in range(6):
+            path = self.root / f"bild{number}.png"
+            image = QPixmap(1200, 800)
+            image.fill(QColor("blue"))
+            image.save(str(path))
+            pictures.append(str(path))
+        for _round in range(25):
+            owner = QObject()
+            loader = ThumbnailLoader(owner)
+            for path in pictures:
+                loader.request(path)
+            app.processEvents()
+            owner.deleteLater()  # mitten im Laden weg
+            app.processEvents()
+        owner = QObject()
+        loader = ThumbnailLoader(owner)
+        got = []
+        loader.loaded.connect(lambda path, image: got.append((path, image.width())))
+        loader.request(pictures[0])
+        deadline = time.monotonic() + 5
+        while not got and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(got, [(pictures[0], 96)])
+        self.assertFalse(loader._pickup.isActive())  # nichts mehr offen: Timer ruht
+        owner.deleteLater()
 
     def test_places_keep_their_order(self):
         places = [("A", str(self.root / "a")), ("B", str(self.root / "b"))]
@@ -5216,6 +5916,7 @@ class Extensions(unittest.TestCase):
         self.assertEqual(list(data[3, 1281]), [0x30, 0x20, 0x10])
 
     @unittest.skipIf(os.environ.get("POPWIN_QUIET"), "auf dem unsichtbaren Desktop gibt es keinen Bildschirm zum Abfotografieren")
+    @unittest.skipUnless(sys.platform == "win32", "fotografiert den echten Bildschirm ab")
     def test_real_screen_is_captured(self):
         import mss
         rect = (QGuiApplication.primaryScreen().geometry().x(), 0, 200, 150)
@@ -5741,6 +6442,59 @@ class NativeSettingsWindow(unittest.TestCase):
         self.assertEqual(window_frame.hit_edge(250, 200, 500, 400), 0)
 
 
+class ScreenshotOverlay(unittest.TestCase):
+    """Win+Umschalt+S: Das Overlay des Snipping Tools ist kein Spiel. Die Leisten bleiben und kommen mit aufs Bild."""
+
+    def _space(self, exes):
+        source = (ROOT_PATH / "core" / "win_api.py").read_text(encoding="utf-8")
+        code = source[source.index("SCREEN_TOOLS = "):source.index("def _counts_for_fullscreen")]
+        space = {"_pid": lambda hwnd: hwnd, "exe_of": lambda pid: exes[pid]}
+        exec(code, space)
+        return space
+
+    def test_snipping_overlay_is_not_a_game(self):
+        space = self._space({1: r"C:\Windows\SystemApps\SnippingTool.exe", 2: r"C:\Windows\ScreenClippingHost.exe",
+                             3: r"C:\Riot Games\VALORANT\VALORANT-Win64-Shipping.exe"})
+        self.assertTrue(space["_is_screen_tool"](1))
+        self.assertTrue(space["_is_screen_tool"](2))
+        self.assertFalse(space["_is_screen_tool"](3))  # ein Spiel bleibt ein Spiel
+
+    def test_fullscreen_checks_skip_it(self):
+        source = (ROOT_PATH / "core" / "win_api.py").read_text(encoding="utf-8")
+        counts = source[source.index("def _counts_for_fullscreen"):source.index("def _fills")]
+        full = source[source.index("def is_fullscreen_window"):source.index("def foreground_is_fullscreen")]
+        self.assertIn("_is_screen_tool(hwnd)", counts)
+        self.assertIn("_is_screen_tool(hwnd)", full)
+
+
+class MainThreadGCTest(unittest.TestCase):
+    def test_collection_only_happens_on_the_main_thread(self):
+        import gc
+        import threading
+        from core.main_thread_gc import MainThreadGC
+        self.assertFalse(gc.isenabled())  # beim Start der Tests abgeschaltet
+        seen = []
+        gc.callbacks.append(lambda phase, info: seen.append(threading.current_thread() is threading.main_thread()))
+        self.addCleanup(gc.callbacks.pop)
+
+        def churn():
+            for _ in range(20000):
+                cycle = []
+                cycle.append(cycle)
+        worker = threading.Thread(target=churn)
+        worker.start()
+        worker.join()
+        self.assertEqual(seen, [])  # der Hintergrund-Thread hat nichts abgeräumt
+        guard = MainThreadGC(interval=60000)
+        self.addCleanup(lambda: (guard.timer.stop(), gc.disable()))
+        guard.check()
+        self.assertTrue(seen and all(seen))  # aufgeräumt hat der Hauptthread
+
+    def test_app_installs_it(self):
+        source = (ROOT_PATH / "main.py").read_text(encoding="utf-8")
+        self.assertIn("MainThreadGC(app)", source.split("def create_application", 1)[1].split("def ", 1)[0])
+
+
 class ClockPlace(unittest.TestCase):
     def setUp(self):
         self.ctx = ResetContext()
@@ -5749,8 +6503,31 @@ class ClockPlace(unittest.TestCase):
         self.dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")
 
     def tearDown(self):
-        self.bar.hide()
-        self.dock.hide()
+        dispose(self.bar, self.dock)
+
+    def test_dispose_takes_bar_dock_and_pill_with_their_timers(self):
+        self.ctx.config.set_monitor(None, "clock_place", "dock_center")
+        pill = self.dock.pill
+        self.assertIsNotNone(pill)
+        timers = self.bar.findChildren(QTimer) + self.dock.findChildren(QTimer) + pill.findChildren(QTimer)
+        dispose(self.bar, self.dock)
+        for widget in (self.bar, self.dock, pill):
+            self.assertFalse(shiboken6.isValid(widget))
+        self.assertTrue(all(not shiboken6.isValid(timer) or not timer.isActive() for timer in timers))
+
+    def test_pill_does_not_keep_the_dock_alive(self):
+        import weakref
+        self.ctx.config.set_monitor(None, "clock_place", "dock_center")
+        pill = self.dock.pill
+        self.assertIs(pill.dock, self.dock)
+        self.dock.drop_pill()
+        self.assertIsNone(self.dock.pill)
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertFalse(shiboken6.isValid(pill))
+        orphan = ClockPill(self.dock)
+        self.assertIsInstance(orphan._dock, weakref.ref)  # die Pille hält den Dock nicht fest
+        self.assertNotIn("dock", vars(orphan))
+        orphan.deleteLater()
 
     def shown(self):
         """Wo man die Uhrzeit gerade lesen könnte."""
@@ -5867,7 +6644,7 @@ class TaskbarOptions(unittest.TestCase):
             self.set("search_style", style)
             self.assertEqual(self.dock.search.objectName(), "SearchField")
             self.assertEqual(self.dock.search.maximumWidth(), width)
-            self.assertEqual(self.dock.search.text(), "Suche")
+            self.assertEqual(self.dock.search.text(), i18n.translate("Suche"))
         self.set("search_style", "icon")
         self.assertEqual(self.dock.search.objectName(), "StartButton")
         self.assertEqual(self.dock.search.text(), G.SEARCH)
@@ -6132,7 +6909,6 @@ class NovaArtifacts(unittest.TestCase):
         self.assertEqual(risk, {"artifact_create": nova_tools.FREE, "artifact_list": nova_tools.FREE, "artifact_read": nova_tools.FREE,
                                 "artifact_update": nova_tools.FREE, "artifact_delete": nova_tools.ASK,
                                 "artifact_schedule": nova_tools.ASK, "artifact_run_tool": nova_tools.ALWAYS})
-        self.assertEqual(nova_tools.BY_NAME["ovh_dns_change"].risk, nova_tools.ALWAYS)
 
     def test_prompt_carries_the_open_artifacts_shortened(self):
         for number in range(12):
@@ -6250,7 +7026,7 @@ class NovaArtifacts(unittest.TestCase):
         editor.text.setPlainText("import win32cred")
         editor._save()
         self.assertEqual(self.nova.artifacts.items, {})
-        self.assertIn("Zugangsdaten", editor.problem.text())
+        self.assertIn("win32cred", editor.problem.text())  # Hinweis nennt den Grund, in jeder Sprache
 
     def test_panel_shows_cards_and_details(self):
         made = self.run_tool("artifact_create", title="Domains einrichten", kind="aufgabe", steps="A\nB").split(": ")[1]
@@ -6258,9 +7034,9 @@ class NovaArtifacts(unittest.TestCase):
         panel.show_page(1)
         cards = panel.artifacts.findChildren(QWidget, "NovaArtifactCard")
         self.assertEqual(len(cards), 1)
-        self.assertEqual(panel.tabs[1].text(), "Artefakte · 1")
+        self.assertEqual(panel.tabs[1].text(), i18n.translate("Artefakte") + " · 1")
         # [Antigravity Start: Test für sauberes Umschalten ohne überlappenden "Neues Artefakt"-Button]
-        create_buttons = [b for b in panel.artifacts.findChildren(QPushButton) if b.text() == "Neues Artefakt"]
+        create_buttons = [b for b in panel.artifacts.findChildren(QPushButton) if b.text() in ("Neues Artefakt", i18n.translate("Neues Artefakt"))]
         self.assertEqual(len(create_buttons), 1)
 
         panel.artifacts.open_artifact(made)
@@ -7301,20 +8077,25 @@ class PowerAndBeta(unittest.TestCase):
         self.assertGreater(magnify_scale(20, 100), magnify_scale(60, 100))
         self.assertEqual(magnify_scale(10, 0), 1.0)
 
-    def test_magnify_is_beta_and_off_by_default(self):
+    def test_magnify_is_on_the_taskbar_page_and_off_by_default(self):
         self.assertFalse(DEFAULTS["taskbar"]["magnify"])
         labels = [box.text() for box in self.ctx.settings.findChildren(QCheckBox)]
         self.assertIn("Taskbar-Icons wachsen unter der Maus (wie am Mac)", labels)
+        beta = self.ctx.settings._beta_page()
+        self.assertNotIn("Taskbar-Icons wachsen unter der Maus (wie am Mac)", [box.text() for box in beta.findChildren(QCheckBox)])
+        beta.deleteLater()
         dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")
         dock.start_magnify()
         self.assertFalse(dock._magnify_timer.isActive())
         self.ctx.config.set("taskbar.magnify", True)
         dock.start_magnify()
         self.assertTrue(dock._magnify_timer.isActive())
-        dock._magnify()  # Maus ist nicht auf dem Dock: alles normal groß, Timer hört auf
+        with unittest.mock.patch("ui.taskbar.QCursor.pos", return_value=QPoint(-5000, -5000)):
+            dock._magnify()  # Maus ist nicht auf dem Dock: alles normal groß, Timer hört auf
         self.assertFalse(dock._magnify_timer.isActive())
         dock.close()
 
+    @unittest.skipUnless(sys.platform == "win32", "braucht das echte core.win_api")
     def test_tray_worker_tries_win_b_first(self):
         """Wie in 3.8.5 zuerst Win+B und Enter; UI Automation nur, wenn danach kein Überlauf-Fenster da ist."""
         windows = iter([0, 4711])
@@ -7331,6 +8112,7 @@ class PowerAndBeta(unittest.TestCase):
         uia.assert_not_called()
         classic.assert_not_called()
 
+    @unittest.skipUnless(sys.platform == "win32", "braucht das echte core.win_api")
     def test_stuck_tray_attempt_does_not_block_the_arrow_forever(self):
         started = []
         with unittest.mock.patch.object(win_api, "_tray_uia_lock") as lock, \
@@ -9170,6 +9952,25 @@ class SettingsLikeWindows(unittest.TestCase):
         self.assertRegex(style, r"background: #[0-9a-f]{6};")  # deckend, ohne Alpha
         self.assertEqual(window.hits.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
+    def test_no_double_theme_or_dock_width(self):
+        ctx = ResetContext()
+        window = SettingsWindow(ctx)
+        labels = [box.text() for box in window.findChildren(QCheckBox)]
+        self.assertNotIn("Schwebendes Dock (runde Pille mit Abstand zum Rand)", labels)  # jetzt in der Auswahl „Breite“
+        self.assertIsNone(window.theme_combo)  # Theme nur noch auf der Seite „Themes“
+        combos = [c for c in window.findChildren(QComboBox) if c.findData("float") >= 0 and c.findData("fit") >= 0]
+        self.assertTrue(combos)
+        kinds = combos[0]
+        kinds.setCurrentIndex(kinds.findData("float"))
+        profile = ctx.config.monitor(None)
+        self.assertTrue(profile["dock_floating"])
+        self.assertEqual(profile["dock_style"], "fit")
+        kinds.setCurrentIndex(kinds.findData("full"))
+        profile = ctx.config.monitor(None)
+        self.assertEqual((profile["dock_floating"], profile["dock_style"]), (False, "full"))
+        from ui.taskbar import dock_kind
+        self.assertEqual(dock_kind({"dock_style": "full", "dock_floating": True}), "float")
+
     def setUp(self):
         self.window = SettingsWindow(ResetContext())
         self.tabs = self.window.tabs
@@ -9190,6 +9991,14 @@ class SettingsLikeWindows(unittest.TestCase):
         tile = next(tile for tile in hub.tiles if tile.title.text() == "Player (One UI)")
         tile._opened()
         self.assertEqual(self.tabs.currentIndex(), player)
+
+    def test_live_view_has_its_own_subpage(self):
+        self.window.open_named("Live-Bild")
+        page = self.tabs.currentIndex()
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(page)], ["Taskbar", "Live-Bild"])
+        combo = next(c for c in self.tabs.widget(page).findChildren(QComboBox) if c.findData("small") >= 0)
+        combo.setCurrentIndex(combo.findData("square"))
+        self.assertEqual(self.window.ctx.config.get("live_view.corners"), "square")
 
     def test_nova_has_its_own_subpages(self):
         self.window.open_named("Stimme und Sprechen")
@@ -9416,6 +10225,37 @@ class PackageImport(unittest.TestCase):
         pi.clear_restart_pending(backups)
         self.assertEqual(pi.restart_pending(backups), [])
 
+    def test_dialog_fits_small_screen_and_can_be_dragged(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtTest import QTest
+        from core import package_import as pi
+        from ui.package_dialog import PackageDialog
+        from ui.task_panel import CenteredPanel
+        folder = Path(tempfile.mkdtemp())
+        root = folder / "popwin"
+        (root / "ui").mkdir(parents=True)
+        files = {f"ui/f{n}.py": b"neu" for n in range(60)}
+        package, keys = self.build(folder, files, sign=True, name="viel")
+        area = QRect(0, 0, 1280, 600)
+        ctx = ResetContext()
+        with unittest.mock.patch.object(pi, "TRUSTED_KEYS", keys), \
+                unittest.mock.patch.object(pi, "target_root", return_value=root), \
+                unittest.mock.patch.object(CenteredPanel, "work_area", return_value=area):
+            dialog = PackageDialog(ctx, pi.read(package))
+            dialog.present(720)
+            QApplication.processEvents()
+            self.assertTrue(area.contains(dialog.geometry()), dialog.geometry())
+            go = dialog.go.mapTo(dialog, QPoint(0, dialog.go.height()))
+            self.assertLessEqual(dialog.y() + go.y(), area.bottom())  # Knopf ist erreichbar
+            start = dialog.pos()
+            # Windows übernimmt das Verschieben selbst (startSystemMove); geprüft wird PopWins Ersatzweg
+            with unittest.mock.patch("PySide6.QtGui.QWindow.startSystemMove", return_value=False):
+                QTest.mousePress(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+                QTest.mouseMove(dialog.title, QPoint(45, 25))
+                QTest.mouseRelease(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(45, 25))
+            self.assertNotEqual(dialog.pos(), start)  # am Titel gezogen
+            dialog.dismiss()
+
     def test_multi_package_knows_every_earlier_state(self):
         import hashlib
         from core import package_import as pi
@@ -9450,6 +10290,76 @@ class WindowRulesLogic(unittest.TestCase):
         self.assertEqual(out_of_bars((100, 600, 900, 1060), work, monitor), (100, 572, 900, 1032))
         self.assertIsNone(out_of_bars((100, 100, 900, 600), work, monitor))
         self.assertIsNone(out_of_bars((-300, 100, 500, 600), work, monitor))  # links ist keine Leiste
+
+
+class WindowRulesLeaveDialogsAlone(unittest.TestCase):
+    """Ordneroptionen, Eigenschaften und andere Fenster mit fester Größe bleiben, wie Windows sie öffnet."""
+
+    def _placer(self, last):
+        from core.window_placer import WindowPlacer
+        ctx = QObject()
+        ctx.config = unittest.mock.Mock()
+        ctx.config.get.return_value = {"enabled": True, "remember": True, "rules": [], "last": last,
+                                       "keep_out_of_bars": False}
+        return WindowPlacer(ctx)
+
+    def test_mode(self):
+        from core.window_rules import placement_mode
+        self.assertEqual(placement_mode(True, True, False), "full")
+        self.assertEqual(placement_mode(False, False, False), "move")
+        self.assertEqual(placement_mode(True, True, True), "move")
+
+    def _place(self, shape):
+        placer = self._placer({"explorer.exe": {"monitor": "M1", "rect": [0, 0, 1, 1], "maximized": True}})
+        with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, is_minimized=lambda h: False,
+                                          is_fullscreen_window=lambda h: False, window_exe=lambda h: "explorer.exe",
+                                          window_title=lambda h: "Ordneroptionen", window_shape=lambda h: shape), \
+                unittest.mock.patch.object(placer, "_apply") as apply:
+            placer.place(5)
+        return apply
+
+    def test_folder_options_never_get_the_explorer_size(self):
+        self._place((False, False, True)).assert_not_called()
+
+    def test_real_explorer_window_still_gets_its_place(self):
+        self._place((True, True, False)).assert_called_once()
+
+    def test_dialogs_are_not_remembered(self):
+        placer = self._placer({})
+        with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, own_window=lambda h: False,
+                                          is_minimized=lambda h: False, is_fullscreen_window=lambda h: False,
+                                          window_shape=lambda h: (False, False, True)), \
+                unittest.mock.patch.object(placer, "_screen_of") as screen:
+            placer._remember(5)
+        screen.assert_not_called()
+        placer.ctx.config.set.assert_not_called()
+
+    def test_stop_removes_both_window_hooks(self):
+        placer = self._placer({})
+        with unittest.mock.patch.object(win_api, "watch_new_windows", return_value=11), \
+                unittest.mock.patch.object(win_api, "watch_move_end", return_value=12), \
+                unittest.mock.patch("core.window_placer.QTimer.singleShot"):
+            placer.start()
+        with unittest.mock.patch.object(win_api, "unwatch") as unwatch:
+            placer.stop()
+            placer.stop()  # zweimal schadet nicht
+        self.assertEqual([c.args[0] for c in unwatch.call_args_list], [11, 12])
+
+    def test_shutdown_unhooks_the_window_watchers(self):
+        source = (ROOT_PATH / "main.py").read_text(encoding="utf-8")
+        body = source[source.index("    def shutdown(self)"):source.index("def _setup_logging")]
+        self.assertIn("self.placer.stop()", body)
+        self.assertIn("win_api.unwatch(self._window_hook)", body)
+
+    def test_no_maximize_without_maximize_button(self):
+        placer = self._placer({})
+        area = (0, 0, 1920, 1040)
+        with unittest.mock.patch.multiple(win_api, work_area_of=lambda m: area, window_shape=lambda h: (True, False, False),
+                                          is_maximized=lambda h: False), \
+                unittest.mock.patch.object(placer, "_screen_of", return_value=QGuiApplication.primaryScreen()), \
+                unittest.mock.patch.object(win_api, "tile_window") as tile:
+            placer._apply(5, {"monitor": "", "place": "max"})
+        tile.assert_not_called()
 
 
 class ShortcutLogic(unittest.TestCase):
@@ -9929,7 +10839,190 @@ class SongLyrics(unittest.TestCase):
         view.close()
 
 
+class KeyStack(unittest.TestCase):
+    def test_texts_of_shortcuts(self):
+        from extensions.keystack_core import MOD_CONTROL, MOD_SHIFT, combo_text, steps_text
+        self.assertEqual(combo_text([MOD_CONTROL | MOD_SHIFT, ord("M")]), "Strg+Umschalt+M")
+        self.assertEqual(steps_text([[MOD_CONTROL, ord("M")], [0, ord("P")]]), "Strg+M  →  P")
+
+    def test_import_replaces_bindings_and_merges_settings(self):
+        from extensions.keystack_core import DEFAULT_SETTINGS, import_keystack, merge_config
+        current = merge_config(None)
+        self.assertTrue(current["bindings"])  # ab Werk Beispiele
+        self.assertTrue(all(b["id"] for b in current["bindings"]))
+        data = {"settings": {"toast_ms": 3000, "start_hidden": True, "unbekannt": 1},
+                "bindings": [{"name": "A", "steps": [[2, 65]], "type": "url", "url": "x.de"}, {"kaputt": True}]}
+        merged = import_keystack(data, current)
+        self.assertEqual([b["name"] for b in merged["bindings"]], ["A"])
+        self.assertTrue(merged["bindings"][0]["id"])
+        self.assertEqual(merged["settings"]["toast_ms"], 3000)
+        self.assertEqual(set(merged["settings"]), set(DEFAULT_SETTINGS))  # Fremdes fällt weg
+        only_settings = import_keystack({"settings": {"toast": False}}, current)
+        self.assertEqual(only_settings["bindings"], current["bindings"])
+        self.assertFalse(only_settings["settings"]["toast"])
+
+    def test_extension_is_registered_off_and_window_saves_to_config(self):
+        ctx = ResetContext()
+        extension = ctx.extensions.items["keystack"]
+        self.assertFalse(ctx.extensions.enabled("keystack"))
+        self.assertFalse(extension.running)
+        extension.open_window()
+        try:
+            self.assertTrue(ctx.extensions.enabled("keystack"))
+            service = extension.service
+            self.assertIsNotNone(service.window)
+            panel = service.panel
+            self.assertEqual(panel.table.rowCount(), len(service.cfg["bindings"]))
+            service.cfg["bindings"].append({"id": "neu", "name": "Neu", "enabled": True, "steps": [[2, 66]],
+                                            "type": "url", "url": "example.org"})
+            service.apply()
+            self.assertIn("neu", [b["id"] for b in ctx.config.get("extensions.keystack")["bindings"]])
+            panel.s_pos.setCurrentIndex(panel.s_pos.findData("oben rechts"))
+            self.assertEqual(ctx.config.get("extensions.keystack")["settings"]["toast_pos"], "oben rechts")
+        finally:
+            ctx.extensions.set_enabled("keystack", False)
+        self.assertFalse(extension.running)
+
+
+class UiScale(unittest.TestCase):
+    def test_scale_is_read_before_qt_and_clamped(self):
+        from config.config_manager import read_ui_scale
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            self.assertEqual(read_ui_scale(path), 100)  # keine Datei
+            for stored, expected in ((125, 125), (300, 200), (50, 75), ("kaputt", 100)):
+                path.write_text(json.dumps({"ui_scale": stored}), encoding="utf-8")
+                self.assertEqual(read_ui_scale(path), expected)
+            path.write_text("[1, 2]", encoding="utf-8")
+            self.assertEqual(read_ui_scale(path), 100)
+
+    def test_environment_gets_qt_factor(self):
+        environ = {}
+        popwin_main.apply_ui_scale(environ, 100)
+        self.assertEqual(environ, {})
+        popwin_main.apply_ui_scale(environ, 125)
+        self.assertEqual(environ["QT_SCALE_FACTOR"], "1.25")
+        environ = {"QT_SCALE_FACTOR": "2"}
+        popwin_main.apply_ui_scale(environ, 150)
+        self.assertEqual(environ["QT_SCALE_FACTOR"], "2")  # von außen gesetzt: bleibt
+
+    def test_display_page_sets_scale(self):
+        ctx = ResetContext()
+        self.assertEqual(ctx.config.get("ui_scale"), 100)
+        spins = [spin for spin in ctx.settings.findChildren(QSpinBox) if spin.suffix() == " %"
+                 and spin.minimum() == 75 and spin.maximum() == 200]
+        self.assertEqual(len(spins), 1)
+        self.assertEqual(spins[0].singleStep(), 5)
+        spins[0].setValue(150)
+        self.assertEqual(ctx.config.get("ui_scale"), 150)
+        ctx.config.set("ui_scale", 100)
+
+
+class TrashEmpty(unittest.TestCase):
+    def test_emptying_keeps_taskbar_buttons_plain_widgets(self):
+        """winId() auf einem Knopf macht alle Teile der Taskbar zu Windows-Unterfenstern; die Indikator-Ebene schluckt
+        dann jeden Klick. Besitzer der Abfrage ist deshalb die Taskbar selbst."""
+        from PySide6.QtGui import QContextMenuEvent
+        from ui import taskbar
+        ctx = ResetContext()
+        dock = taskbar.Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
+        dock.show()
+        menus = []
+
+        def menu(*_args):
+            menus.append(QMenu())
+            return menus[-1]
+        with unittest.mock.patch.object(taskbar.win_api, "recycle_bin_info", return_value=(3, 100)), \
+                unittest.mock.patch.object(taskbar.win_api, "empty_recycle_bin") as empty, \
+                unittest.mock.patch.object(taskbar, "themed_menu", side_effect=menu):
+            dock.trash.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(2, 2)))
+            menus[-1].actions()[-1].trigger()  # „Papierkorb leeren“
+        empty.assert_called_once_with(int(dock.winId()))
+        native = [w for w in dock.findChildren(QWidget) if w.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)]
+        self.assertEqual(native, [])
+        dock.hide()
+
+
+class OverloadHint(unittest.TestCase):
+    def test_watch_waits_holds_and_cools_down(self):
+        from core.perf_watch import OverloadWatch
+        watch = OverloadWatch(threshold=90, hold_s=30, cooldown_s=1800)
+        self.assertIsNone(watch.feed(0, 50, 50))
+        self.assertIsNone(watch.feed(1, 95, 50))
+        self.assertIsNone(watch.feed(30, 95, 50))  # erst 29 s
+        self.assertEqual(watch.feed(31, 95, 50), "cpu")
+        self.assertIsNone(watch.feed(40, 95, 50))
+        self.assertIsNone(watch.feed(100, 95, 50))  # Pause von 30 Minuten
+        self.assertIsNone(watch.feed(2000, 40, 96))
+        self.assertIsNone(watch.feed(2010, 40, 96, quiet=True))  # Spiel im Vollbild: zählt neu
+        self.assertIsNone(watch.feed(2020, 40, 96))
+        self.assertEqual(watch.feed(2051, 40, 96), "ram")
+
+    def test_windows_and_popwin_are_protected(self):
+        from core import perf_watch
+        for name in ("svchost.exe", "DWM.exe", "explorer.exe", "pythonw.exe", ""):
+            self.assertTrue(perf_watch.is_protected(name), name)
+        self.assertFalse(perf_watch.is_protected("chrome.exe"))
+        with unittest.mock.patch.object(perf_watch, "_processes") as found:
+            self.assertEqual(perf_watch.terminate("svchost.exe"), 0)
+            self.assertEqual(perf_watch.lower_priority("explorer.exe"), 0)
+        found.assert_not_called()
+        prompt = perf_watch.analysis_prompt(97, 60, [("chrome.exe", 55, 12.5, "C:/chrome.exe"), ("svchost.exe", 9, 1, "")])
+        self.assertIn("chrome.exe (C:/chrome.exe): CPU 55 %", prompt)
+        self.assertIn("svchost.exe: CPU 9 %, RAM 1.0 % [Teil von Windows oder PopWin]", prompt)
+
+    def test_hint_appears_after_long_load(self):
+        ctx = ResetContext()
+        ctx.overload = __import__("core.perf_watch", fromlist=["x"]).OverloadWatch(hold_s=0)
+        with unittest.mock.patch.object(ctx.perf_hint, "show_overload") as shown:
+            ctx.config.set("performance.overload_hint", False)
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            shown.assert_not_called()
+            ctx.config.set("performance.overload_hint", True)
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            ctx._watch_load({"cpu": 99, "ram": 10})
+            shown.assert_called_once_with("cpu", 99.0)
+        ctx.perf_hint.show_overload("ram", 93)
+        self.assertIn("93", ctx.perf_hint.detail.text())
+        ctx.perf_hint.dismiss()
+
+    def test_check_window_lists_consumers_and_asks_ai(self):
+        from ui.perf_check import PerfCheckWindow
+        ctx = ResetContext()
+        window = PerfCheckWindow(ctx)
+        consumers = [("chrome.exe", 60.0, 20.0, "C:/chrome.exe"), ("svchost.exe", 5.0, 1.0, "")]
+        with unittest.mock.patch.object(ctx.config, "api_key", return_value=""):
+            window._measured(95.0, 70.0, consumers)
+        self.assertEqual(window.table.rowCount(), 2)
+        protected = window.table.cellWidget(1, 3).findChildren(QPushButton)
+        self.assertTrue(all(not button.isEnabled() for button in protected))
+        self.assertTrue(all(b.isEnabled() for b in window.table.cellWidget(0, 3).findChildren(QPushButton)))
+        self.assertIn("API", window.analysis.text())
+        with unittest.mock.patch.object(ctx.config, "api_key", return_value="k"), \
+                unittest.mock.patch("core.gemini_client.generate", return_value=("- Chrome braucht viel.", "m")) as ask:
+            window._measured(95.0, 70.0, consumers)
+            for worker in list(window._workers):
+                worker.wait(3000)
+            QApplication.processEvents()
+        self.assertIn("chrome.exe", ask.call_args.args[2])
+        self.assertEqual(window.analysis.text(), "- Chrome braucht viel.")
+        window.close()
+
+
 if __name__ == "__main__":
+    if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
+        loader = unittest.defaultTestLoader
+        for suite in loader.loadTestsFromModule(sys.modules[__name__]):
+            tests = list(suite)
+            if tests:
+                print(type(tests[0]).__name__)
+        sys.exit(0)
+    if "--list-tests" in sys.argv:  # für tests/find_crash.py: die Tests einer Klasse, in ihrer Reihenfolge
+        wanted = sys.argv[sys.argv.index("--list-tests") + 1]
+        for name in unittest.defaultTestLoader.getTestCaseNames(getattr(sys.modules[__name__], wanted)):
+            print(f"{wanted}.{name}")
+        sys.exit(0)
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt
     sys.exit(0 if result.wasSuccessful() else 1)

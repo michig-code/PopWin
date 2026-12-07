@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 import shiboken6
@@ -150,6 +149,17 @@ PAGE_ALIASES: dict[str, str] = {
     "extensions": "Erweiterungen",
     "plugins": "Erweiterungen",
     "beta": "Beta",
+    "vergrößern": "Apps und Anheften",
+    "skalierung": "Anzeige",
+    "zoom": "Anzeige",
+    "größe": "Anzeige",
+    "scale": "Anzeige",
+    "lupe": "Apps und Anheften",
+    "live-bild": "Live-Bild",
+    "livebild": "Live-Bild",
+    "bild-im-bild": "Live-Bild",
+    "pip": "Live-Bild",
+    "magnify": "Apps und Anheften",
     "bêta": "Beta",
     "experimentell": "Beta",
     "desktop-system": "Beta",
@@ -339,7 +349,7 @@ class Page(QScrollArea):
 
     def group(self, title: str, full: bool = False) -> QFormLayout:
         """Ein Block; mit full geht er über die ganze Breite statt in eine Spalte."""
-        box = QGroupBox(title)
+        box = QGroupBox(title.replace("&", "&&"))  # sonst liest Qt „&“ als Tastenkürzel und lässt es weg
         form = QFormLayout(box)
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
@@ -629,7 +639,7 @@ class SettingsWindow(NativeWindow):
 
         tabs.addSection("Personalisierung", G.PERSONALIZE)
         self.design_tab = tabs.addTab(self._design_page(), "Design", G.PERSONALIZE,
-                                      "UI-Stil, Hell und Dunkel, Sprache und Animationen")
+                                      "Hell und Dunkel, Sprache und Animationen")
         tabs.addTab(self._themes_page(), "Themes", G.DARK, "Themes wählen, Kacheln um die Icons, eigenes Theme")
         tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER, "Wallpaper Engine und animierte Hintergründe")
 
@@ -652,6 +662,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._ai_page(), "KI & Modelle", G.QUICK, "KI in der Suche, Modelle, Verbrauch und eigener API-Key")
 
         tabs.addSection("System", G.CPU)
+        tabs.addTab(self._display_page(), "Anzeige", G.DISPLAY, "Größe der Oberfläche von PopWin")
         tabs.addTab(self._audio_page(), "Audio", G.VOLUME, "Ausgabegerät und Lautstärke pro App")
         tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL, "Seite, Breite und Gruppierung")
         tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
@@ -863,7 +874,7 @@ class SettingsWindow(NativeWindow):
             for index in range(self.tabs.count()):
                 page = self.tabs.widget(index)
                 for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
-                    label = widget.title() if isinstance(widget, QGroupBox) else widget.text()
+                    label = widget.title().replace("&&", "&") if isinstance(widget, QGroupBox) else widget.text()
                     if label and len(label) < 60 and "<" not in label:
                         entries.append((label.lower(), label, index, widget))
             self._search_cache = entries
@@ -1046,6 +1057,8 @@ class SettingsWindow(NativeWindow):
 
     # --- Seiten -------------------------------------------------------------
     def _update_theme_preview(self) -> None:
+        if not getattr(self, "_theme_swatches", None):
+            return  # die Farbvorschau zeigt jetzt nur die Seite „Themes“
         theme = self.ctx.theme.current
         mode = self.ctx.theme.mode
         palette = THEME_PALETTES.get(theme, THEME_PALETTES["aurora"]).get(
@@ -1058,34 +1071,11 @@ class SettingsWindow(NativeWindow):
     def _design_page(self) -> Page:
         page = Page()
         form = page.group("Erscheinungsbild")
-        self.theme_combo = QComboBox()
-        for value, label in self.ctx.theme.all_themes().items():  # Vorlagen und eigene Themes aus dem Editor
-            self.theme_combo.addItem(label, value)
-        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.theme.current)))
-        self.theme_combo.currentIndexChanged.connect(
-            lambda _i: self.ctx.theme.set_theme(self.theme_combo.currentData()))
-        form.addRow("UI-Stil", self.theme_combo)
-
-        preview = QFrame(objectName="ThemePreview")
-        preview_layout = QVBoxLayout(preview)
-        preview_layout.setContentsMargins(12, 10, 12, 10)
-        preview_layout.setSpacing(8)
-        swatch_row = QHBoxLayout()
-        swatch_row.setContentsMargins(0, 0, 0, 0)
-        swatch_row.setSpacing(6)
-        self._theme_swatches: list[QFrame] = []
-        for _ in range(5):
-            swatch = QFrame(objectName="ThemeSwatch")
-            swatch.setFixedSize(18, 18)
-            swatch_row.addWidget(swatch)
-            self._theme_swatches.append(swatch)
-        swatch_row.addStretch(1)
-        preview_layout.addLayout(swatch_row)
-        self.theme_desc = QLabel(objectName="Muted")
-        self.theme_desc.setWordWrap(True)
-        preview_layout.addWidget(self.theme_desc)
-        form.addRow(preview)
-        self._update_theme_preview()
+        # Das Theme wählt man nur noch auf der Seite „Themes“ (Galerie), hier stand dieselbe Auswahl noch einmal.
+        self.theme_combo = None
+        themes = QPushButton("Theme wählen …", objectName="Secondary")
+        themes.clicked.connect(lambda: self.open_named("Themes"))
+        form.addRow("Theme", themes)
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Dunkel", "dark")
@@ -1605,19 +1595,45 @@ class SettingsWindow(NativeWindow):
         check("task_counts", "Anzahl offener Fenster am Icon")
         check("task_badges", "Rote Zahl für neue Mitteilungen am Icon")
 
-        check, combo, spin = group("Position, Größe und Verhalten", "position")
+        position_form = self._option_group(hosts["position"], selected, "Position, Größe und Verhalten")
+        check, combo, spin = self._monitor_controls(position_form, selected.key)
         # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
         from ui import sidebar
         combo("taskbar_position", "Taskbar-Position", sidebar.taskbar_positions())
         # --- [Antigravity Ende: Sidebar Support] ---
-        combo("dock_style", "Breite", {"full": "Ganze Bildschirmbreite", "fit": "Nur so breit wie die Icons"})
-        check("dock_floating", "Schwebendes Dock (runde Pille mit Abstand zum Rand)")
-        spin("dock_gap", "Abstand des schwebenden Docks zum Rand", 0, 40)
+        self._dock_kind_rows(position_form, selected.key)
         combo("dock_align", "Ausrichtung", {"left": "Links", "center": "Mitte", "right": "Rechts"})
         spin("dock_height", "Höhe", 0, 96, "Wie im Theme")
         check("auto_hide", "Nur zeigen, wenn die Maus an den Rand kommt")
         combo("edge_level", "Empfindlichkeit am Rand", EDGE_LABELS)
         check("reserve_space", "Platz freihalten (sonst gehen Fenster bis zum Rand)")
+
+    def _dock_kind_rows(self, form: QFormLayout, key: str) -> None:
+        """Breite der Taskbar als eine Auswahl (ganze Breite, nur Icons, schwebend); der Abstand zum Rand nur, wenn
+        sie schwebt."""
+        from ui.taskbar import DOCK_KINDS, dock_kind, dock_kind_fields
+        config = self.ctx.config
+        kinds = QComboBox()
+        for value, text in DOCK_KINDS.items():
+            kinds.addItem(text, value)
+        kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(config.monitor(key)))))
+        gap = QSpinBox()
+        gap.setRange(0, 40)
+        gap.setSuffix(" px")
+        gap.setValue(config.monitor(key)["dock_gap"])
+        gap.valueChanged.connect(lambda value: config.set_monitor(key, "dock_gap", value))
+        gap_row = self._resettable(gap, lambda: gap.setValue(MONITOR_DEFAULTS["dock_gap"]))
+
+        def picked(_index: int) -> None:
+            for field, value in dock_kind_fields(kinds.currentData()).items():
+                config.set_monitor(key, field, value)
+            form.setRowVisible(gap_row, kinds.currentData() == "float")
+
+        kinds.currentIndexChanged.connect(picked)
+        form.addRow("Breite", self._resettable(kinds, lambda: kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(
+            {"dock_style": MONITOR_DEFAULTS["dock_style"], "dock_floating": MONITOR_DEFAULTS["dock_floating"]}))))))
+        form.addRow("Abstand des schwebenden Docks zum Rand", gap_row)
+        form.setRowVisible(gap_row, kinds.currentData() == "float")
 
     def _pick_taskbar_monitor(self, key: str) -> None:
         self._use_monitor("_taskbar_monitor", key)
@@ -1721,6 +1737,21 @@ class SettingsWindow(NativeWindow):
             copy = QPushButton("Auf alle Monitore übertragen", objectName="Secondary")
             copy.clicked.connect(lambda: self._copy_to_all(key))
             form.addRow(copy)
+
+    def _display_page(self) -> Page:
+        page = Page()
+        form = page.group("Skalierung", full=True)
+        low, high = config_manager.UI_SCALE_RANGE
+        row = self._spin("ui_scale", low, high, " %")
+        for spin in row.findChildren(QSpinBox) or ([row] if isinstance(row, QSpinBox) else []):
+            spin.setSingleStep(5)
+        form.addRow("Größe der Oberfläche", row)
+        restart = QPushButton("PopWin jetzt neu starten", objectName="Secondary")
+        restart.clicked.connect(lambda: getattr(self.ctx, "restart_ui", lambda: None)())
+        form.addRow(restart)
+        page.note("Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung "
+                  "von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.")
+        return page
 
     def _audio_page(self) -> Page:
         page = Page()
@@ -1970,6 +2001,11 @@ class SettingsWindow(NativeWindow):
             "balanced": "Ausgewogen (empfohlen)",
             "beautiful": "Schön: alle Effekte"}))
         form.addRow(self._check("performance.game_mode", "Spielmodus: Leisten ruhen, solange ein Vollbild-Spiel läuft"))
+        form.addRow(self._check("performance.overload_hint",
+                                "Hinweis, wenn CPU oder Arbeitsspeicher länger als 30 Sekunden über 90 % liegen"))
+        check = QPushButton("Leistung jetzt prüfen …", objectName="Secondary")
+        check.clicked.connect(lambda: getattr(self.ctx, "open_perf_check", lambda: None)())
+        form.addRow(check)
         page.note("Den Unschärfe-Effekt (Blur) rechnet schon jetzt die Grafikkarte. Den Rest zeichnet Windows immer mit dem "
                   "Prozessor, darum spart „Sparsam“ am meisten.")
         form = page.group("Windows entlasten", full=True)
@@ -2043,7 +2079,6 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("keep_icons_off_widgets", "Desktop-Symbole von Widgets fernhalten"))
         form.addRow(self._check("launcher.override_win_s", "Win + S übernehmen (ersetzt die Windows-Suche)"))
         form.addRow(self._check("network.hourly_test", "Jede Stunde automatisch einen Speedtest machen"))
-        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         tools = QPushButton("Symbolleiste über der Taskbar einstellen", objectName="Secondary")
         tools.setToolTip("Home, Suche, Nova und mehr schweben in einer eigenen Leiste über der Taskbar. Pro Monitor im Tab Taskbar.")
         tools.clicked.connect(lambda: self.open_named("Taskbar"))
@@ -2094,7 +2129,7 @@ class SettingsWindow(NativeWindow):
     def _taskbar_pages(self) -> None:
         """Kategorie Taskbar: oben Bildschirm-Karte, Theme und wo sie steht; darunter Kacheln zu den Unterseiten."""
         tabs = self.tabs
-        buttons, apps, position, tools, player, windows = Page(), Page(), Page(), Page(), Page(), Page()
+        buttons, apps, position, tools, player, windows, live = Page(), Page(), Page(), Page(), Page(), Page(), Page()
         self._taskbar_hosts = self.taskbar_monitors = MonitorHosts(
             {"top": self.taskbar_page.top_layout(), "buttons": self._host(buttons), "apps": self._host(apps),
              "position": self._host(position), "tools": self._host(tools)})
@@ -2103,6 +2138,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(position, "Position und Verhalten", G.DISPLAY, "Wo die Taskbar steht, Breite, Höhe, schwebendes Dock")
         tabs.addTab(tools, "Symbolleiste (Beta)", G.DEV, "Knöpfe in einer eigenen Leiste über den Apps")
         tabs.addTab(player, "Player (One UI)", G.VOLUME, "Aufgeklappte Karte, Öffnen, Knöpfe")
+        tabs.addTab(live, "Live-Bild", G.APP, "Bild-im-Bild einer App: Ecken, Einrasten, wenn die App vorne ist")
         tabs.addTab(windows, "Windows-Taskleiste", G.WINDOWS, "Die echte Taskleiste von Windows anpassen")
         self._fill_taskbar_monitors()
         form = apps.group("Für alle Bildschirme")
@@ -2118,6 +2154,7 @@ class SettingsWindow(NativeWindow):
             "primary": "Jeder Monitor zeigt nur seine eigenen Apps"}))
         form.addRow(self._check("taskbar.preview", "Vorschau beim Draufbleiben auf einem Task"))
         form.addRow(self._check("taskbar.drag_switch", "Beim Ziehen über einem Task hinhalten wechselt zur App"))
+        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         take_over = QPushButton("Apps der Windows-Taskleiste übernehmen", objectName="Secondary")
         take_over.clicked.connect(self.ctx.import_windows_pins)
         form.addRow(take_over)
@@ -2125,6 +2162,11 @@ class SettingsWindow(NativeWindow):
             "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. "
             "Tasks verschiebst du einfach mit der Maus. "
             "Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.")
+        form = apps.group("Ordner")
+        form.addRow(self._check("taskbar.folders_per_monitor", "Ordner je Bildschirm (sonst auf allen Taskbars gleich)"))
+        apps.note("Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, "
+                  "mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen "
+                  "ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.")
         form = player.group("Player in der Taskbar (One UI)")
         form.addRow("Aufgeklappte Karte", self._combo("player.card", {
             "waves": "One UI Wellen", "color": "Farbkarte", "compact": "Kompakt"}))
@@ -2153,6 +2195,22 @@ class SettingsWindow(NativeWindow):
         player.note("Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. "
                     "An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. "
                     "Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.")
+        form = live.group("Live-Bild")
+        form.addRow("Ecken", self._combo("live_view.corners", {
+            "round": "Rund", "small": "Leicht rund", "square": "Eckig"}))
+        form.addRow("Ist die App selbst vorne", self._combo("live_view.when_front", {
+            "badge": "Abdunkeln mit Symbol", "hide": "Live-Bild ausblenden", "none": "Nichts ändern"}))
+        form.addRow(self._check("live_view.on_top", "Live-Bild immer oben"))
+        form.addRow(self._check("live_view.snap", "An Bildschirmrändern einrasten"))
+        form.addRow(self._check("live_view.zones", "Zielfelder beim Ziehen zeigen"))
+        form.addRow("Abstand zum Rand", self._spin("live_view.gap", 0, 32, " px"))
+        form.addRow(self._check("live_view.tuck", "Am Rand einklappen"))
+        live.note("Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, "
+                  "gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App "
+                  "nach vorn.")
+        live.note("Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer "
+                  "Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder "
+                  "rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.")
         self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())
@@ -2339,6 +2397,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("nova.width", 320, 800, " px"))
         form.addRow(self._check("nova.keep_open", "Bleibt offen, wenn man woanders klickt"))
         form.addRow(self._check("nova.from_search", "Fragen aus der Suche gehen an Nova"))
+        self._persona_group(page)
         # --- [Antigravity Start: Novas Persönlichkeit anpassen und zurücksetzen (Rest: Claude Code)] ---
         form = page.group("Persönlichkeit & Charakter")
         self.nova_persona_edit = QPlainTextEdit()
@@ -2407,7 +2466,7 @@ class SettingsWindow(NativeWindow):
         for title, glyph, note, groups in (
                 ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche", ("Chat", "Chats")),
                 ("Stimme und Sprechen", G.VOLUME, "Ob und wie Nova spricht und zuhört", ("Stimme", "Sprechen")),
-                ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeit & Charakter",)),
+                ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeiten", "Persönlichkeit & Charakter")),
                 ("Artefakte und Verbindungen", G.LIST, "Aufgaben, Notizen, Überwachungen und Dienste",
                  ("Artefakte", "Verbindungen"))):
             target = Page()
@@ -2422,7 +2481,7 @@ class SettingsWindow(NativeWindow):
         index = 0
         while index < layout.count():
             widget = layout.itemAt(index).widget()
-            if isinstance(widget, QGroupBox) and widget.title() in titles:
+            if isinstance(widget, QGroupBox) and widget.title().replace("&&", "&") in titles:
                 full = widget in layout._full
                 layout.takeAt(index)
                 (target.box.add_full if full else target.box.addWidget)(widget)
@@ -2447,6 +2506,168 @@ class SettingsWindow(NativeWindow):
             is_custom = nova_brain.is_custom_persona()
             self.nova_persona_status.setText("Individuelle Persönlichkeit aktiv." if is_custom else "Standard-Persönlichkeit aktiv.")
         # --- [Antigravity Ende] ---
+
+    # --- KI-Persönlichkeiten: Nova und eigene, je mit Name, Text, Stimme, Farbe und Symbol ----------------------
+    def _persona_group(self, page: Page) -> None:
+        from core import nova_brain, taskbar_folders
+        from core.nova_voice import VOICES
+        form = page.group("Persönlichkeiten")
+        self.persona_active = QComboBox()
+        self.persona_active.currentIndexChanged.connect(self._persona_activated)
+        form.addRow("Aktiv", self.persona_active)
+        self.persona_pick = QComboBox()
+        self.persona_pick.currentIndexChanged.connect(self._persona_load)
+        form.addRow("Bearbeiten", self.persona_pick)
+        self.persona_name = QLineEdit()
+        form.addRow("Name", self.persona_name)
+        self.persona_symbol = QComboBox()
+        self.persona_symbol.addItem("Keins", "")
+        for symbol in taskbar_folders.SYMBOLS:
+            self.persona_symbol.addItem(symbol, symbol)
+        form.addRow("Symbol", self.persona_symbol)
+        self.persona_color = QComboBox()
+        self.persona_color.addItem("Wie das Theme", "")
+        for color in taskbar_folders.COLORS:
+            self.persona_color.addItem(color, color)
+            self.persona_color.setItemData(self.persona_color.count() - 1, QColor(color), Qt.ItemDataRole.DecorationRole)
+        form.addRow("Farbe", self.persona_color)
+        self.persona_voice = QComboBox()
+        self.persona_voice.addItem("Wie bisher", "")
+        for voice, sound in VOICES.items():
+            self.persona_voice.addItem(f"{voice} ({sound})", voice)
+        form.addRow("Stimme", self.persona_voice)
+        self.persona_style = QLineEdit()
+        self.persona_style.setPlaceholderText("etwa „ruhig und etwas langsamer“")
+        form.addRow("Sprechweise", self.persona_style)
+        self.persona_text = QPlainTextEdit()
+        self.persona_text.setFixedHeight(130)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …")
+        form.addRow(self.persona_text)
+        buttons = QWidget()
+        row = QHBoxLayout(buttons)
+        row.setContentsMargins(0, 0, 0, 0)
+        for label, slot, style in (("Speichern", self._persona_save, "Primary"), ("Neu", self._persona_new, "Secondary"),
+                                   ("Duplizieren", self._persona_duplicate, "Secondary"),
+                                   ("Löschen", self._persona_delete, "Secondary")):
+            button = QPushButton(label, objectName=style)
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        row.addStretch(1)
+        form.addRow(buttons)
+        page.note("Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. "
+                  "Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). "
+                  "Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.")
+        self._nova_brain = nova_brain
+        self._persona_fill()
+
+    def _persona_settings(self) -> dict:
+        return self.ctx.config.get("nova")
+
+    def _persona_fill(self, select: str | None = None) -> None:
+        brain = self._nova_brain
+        personas = brain.all_personas(self._persona_settings())
+        active = brain.active_persona(self._persona_settings())["id"]
+        current = self.persona_pick.currentData() if select is None else select
+        for combo, chosen in ((self.persona_active, active), (self.persona_pick, current if current is not None else active)):
+            combo.blockSignals(True)
+            combo.clear()
+            for persona in personas:
+                symbol = persona.get("symbol") or ""
+                combo.addItem(f"{symbol} {persona['name']}" if symbol else persona["name"], persona["id"])
+            combo.setCurrentIndex(max(0, combo.findData(chosen)))
+            combo.blockSignals(False)
+        self._persona_load()
+
+    def _persona_load(self, _index: int = 0) -> None:
+        brain = self._nova_brain
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is None:
+            return
+        own = bool(persona_id)
+        self.persona_name.setText(persona["name"])
+        self.persona_name.setEnabled(own)  # Nova heißt Nova; wer anders heißen soll, legt eine eigene an
+        # Feld bleibt immer sichtbar (Ein-/Ausblenden ließ die Gruppe falsch hoch); Novas Text steht weiter unten
+        self.persona_text.setPlainText(persona.get("text", "") if own else "")
+        self.persona_text.setEnabled(own)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …" if own else
+                                             "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.")
+        active = persona_id == brain.active_persona(self._persona_settings())["id"]
+        voice = self._persona_settings()["voice"] if active else persona.get("voice", "")
+        style = self._persona_settings()["voice_style"] if active else persona.get("voice_style", "")
+        for combo, value in ((self.persona_symbol, persona.get("symbol", "")), (self.persona_color, persona.get("color", "")),
+                             (self.persona_voice, voice)):
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+        self.persona_style.setText(style)
+
+    def _persona_save(self) -> None:
+        config = self.ctx.config
+        persona_id = self.persona_pick.currentData() or ""
+        settings = self._persona_settings()
+        fields = {"symbol": self.persona_symbol.currentData(), "color": self.persona_color.currentData(),
+                  "voice": self.persona_voice.currentData(), "voice_style": self.persona_style.text().strip()[:200]}
+        if persona_id:
+            personas = [dict(p) for p in settings.get("personas") or []]
+            for persona in personas:
+                if persona["id"] == persona_id:
+                    persona.update(fields, name=self.persona_name.text().strip() or persona["name"],
+                                   text=self.persona_text.toPlainText().strip())
+            config.set("nova.personas", personas)
+        else:
+            config.set("nova.nova_symbol", fields["symbol"])
+            config.set("nova.nova_color", fields["color"])
+            config.set("nova.nova_voice", fields["voice"])
+            config.set("nova.nova_voice_style", fields["voice_style"])
+        if persona_id == self._nova_brain.active_persona(self._persona_settings())["id"]:
+            if fields["voice"]:  # die aktive spricht gleich mit der neuen Stimme
+                config.set("nova.voice", fields["voice"])
+            config.set("nova.voice_style", fields["voice_style"])
+        self._persona_announce()
+        self._persona_fill(persona_id)
+
+    def _persona_new(self, base: dict | None = None) -> None:
+        settings = self._persona_settings()
+        personas = list(settings.get("personas") or [])
+        persona = self._nova_brain.new_persona(i18n.translate("Neue Persönlichkeit"), personas)
+        if base:
+            persona.update({k: v for k, v in base.items() if k != "id"}, name=f"{base['name']} 2")
+        self.ctx.config.set("nova.personas", personas + [persona])
+        self._persona_fill(persona["id"])
+        self.persona_name.setFocus()
+        self.persona_name.selectAll()
+
+    def _persona_duplicate(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in self._nova_brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is not None:
+            self._persona_new(persona)
+
+    def _persona_delete(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        if not persona_id:
+            return  # Nova bleibt immer
+        if self._nova_brain.active_persona(self._persona_settings())["id"] == persona_id:
+            self._persona_switch("")
+        personas = [p for p in self._persona_settings().get("personas") or [] if p["id"] != persona_id]
+        self.ctx.config.set("nova.personas", personas)
+        self._persona_fill("")
+
+    def _persona_activated(self, _index: int) -> None:
+        self._persona_switch(self.persona_active.currentData() or "")
+        self._persona_fill()
+
+    def _persona_switch(self, persona_id: str) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "switch_persona"):
+            nova.switch_persona(persona_id)
+        else:
+            for field, value in self._nova_brain.persona_switch(self._persona_settings(), persona_id).items():
+                self.ctx.config.set(f"nova.{field}", value)
+
+    def _persona_announce(self) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "persona_changed"):
+            nova.persona_changed.emit()  # Name, Farbe und Symbol oben im Panel gleich anpassen
 
     # --- [Antigravity Start: Persönlichkeit speichern / zurücksetzen] ---
     def _save_nova_persona(self) -> None:
