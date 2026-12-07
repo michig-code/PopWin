@@ -3401,18 +3401,22 @@ class LiveViewTest(unittest.TestCase):
 
     def test_pushed_over_the_edge_tucks_and_hover_brings_it_back(self):
         views, view, area = self._live()
-        view.move(area.left() - 220, area.center().y())
-        alone = lambda point: view.screen() if view.screen().geometry().contains(point) else None
-        with unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", side_effect=alone):
-            view._drop("", view.geometry().center())  # nur ein Bildschirm: links daneben liegt keiner
-        self.assertEqual(view.tucked, "left")
-        self.assertEqual(view.geometry().right(), area.left() + 14 - 1)  # nur ein Streifen sichtbar
-        self.assertEqual(view._edge(QPoint(view.width() - 5, 50)), "")  # Streifen verschiebt nur
-        view.enterEvent(None)
-        self.assertEqual(view.x(), area.left() + 8)
-        with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=QPoint(area.right(), area.bottom())):
-            view._maybe_fold()
-        self.assertEqual(view.geometry().right(), area.left() + 14 - 1)
+        # Nur ein Bildschirm: Steht links daneben ein weiterer Monitor, läge die Mitte des Bilds nach dem Verschieben
+        # schon dort, und view.screen() wäre der linke Monitor.
+        screen = view.screen()
+        alone = lambda point: screen if screen.geometry().contains(point) else None
+        with unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", side_effect=alone), \
+                unittest.mock.patch.object(view, "screen", return_value=screen):
+            view.move(area.left() - 220, area.center().y())
+            view._drop("", view.geometry().center())
+            self.assertEqual(view.tucked, "left")
+            self.assertEqual(view.geometry().right(), area.left() + 14 - 1)  # nur ein Streifen sichtbar
+            self.assertEqual(view._edge(QPoint(view.width() - 5, 50)), "")  # Streifen verschiebt nur
+            view.enterEvent(None)
+            self.assertEqual(view.x(), area.left() + 8)
+            with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=QPoint(area.right(), area.bottom())):
+                view._maybe_fold()
+            self.assertEqual(view.geometry().right(), area.left() + 14 - 1)
         views.close_all()
 
     def test_shortcut_moves_the_view_to_the_next_corner(self):
@@ -5403,7 +5407,8 @@ class ListFixes(unittest.TestCase):
 
 class ExplorerList(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.TemporaryDirectory()
+        # Virenscanner oder Suche halten ein gerade gespeichertes Bild kurz fest: Aufräumen darf daran nicht scheitern
+        self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.folder.name)
         self.addCleanup(self.folder.cleanup)
         self.store = unittest.mock.patch("explorer.app.STORE", self.root / "store.json")
@@ -6435,6 +6440,31 @@ class NativeSettingsWindow(unittest.TestCase):
         self.assertEqual(window_frame.hit_edge(1, 1, 500, 400), window_frame.HTTOPLEFT)
         self.assertEqual(window_frame.hit_edge(250, 398, 500, 400), window_frame.HTBOTTOM)
         self.assertEqual(window_frame.hit_edge(250, 200, 500, 400), 0)
+
+
+class ScreenshotOverlay(unittest.TestCase):
+    """Win+Umschalt+S: Das Overlay des Snipping Tools ist kein Spiel. Die Leisten bleiben und kommen mit aufs Bild."""
+
+    def _space(self, exes):
+        source = (ROOT_PATH / "core" / "win_api.py").read_text(encoding="utf-8")
+        code = source[source.index("SCREEN_TOOLS = "):source.index("def _counts_for_fullscreen")]
+        space = {"_pid": lambda hwnd: hwnd, "exe_of": lambda pid: exes[pid]}
+        exec(code, space)
+        return space
+
+    def test_snipping_overlay_is_not_a_game(self):
+        space = self._space({1: r"C:\Windows\SystemApps\SnippingTool.exe", 2: r"C:\Windows\ScreenClippingHost.exe",
+                             3: r"C:\Riot Games\VALORANT\VALORANT-Win64-Shipping.exe"})
+        self.assertTrue(space["_is_screen_tool"](1))
+        self.assertTrue(space["_is_screen_tool"](2))
+        self.assertFalse(space["_is_screen_tool"](3))  # ein Spiel bleibt ein Spiel
+
+    def test_fullscreen_checks_skip_it(self):
+        source = (ROOT_PATH / "core" / "win_api.py").read_text(encoding="utf-8")
+        counts = source[source.index("def _counts_for_fullscreen"):source.index("def _fills")]
+        full = source[source.index("def is_fullscreen_window"):source.index("def foreground_is_fullscreen")]
+        self.assertIn("_is_screen_tool(hwnd)", counts)
+        self.assertIn("_is_screen_tool(hwnd)", full)
 
 
 class MainThreadGCTest(unittest.TestCase):

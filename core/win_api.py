@@ -993,9 +993,25 @@ def overlaps(window: tuple[int, int, int, int], monitor: tuple[int, int, int, in
     return window[0] < monitor[2] and window[2] > monitor[0] and window[1] < monitor[3] and window[3] > monitor[1]
 
 
+SCREEN_TOOLS = {"snippingtool.exe", "screenclippinghost.exe"}  # Overlay von Win+Umschalt+S
+_screen_tool_pids: dict[int, bool] = {}
+
+
+def _is_screen_tool(hwnd: int) -> bool:
+    """Das Ausschneide-Overlay liegt im Vollbild über allem, ist aber kein Spiel: Die Leisten sollen mit aufs Bild,
+    statt wegzugleiten und ihren Platz freizugeben (sonst springen alle Fenster mitten im Ausschneiden)."""
+    pid = _pid(hwnd)
+    if pid not in _screen_tool_pids:
+        if len(_screen_tool_pids) > 512:
+            _screen_tool_pids.clear()
+        exe = (exe_of(pid) or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        _screen_tool_pids[pid] = exe in SCREEN_TOOLS
+    return _screen_tool_pids[pid]
+
+
 def _counts_for_fullscreen(hwnd: int) -> bool:
     return bool(hwnd) and _pid(hwnd) != os.getpid() and class_name(hwnd) not in (
-        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") and not _is_screen_tool(hwnd)
 
 
 def _fills(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
@@ -1498,7 +1514,7 @@ def redraw_wallpaper() -> None:
 
 def is_fullscreen_window(hwnd: int) -> bool:
     """Füllt dieses Fenster seinen Monitor genau aus (Spiel, Video, F11)? Der Desktop zählt nicht."""
-    if not hwnd or is_desktop_window(hwnd):
+    if not hwnd or is_desktop_window(hwnd) or _is_screen_tool(hwnd):
         return False
     return window_rect(hwnd) == window_monitor(hwnd)
 
