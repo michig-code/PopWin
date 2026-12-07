@@ -166,6 +166,7 @@ class LiveView(QWidget):
             return False
         if place and len(place) == 4:
             self.setGeometry(*place)
+            self._fit_to_source()  # gemerkter Platz, aber die Form kommt immer von der App
         else:
             size = fit_size(win_api.thumbnail_source_size(self.thumbnail), DEFAULT_WIDTH)
             area = self.screen().availableGeometry()
@@ -190,10 +191,20 @@ class LiveView(QWidget):
             ratio = self.devicePixelRatioF() or 1.0
             win_api.thumbnail_fill(self.thumbnail, (0, 0, round(self.width() * ratio), round(self.height() * ratio)))
 
+    def _fit_to_source(self) -> None:
+        """Form wie die App: Breite und Platz bleiben, die Höhe folgt ihrem Seitenverhältnis (sonst schwarze Balken).
+        Solange die App minimiert ist, meldet Windows nur eine Mini-Größe, dann bleibt alles."""
+        if not self.thumbnail or win_api.is_minimized(self.source):
+            return
+        size = fit_size(win_api.thumbnail_source_size(self.thumbnail), self.width())
+        if abs(size.height() - self.height()) > 2:
+            self.resize(size)
+
     def _wake(self) -> None:
         """Bild kurz 1 px kleiner und gleich wieder richtig setzen: weckt ein stehendes DWM-Bild, wie Größe ändern."""
         if not shiboken6.isValid(self) or not self.thumbnail or not self.isVisible():
             return
+        self._fit_to_source()
         ratio = self.devicePixelRatioF() or 1.0
         width, height = round(self.width() * ratio), round(self.height() * ratio)
         win_api.thumbnail_fill(self.thumbnail, (0, 0, max(1, width - 1), max(1, height - 1)))

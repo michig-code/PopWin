@@ -3265,6 +3265,18 @@ class LiveViewTest(unittest.TestCase):
         self.assertGreaterEqual(win_api.thumbnail_register.call_count, 2)  # einmal neu eingehängt
         views.close(43)
 
+    def test_live_view_takes_the_shape_of_the_app(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("live_view.places", {"c:\\apps\\video.exe": [50, 50, 400, 400]})
+        views = LiveViews(self.ctx)
+        self.assertTrue(views.show(44))
+        view = views.views[44]
+        self.assertEqual((view.x(), view.width(), view.height()), (50, 400, 225))  # Platz gemerkt, Form von der App
+        win_api.thumbnail_source_size.return_value = (1000, 1000)  # App wurde quadratisch (etwa geparkt)
+        view._wake()
+        self.assertEqual((view.width(), view.height()), (400, 400))
+        views.close(44)
+
     def test_parked_window_keeps_its_maximized_size(self):
         size = win_api.park_size
         if isinstance(size, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei
