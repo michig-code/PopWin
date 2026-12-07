@@ -4,7 +4,10 @@ Vollbild-Programm. Das Bild liefert Windows selbst (DWM-Thumbnail), PopWin zeich
 Fährt die Maus über das Bild (oder ein Klick), gleitet darüber eine Leiste im PopWin-Stil herein: links „Immer oben“
 (aus: rotes / durch das Symbol) und die Ecken (eckig, leicht rund, rund), rechts Einstellungen und „Schließen“ (beendet nur das
 Live-Bild). Über Rand und Ecke zeigt eine kleine Akzent-Linie, dass man dort die Größe zieht. Losgelassen nahe am
-Bildschirmrand rastet das Bild dort ein. Ist die echte App selbst vorne (etwa nach Doppelklick), wird das Bild leicht
+Bildschirmrand rastet das Bild dort ein. Beim Ziehen zeigen Zielfelder (Ecken, Rand-Mitten), wohin es passt; dort
+sitzt es dann verankert: bündig mit kleinem Abstand, wächst beim Größe ändern von der Ecke aus, bleibt bei neuer
+Auflösung oder Taskbar dort und löst sich erst nach etwas Ziehen. Über den linken oder rechten Rand geschoben klappt es
+ein, bis nur ein Streifen bleibt; Maus drauf holt es heraus. Ist die echte App selbst vorne (etwa nach Doppelklick), wird das Bild leicht
 abgedunkelt und zeigt „Im Fenster geöffnet“ (oder blendet sich aus, einstellbar). Doppelklick holt die echte App nach
 vorn. Minimiert man die App, schiebt
 PopWin sie statt dessen fast ganz aus dem Bild, damit das Bild weiterläuft (core/parking.py merkt sich das)."""
@@ -14,10 +17,11 @@ import logging
 
 import shiboken6
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from core import i18n, parking, win_api
+from core.monitor_manager import screen_key
 from ui.animation import WindowAnimator, duration_of
 from ui.base import ICON_FONT, G
 
@@ -36,6 +40,14 @@ SNAP_GAP = 12  # ... und zwar mit diesem Abstand
 CORNERS = ("square", "small", "round")
 CORNER_RADIUS = {"square": 0, "small": 4, "round": 8}
 CORNER_NAMES = {"square": "Ecken: eckig", "small": "Ecken: leicht rund", "round": "Ecken: rund"}
+ANCHORS = ("top_left", "top", "top_right", "right", "bottom_right", "bottom", "bottom_left", "left")  # im Uhrzeigersinn
+CORNER_ANCHORS = ("top_left", "top_right", "bottom_right", "bottom_left")
+GAP = 8  # Abstand zum Rand, wenn nichts eingestellt ist
+ZONE_SHARE = 0.2  # äußerer Streifen des Bildschirms, in dem beim Ziehen ein Zielfeld greift
+DETACH = 24  # verankert: erst so weit ziehen, dann löst es sich
+TUCK_SHARE = 0.4  # so viel muss über den Rand hinaus, damit es einklappt
+TUCK_VISIBLE = 14  # eingeklappt bleibt dieser Streifen sichtbar
+TUCK_FOLD_MS = 1000
 WATCH_MS = 250  # so oft schauen: lebt die App noch, wurde sie minimiert, ist das Bild noch oben?
 
 
@@ -59,6 +71,70 @@ def snap_rect(rect: QRect, area: QRect, reach: int = SNAP_REACH, gap: int = SNAP
     elif abs(area.bottom() - rect.bottom()) <= reach:
         y = area.bottom() - gap - rect.height() + 1
     return QRect(x, y, rect.width(), rect.height())
+
+
+def anchor_rect(anchor: str, size: QSize, area: QRect, gap: int = GAP) -> QRect:
+    """Platz des Bilds, verankert an `anchor` (Ecke oder Rand-Mitte) im Arbeitsbereich, mit gleichem Abstand."""
+    w, h = size.width(), size.height()
+    if "left" in anchor:
+        x = area.left() + gap
+    elif "right" in anchor:
+        x = area.right() - gap - w + 1
+    else:
+        x = area.x() + (area.width() - w) // 2
+    if anchor.startswith("top"):
+        y = area.top() + gap
+    elif anchor.startswith("bottom"):
+        y = area.bottom() - gap - h + 1
+    else:
+        y = area.y() + (area.height() - h) // 2
+    return QRect(x, y, w, h)
+
+
+def zone_at(point: QPoint, area: QRect, share: float = ZONE_SHARE) -> str:
+    """Zielfeld unter der Maus: Ecken und Rand-Mitten liegen im äußeren Streifen, die Mitte bleibt frei."""
+    if not area.contains(point) or area.width() <= 0 or area.height() <= 0:
+        return ""
+    fx = (point.x() - area.x()) / area.width()
+    fy = (point.y() - area.y()) / area.height()
+    col = 0 if fx < share else 2 if fx > 1 - share else 1
+    row = 0 if fy < share else 2 if fy > 1 - share else 1
+    return ((("top_left", "top", "top_right"), ("left", "", "right"), ("bottom_left", "bottom", "bottom_right"))
+            [row][col])
+
+
+def zone_rects(area: QRect, size: QSize, gap: int = GAP) -> dict[str, QRect]:
+    return {anchor: anchor_rect(anchor, size, area, gap) for anchor in ANCHORS}
+
+
+def anchor_of(rect: QRect, area: QRect, gap: int = GAP) -> str:
+    """Liegt das Bild bündig in einer Ecke, welche? Sonst leer."""
+    left, right = rect.left() == area.left() + gap, rect.right() == area.right() - gap
+    top, bottom = rect.top() == area.top() + gap, rect.bottom() == area.bottom() - gap
+    if (left or right) and (top or bottom):
+        return ("top" if top else "bottom") + ("_left" if left else "_right")
+    return ""
+
+
+def tuck_side(rect: QRect, area: QRect, share: float = TUCK_SHARE) -> str:
+    """Steht das Bild zu mehr als `share` links oder rechts über den Rand, klappt es dort ein."""
+    if area.left() - rect.left() > rect.width() * share:
+        return "left"
+    if rect.right() - area.right() > rect.width() * share:
+        return "right"
+    return ""
+
+
+def tucked_rect(rect: QRect, area: QRect, side: str, visible: int = TUCK_VISIBLE) -> QRect:
+    y = min(max(rect.y(), area.top()), area.bottom() - rect.height() + 1)
+    x = area.left() - rect.width() + visible if side == "left" else area.right() - visible + 1
+    return QRect(x, y, rect.width(), rect.height())
+
+
+def next_corner(anchor: str) -> str:
+    if anchor in CORNER_ANCHORS:
+        return CORNER_ANCHORS[(CORNER_ANCHORS.index(anchor) + 1) % 4]
+    return "bottom_right"
 
 
 def next_corners(kind: str) -> str:
@@ -128,6 +204,10 @@ class CornerButton(QPushButton):
         radius = {"square": 0.0, "small": 2.0, "round": 4.0}[self.kind]
         painter.drawRoundedRect(box, radius, radius)
         painter.end()
+
+
+# Ecken-Griffe: (rechts?, unten?)
+CORNER_GRIPS = {"corner": (True, True), "corner_left": (False, True), "corner_tr": (True, False), "corner_tl": (False, False)}
 
 
 class ResizeGrip(QWidget):
@@ -213,17 +293,19 @@ class ResizeGrip(QWidget):
     def place(self) -> None:
         g = self.view.frameGeometry()
         arm, band = self.ARM, self.BAND
-        if self.edge == "corner":
-            self.setGeometry(g.right() - arm + 1, g.bottom() - arm + 1, arm + band, arm + band)
-        elif self.edge == "corner_left":
-            self.setGeometry(g.left() - band, g.bottom() - arm + 1, arm + band, arm + band)
+        if self.edge in CORNER_GRIPS:
+            right, bottom = CORNER_GRIPS[self.edge]
+            x = g.right() - arm + 1 if right else g.left() - band
+            y = g.bottom() - arm + 1 if bottom else g.top() - band
+            self.setGeometry(x, y, arm + band, arm + band)
         elif self.edge in ("right", "left"):
             length = min(g.height() - 2 * arm, max(self.PILL, round(g.height() * 0.35)))
             x = g.right() + 1 if self.edge == "right" else g.left() - band
             self.setGeometry(x, g.center().y() - length // 2, band, max(24, length))
-        elif self.edge == "bottom":
+        elif self.edge in ("bottom", "top"):
             length = min(g.width() - 2 * arm, max(self.PILL, round(g.width() * 0.35)))
-            self.setGeometry(g.center().x() - length // 2, g.bottom() + 1, max(24, length), band)
+            y = g.bottom() + 1 if self.edge == "bottom" else g.top() - band
+            self.setGeometry(g.center().x() - length // 2, y, max(24, length), band)
 
     def _view_rect(self) -> QRectF:
         """Das Bild in eigenen Koordinaten: darüber wird nie gemalt, so kommt die Leiste aus dem Rand heraus."""
@@ -255,29 +337,24 @@ class ResizeGrip(QWidget):
         view = self._view_rect()
         push = (1.0 - self.progress) * (self.GAP + 4)  # eingefahren liegt die Linie im (unsichtbaren) Bild
         reach = self.GAP - push
-        if self.edge in ("corner", "corner_left"):
+        if self.edge in CORNER_GRIPS:
+            right, bottom = CORNER_GRIPS[self.edge]
             radius = float(CORNER_RADIUS.get(self.view.corners, 8)) + self.GAP
             arm = self.ARM - radius
+            sx, sy = (1 if right else -1), (1 if bottom else -1)  # nach außen
+            cx = (view.right() if right else view.left()) + sx * reach
+            cy = (view.bottom() if bottom else view.top()) + sy * reach
             path = QPainterPath()
-            cy = view.bottom() + reach
-            if self.edge == "corner":
-                cx = view.right() + reach
-                path.moveTo(cx, cy - radius - arm)
-                path.lineTo(cx, cy - radius)
-                path.quadTo(cx, cy, cx - radius, cy)
-                path.lineTo(cx - radius - arm, cy)
-            else:
-                cx = view.left() - reach
-                path.moveTo(cx, cy - radius - arm)
-                path.lineTo(cx, cy - radius)
-                path.quadTo(cx, cy, cx + radius, cy)
-                path.lineTo(cx + radius + arm, cy)
+            path.moveTo(cx, cy - sy * (radius + arm))
+            path.lineTo(cx, cy - sy * radius)
+            path.quadTo(cx, cy, cx - sx * radius, cy)
+            path.lineTo(cx - sx * (radius + arm), cy)
             stroke(lambda: painter.drawPath(path))
         elif self.edge in ("right", "left"):
             x = view.right() + reach if self.edge == "right" else view.left() - reach
             stroke(lambda: painter.drawLine(QPointF(x, 6), QPointF(x, self.height() - 6)))
         else:
-            y = view.bottom() + reach
+            y = view.bottom() + reach if self.edge == "bottom" else view.top() - reach
             stroke(lambda: painter.drawLine(QPointF(6, y), QPointF(self.width() - 6, y)))
         painter.end()
 
@@ -335,6 +412,89 @@ class FrontVeil(ResizeGrip):
             text = QRectF(0, box.bottom() + 6, self.width(), 20)
             painter.drawText(text, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                              i18n.translate("Im Fenster geöffnet"))
+        painter.end()
+
+
+class SnapZones(ResizeGrip):
+    """Zielfelder beim Ziehen, auf dem Bildschirm unter der Maus: Ecken und Rand-Mitten als zarte Felder in der
+    Akzentfarbe, das Feld unter der Maus leuchtet und zeigt, wo das Bild landet. Klicks gehen hindurch."""
+
+    def __init__(self, view: "LiveView"):
+        super().__init__(view)
+        self.area = QRect()
+        self.size_hint = QSize()
+        self.gap = GAP
+        self.hot = ""
+
+    def show_on(self, area: QRect, size: QSize, gap: int, hot: str) -> None:
+        changed = (area, size, gap, hot) != (self.area, self.size_hint, self.gap, self.hot)
+        self.area, self.size_hint, self.gap, self.hot = QRect(area), QSize(size), gap, hot
+        if self.edge != "zones" or not self.isVisible():
+            self._extend("zones")
+        else:
+            if self.geometry() != self.area:
+                self.place()
+            if self.progress < 1.0 and not self._animation.state() == QVariantAnimation.State.Running:
+                self._run(1.0)
+            if changed:
+                self.update()
+
+    def fade(self) -> None:
+        self.hot = ""
+        super().fade()
+
+    def place(self) -> None:
+        self.setGeometry(self.area)
+
+    def paintEvent(self, _event) -> None:
+        if self.edge != "zones" or self.progress <= 0 or self.area.isEmpty():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _background, accent = self.view.bar.colors()
+        radius = CORNER_RADIUS.get(self.view.corners, 8)
+        for anchor, rect in zone_rects(self.area, self.size_hint, self.gap).items():
+            local = QRectF(rect.translated(-self.area.topLeft()))
+            hot = anchor == self.hot
+            fill = QColor(accent)
+            fill.setAlphaF((0.38 if hot else 0.10) * self.progress)
+            line = QColor(accent)
+            line.setAlphaF((1.0 if hot else 0.45) * self.progress)
+            painter.setBrush(fill)
+            painter.setPen(QPen(line, 2.5 if hot else 1.2, Qt.PenStyle.SolidLine if hot else Qt.PenStyle.DashLine))
+            painter.drawRoundedRect(local.adjusted(1, 1, -1, -1), radius, radius)
+        painter.end()
+
+
+class TuckTab(ResizeGrip):
+    """Eingeklappt: über dem sichtbaren Streifen ein dunkler Griff mit Akzent-Pille, damit man ihn findet."""
+
+    def show_tab(self) -> None:
+        if self.edge != "tab" or not self.isVisible():
+            self._extend("tab")
+        else:
+            self.place()
+
+    def place(self) -> None:
+        screen = self.view.screen()
+        g = self.view.frameGeometry()
+        visible = g.intersected(screen.geometry()) if screen is not None else g
+        self.setGeometry(visible if not visible.isEmpty() else g)
+
+    def paintEvent(self, _event) -> None:
+        if self.edge != "tab" or self.progress <= 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, round(150 * self.progress)))
+        painter.drawRect(self.rect())
+        _background, accent = self.view.bar.colors()
+        accent.setAlphaF(self.progress)
+        pill = QRectF(0, 0, 4, max(24.0, self.height() * 0.3))
+        pill.moveCenter(QRectF(self.rect()).center())
+        painter.setBrush(accent)
+        painter.drawRoundedRect(pill, 2, 2)
         painter.end()
 
 
@@ -476,10 +636,19 @@ class LiveView(QWidget):
         self.bar = LiveBar(self)
         self.grip = ResizeGrip(self)
         self.veil = FrontVeil(self)
+        self.zones = SnapZones(self)
+        self.tab = TuckTab(self)
         self.animator = WindowAnimator(ctx, self, scale=0.9)
+        self.anchor = ""  # verankert an Ecke/Rand-Mitte ("bottom_right" …), leer = frei
+        self.anchor_screen = ""  # screen_key des Bildschirms, an dem es verankert ist
+        self.tucked = ""  # "left"/"right": eingeklappt an diesem Rand
+        self._unfolded = False  # eingeklappt, aber gerade herausgeholt (Maus drauf)
+        self._detached = True
+        self._fold = QTimer(self, singleShot=True, interval=TUCK_FOLD_MS)
+        self._fold.timeout.connect(self._maybe_fold)
         self._hover_edge = ""
         self._front = ""  # "badge" oder "hide", solange die App selbst vorne ist
-        self._snap: QPropertyAnimation | None = None
+        self._glider: QPropertyAnimation | None = None
         self._press: tuple[QPoint, QRect, str] | None = None
         self._click = QTimer(self, singleShot=True, interval=230)
         self._click.timeout.connect(self._single_click)
@@ -498,9 +667,22 @@ class LiveView(QWidget):
             self.hide()
             return False
         self.apply_corners()
+        handle = self.windowHandle()
+        if handle is not None:  # anderer Bildschirm, andere Skalierung: Bild scharf halten, Ecken neu
+            handle.screenChanged.connect(lambda _screen: QTimer.singleShot(0, self._screen_changed))
+        if isinstance(place, dict):  # neu: Platz samt Verankerung
+            self.anchor, self.anchor_screen = place.get("anchor", "") or "", place.get("screen", "") or ""
+            self.tucked = place.get("tuck", "") or ""
+            place = place.get("rect")
+        if self.anchor not in ANCHORS:
+            self.anchor = ""
         if place and len(place) == 4:
             self.setGeometry(*place)
             self._fit_to_source()  # gemerkter Platz, aber die Form kommt immer von der App
+            self._keep_anchor(force=True)
+            if self.tucked:
+                self.setGeometry(tucked_rect(self.geometry(), self.screen().availableGeometry(), self.tucked))
+                self.tab.show_tab()
         else:
             size = fit_size(win_api.thumbnail_source_size(self.thumbnail), DEFAULT_WIDTH)
             area = self.screen().availableGeometry()
@@ -562,6 +744,8 @@ class LiveView(QWidget):
             self.grip.place()
         if self.veil.isVisible():
             self.veil.place()
+        if self.tab.isVisible():
+            self.tab.place()
 
     # --- Ecken ------------------------------------------------------------------------
     def apply_corners(self, kind: str | None = None) -> None:
@@ -621,7 +805,8 @@ class LiveView(QWidget):
         key = self._app_key()
         if key:
             g = self.geometry()
-            places[key] = [g.x(), g.y(), g.width(), g.height()]
+            places[key] = {"rect": [g.x(), g.y(), g.width(), g.height()], "anchor": self.anchor,
+                           "screen": self.anchor_screen, "tuck": self.tucked}
             self.ctx.config.set("live_view.places", places, notify=False)
         if self.thumbnail:
             win_api.thumbnail_unregister(self.thumbnail)
@@ -632,6 +817,9 @@ class LiveView(QWidget):
         self.grip.deleteLater()
         self.veil.hide()
         self.veil.deleteLater()
+        for extra in (self.zones, self.tab):
+            extra.hide()
+            extra.deleteLater()
         self.hide()
         self.deleteLater()
 
@@ -651,6 +839,7 @@ class LiveView(QWidget):
                 self._warned = True
                 log.warning("Live-Bild: App bleibt minimiert, Windows zeigt dann nur ein stehendes Bild (%s)", self._app_key())
         self._follow_front()
+        self._keep_anchor()
         state = self._read_state()
         if state != self._source_state:
             changed = self._source_state is not None
@@ -660,7 +849,7 @@ class LiveView(QWidget):
                     QTimer.singleShot(delay, self._reattach)
         if self.on_top and self.isVisible():
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)  # auch über ein Vollbild, das sich vordrängt
-            for extra in (self.veil, self.bar, self.grip):  # Leiste und Markierung bleiben über dem Bild
+            for extra in (self.veil, self.tab, self.bar, self.grip):  # Leiste und Markierung bleiben über dem Bild
                 if extra.isVisible():
                     win_api.set_zorder(int(extra.winId()), win_api.HWND_TOPMOST)
 
@@ -710,20 +899,30 @@ class LiveView(QWidget):
 
     # --- Maus: verschieben, Größe, Klick, Doppelklick -----------------------------------
     def _edge(self, point: QPoint) -> str:
+        if self.tucked and not self._unfolded:
+            return ""  # eingeklappt ist nur ein Streifen zu sehen: der verschiebt nur
         edge = min(EDGE, self.width() // 5, self.height() // 4)  # kleine Bilder behalten Platz zum Verschieben
         corner = min(CORNER, self.width() // 3, self.height() // 3)
-        right = point.x() >= self.width() - edge
-        bottom = point.y() >= self.height() - edge
-        left = point.x() <= edge
-        near_bottom = point.y() >= self.height() - corner
-        if (bottom and point.x() >= self.width() - corner) or (right and near_bottom):
+        x, y, w, h = point.x(), point.y(), self.width(), self.height()
+        right, left, bottom, top = x >= w - edge, x <= edge, y >= h - edge, y <= edge
+        near_right, near_left = x >= w - corner, x <= corner
+        near_bottom, near_top = y >= h - corner, y <= corner
+        if (bottom and near_right) or (right and near_bottom):
             return "corner"
-        if (bottom and point.x() <= corner) or (left and near_bottom):
+        if (bottom and near_left) or (left and near_bottom):
             return "corner_left"
-        return "right" if right else "bottom" if bottom else "left" if left else ""
+        if (top and near_right) or (right and near_top):
+            return "corner_tr"
+        if (top and near_left) or (left and near_top):
+            return "corner_tl"
+        return "right" if right else "left" if left else "bottom" if bottom else "top" if top else ""
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
+        self._fold.stop()
+        if self.tucked and not self._unfolded:
+            self._unfold()
+            return
         self.bar.reveal()
 
     def leaveEvent(self, event) -> None:
@@ -731,18 +930,25 @@ class LiveView(QWidget):
         if self._press is None:
             self._hover_edge = ""
             self.grip.fade()
+            if self.tucked and self._unfolded:
+                self._fold.start()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            self.manager.last = self.source
             self._press = (event.globalPosition().toPoint(), self.geometry(), self._edge(event.position().toPoint()))
             self._moved = False
+            self._detached = not (self.anchor or self.tucked)  # verankert/eingeklappt: erst nach etwas Ziehen lösen
+            if self._glider is not None:
+                self._glider.stop()
 
     def mouseMoveEvent(self, event) -> None:
         point = event.position().toPoint()
         edge = self._edge(point)
-        cursors = {"corner": Qt.CursorShape.SizeFDiagCursor, "corner_left": Qt.CursorShape.SizeBDiagCursor,
+        cursors = {"corner": Qt.CursorShape.SizeFDiagCursor, "corner_tl": Qt.CursorShape.SizeFDiagCursor,
+                   "corner_left": Qt.CursorShape.SizeBDiagCursor, "corner_tr": Qt.CursorShape.SizeBDiagCursor,
                    "right": Qt.CursorShape.SizeHorCursor, "left": Qt.CursorShape.SizeHorCursor,
-                   "bottom": Qt.CursorShape.SizeVerCursor}
+                   "bottom": Qt.CursorShape.SizeVerCursor, "top": Qt.CursorShape.SizeVerCursor}
         if self._press is None:
             self.setCursor(cursors.get(edge, Qt.CursorShape.ArrowCursor))
             if edge != self._hover_edge:  # nur beim Wechsel: die Leiste gleitet sonst bei jeder Bewegung neu
@@ -750,22 +956,56 @@ class LiveView(QWidget):
                 self.grip.show_for(edge)
             return
         start, geometry, grabbed = self._press
-        delta = event.globalPosition().toPoint() - start
+        cursor = event.globalPosition().toPoint()
+        delta = cursor - start
         if delta.manhattanLength() > 3:
             self._moved = True
         if not grabbed:
-            self.move(geometry.topLeft() + delta)
+            self._drag_to(geometry, delta, cursor)
             return
+        self._resize_by(geometry, grabbed, delta)
+
+    def _drag_to(self, geometry: QRect, delta: QPoint, cursor: QPoint) -> None:
+        if not self._detached:
+            if delta.manhattanLength() < DETACH:
+                return  # verankert: hält noch fest
+            self._detached = True
+            self.anchor = self.anchor_screen = ""
+            self.tucked, self._unfolded = "", False
+            self.tab.fade()
+        self.move(geometry.topLeft() + delta)
+        if not self.ctx.config.get("live_view.zones", True) or delta.manhattanLength() < 6 \
+                or QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.zones.fade()  # Umschalt gedrückt: frei ablegen
+            return
+        screen = QGuiApplication.screenAt(cursor) or self.screen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        self.zones.show_on(area, self.size(), self._gap(), zone_at(cursor, area))
+
+    def _resize_by(self, geometry: QRect, grabbed: str, delta: QPoint) -> None:
+        """Größe ändern mit dem Seitenverhältnis der App. Frei bleibt die gegenüberliegende Seite stehen, verankert
+        die Ecke/Kante, an der das Bild sitzt."""
         source = win_api.thumbnail_source_size(self.thumbnail) if self.thumbnail else (16, 9)
-        if grabbed == "bottom":
-            height = max(self.minimumHeight(), geometry.height() + delta.y())
-            width = round(height * source[0] / max(1, source[1]))
+        sx = 1 if grabbed in ("right", "corner", "corner_tr") else -1 if grabbed in ("left", "corner_left", "corner_tl") else 0
+        sy = 1 if grabbed == "bottom" else -1 if grabbed == "top" else 0
+        if self.anchor and sx:  # verankert: weg vom Rand ziehen macht größer, egal welcher Griff
+            sx = -1 if "right" in self.anchor else 1 if "left" in self.anchor else sx
+        if self.anchor and sy:
+            sy = -1 if self.anchor.startswith("bottom") else 1 if self.anchor.startswith("top") else sy
+        if sx:
+            width = max(MIN_WIDTH, geometry.width() + sx * delta.x())
         else:
-            change = -delta.x() if grabbed in ("left", "corner_left") else delta.x()
-            width = max(MIN_WIDTH, geometry.width() + change)
+            height = max(self.minimumHeight(), geometry.height() + sy * delta.y())
+            width = max(MIN_WIDTH, round(height * source[0] / max(1, source[1])))
         size = fit_size(source, width)
-        x = geometry.right() - size.width() + 1 if grabbed in ("left", "corner_left") else geometry.x()
-        self.setGeometry(x, geometry.y(), size.width(), size.height())
+        if self.anchor:
+            self.setGeometry(anchor_rect(self.anchor, size, self._anchor_area(), self._gap()))
+            return
+        x = geometry.right() - size.width() + 1 if sx < 0 else geometry.x()
+        y = geometry.bottom() - size.height() + 1 if grabbed in ("top", "corner_tl", "corner_tr") else geometry.y()
+        self.setGeometry(x, y, size.width(), size.height())
 
     def mouseReleaseEvent(self, event) -> None:
         moved = getattr(self, "_moved", False)
@@ -773,31 +1013,154 @@ class LiveView(QWidget):
         self._press = None
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        hot = self.zones.hot if self.zones.isVisible() else ""
+        self.zones.fade()
         if not moved:
             self._click.start()  # kurz warten: vielleicht wird es ein Doppelklick
-        elif not grabbed:
-            self.snap()
+        elif not grabbed and self._detached:
+            self._drop(hot, QCursor.pos())
         if not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
             self._hover_edge = ""
             self.grip.fade()
 
-    def snap(self) -> None:
-        """Nach dem Verschieben nahe am Bildschirmrand: weich an den Rand einrasten."""
-        if not self.ctx.config.get("live_view.snap", True) or self.screen() is None:
+    # --- Verankern, Einklappen, Wandern ------------------------------------------------
+    def _gap(self) -> int:
+        return max(0, min(32, int(self.ctx.config.get("live_view.gap", GAP) or 0)))
+
+    def _screen_by_key(self, key: str):
+        for screen in QGuiApplication.screens():
+            if key and screen_key(screen) == key:
+                return screen
+        return self.screen() or QGuiApplication.primaryScreen()
+
+    def _anchor_area(self) -> QRect:
+        return self._screen_by_key(self.anchor_screen).availableGeometry()
+
+    def _drop(self, hot: str, cursor: QPoint) -> None:
+        """Losgelassen: ins Zielfeld, einklappen, an den Rand einrasten oder frei liegen lassen."""
+        screen = (QGuiApplication.screenAt(cursor) if hot else None) or self.screen() or QGuiApplication.primaryScreen()
+        area = screen.availableGeometry()
+        if hot:
+            self.anchor_to(hot, screen)
             return
-        target = snap_rect(self.geometry(), self.screen().availableGeometry())
-        if target.topLeft() == self.pos():
+        side = tuck_side(self.geometry(), area) if self.ctx.config.get("live_view.tuck", True) else ""
+        if side:  # nur an einem äußeren Rand: dahinter darf kein anderer Bildschirm liegen
+            probe = QPoint(area.left() - 4 if side == "left" else area.right() + 4, self.geometry().center().y())
+            if QGuiApplication.screenAt(probe) is not None:
+                side = ""
+        if side:
+            self.tuck(side)
             return
+        if not self.ctx.config.get("live_view.snap", True):
+            return
+        target = snap_rect(self.geometry(), area, SNAP_REACH, self._gap())
+        corner = anchor_of(target, area, self._gap())
+        if corner:
+            self.anchor_to(corner, screen)
+        elif target != self.geometry():
+            self.glide(target)
+
+    def anchor_to(self, anchor: str, screen=None) -> None:
+        screen = screen or self.screen() or QGuiApplication.primaryScreen()
+        self.anchor, self.anchor_screen = anchor, screen_key(screen)
+        self.tucked, self._unfolded = "", False
+        self.tab.fade()
+        self.glide(anchor_rect(anchor, self.size(), screen.availableGeometry(), self._gap()))
+
+    def _keep_anchor(self, force: bool = False) -> None:
+        """Verankert: nach neuer Auflösung, Taskbar oder Abstand wieder genau an die Ecke (läuft im Wächter-Takt)."""
+        if not self.anchor or self.tucked or self._press is not None:
+            return
+        if not force and self._glider is not None and self._glider.state() == QPropertyAnimation.State.Running:
+            return
+        target = anchor_rect(self.anchor, self.size(), self._anchor_area(), self._gap())
+        if target != self.geometry():
+            self.setGeometry(target) if force else self.glide(target)
+
+    def tuck(self, side: str) -> None:
+        self.anchor = self.anchor_screen = ""
+        self.tucked, self._unfolded = side, False
+        self.bar.conceal()
+        self.grip.fade()
+        self.glide(tucked_rect(self.geometry(), self.screen().availableGeometry(), side), after=self.tab.show_tab)
+
+    def _unfold(self) -> None:
+        area = self.screen().availableGeometry()
+        g = self.geometry()
+        x = area.left() + self._gap() if self.tucked == "left" else area.right() - self._gap() - g.width() + 1
+        self._unfolded = True
+        self.tab.fade()
+        self.glide(QRect(x, g.y(), g.width(), g.height()), after=self._unfolded_done)
+
+    def _unfolded_done(self) -> None:
+        if self.frameGeometry().contains(QCursor.pos()):
+            self.bar.reveal()
+        else:
+            self._fold.start()
+
+    def _maybe_fold(self) -> None:
+        if not self.tucked or not self._unfolded or self._press is not None:
+            return
+        cursor = QCursor.pos()
+        if self.frameGeometry().contains(cursor) or (self.bar.shown and self.bar.frameGeometry().contains(cursor)):
+            self._fold.start()
+            return
+        self._unfolded = False
+        self.bar.conceal()
+        self.glide(tucked_rect(self.geometry(), self.screen().availableGeometry(), self.tucked), after=self.tab.show_tab)
+
+    def glide(self, target: QRect, after=None) -> None:
+        """Weich an einen neuen Platz (und eine neue Größe)."""
+        if self._glider is not None:
+            self._glider.stop()
         duration = duration_of(self.ctx.config, scale=0.6)
-        if duration <= 0:
-            self.move(target.topLeft())
+        if duration <= 0 or target == self.geometry():
+            self.setGeometry(target)
+            if after:
+                after()
             return
-        self._snap = QPropertyAnimation(self, b"pos", self)
-        self._snap.setDuration(duration)
-        self._snap.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._snap.setStartValue(self.pos())
-        self._snap.setEndValue(target.topLeft())
-        self._snap.start()
+        self._glider = QPropertyAnimation(self, b"geometry", self)
+        self._glider.setDuration(duration)
+        self._glider.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._glider.setStartValue(self.geometry())
+        self._glider.setEndValue(target)
+        if after:
+            self._glider.finished.connect(after)
+        self._glider.start()
+
+    def snap(self) -> None:
+        """Am nächsten Rand einrasten (wie beim Loslassen ohne Zielfeld)."""
+        self._drop("", self.geometry().center())
+
+    def next_corner(self) -> None:
+        self.anchor_to(next_corner(self.anchor), self._screen_by_key(self.anchor_screen) if self.anchor else None)
+
+    def next_screen(self) -> None:
+        """Auf den nächsten Bildschirm (von links nach rechts), an dieselbe Ecke bzw. an denselben relativen Platz."""
+        screens = sorted(QGuiApplication.screens(), key=lambda sc: (sc.geometry().x(), sc.geometry().y()))
+        here = self._screen_by_key(self.anchor_screen) if self.anchor else self.screen()
+        if len(screens) < 2 or here is None:
+            return
+        target = screens[(screens.index(here) + 1) % len(screens)] if here in screens else screens[0]
+        if self.anchor:
+            self.anchor_to(self.anchor, target)
+            return
+        old, new = here.availableGeometry(), target.availableGeometry()
+        fx = (self.x() - old.x()) / max(1, old.width() - self.width())
+        fy = (self.y() - old.y()) / max(1, old.height() - self.height())
+        self.tucked = ""
+        self.tab.fade()
+        x = new.x() + round(min(1.0, max(0.0, fx)) * max(0, new.width() - self.width()))
+        y = new.y() + round(min(1.0, max(0.0, fy)) * max(0, new.height() - self.height()))
+        self.glide(QRect(x, y, self.width(), self.height()))
+
+    def _screen_changed(self) -> None:
+        """Auf einen Bildschirm mit anderer Skalierung gezogen: Bild, Ecken und Begleiter neu."""
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        self._update_thumbnail()
+        self.apply_corners()
+        self._follow()
 
     def mouseDoubleClickEvent(self, event) -> None:
         self._click.stop()
@@ -817,12 +1180,17 @@ class LiveViews:
         self.ctx = ctx
         self.views: dict[int, LiveView] = {}
         self.parked: dict[int, dict] = {}
+        self.last = 0  # zuletzt benutztes Live-Bild (für die Kürzel zum Wandern)
         ctx.config.changed.connect(self._config_changed)
 
     def _config_changed(self, key: str) -> None:
         """Ecken und „Immer oben“ aus den Einstellungen oder der Leiste gelten für alle offenen Live-Bilder."""
         if not key.startswith("live_view") or key.startswith("live_view.places"):
             return
+        if key.startswith("live_view.gap"):  # neuer Abstand: verankerte Bilder rücken gleich nach
+            for view in list(self.views.values()):
+                if shiboken6.isValid(view):
+                    view._keep_anchor()
         corners = str(self.ctx.config.get("live_view.corners", "round") or "round")
         on_top = bool(self.ctx.config.get("live_view.on_top", True))
         for view in list(self.views.values()):
@@ -844,7 +1212,24 @@ class LiveViews:
             view.deleteLater()
             return False
         self.views[hwnd] = view
+        self.last = hwnd
         return True
+
+    def current(self) -> "LiveView | None":
+        view = self.views.get(self.last) or next(iter(self.views.values()), None)
+        return view if view is not None and shiboken6.isValid(view) else None
+
+    def next_corner(self) -> None:
+        """Kürzel: zuletzt benutztes Live-Bild in die nächste Ecke (im Uhrzeigersinn)."""
+        view = self.current()
+        if view is not None:
+            view.next_corner()
+
+    def next_screen(self) -> None:
+        """Kürzel: zuletzt benutztes Live-Bild auf den nächsten Bildschirm."""
+        view = self.current()
+        if view is not None:
+            view.next_screen()
 
     def show_foreground(self) -> bool:
         """Tastenkürzel: Live-Bild für das Fenster vorne."""

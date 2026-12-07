@@ -2097,5 +2097,11 @@
   "Nichts ändern": "何もしない",
   "Live-Bild immer oben": "ライブビューを常に最前面に",
   "An Bildschirmrändern einrasten": "画面の端に吸着",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "タスクバーのアプリを右クリック ›「ライブビューとして表示」。画像にマウスを乗せると上部にバーがスライドして現れます。端や角をドラッグするとサイズ変更、ダブルクリックでアプリを前面に表示します。"
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "タスクバーのアプリを右クリック ›「ライブビューとして表示」。画像にマウスを乗せると上部にバーがスライドして現れます。端や角をドラッグするとサイズ変更、ダブルクリックでアプリを前面に表示します。",
+  "Live-Bild in die nächste Ecke": "ライブビューを次の角へ",
+  "Live-Bild auf den nächsten Bildschirm": "ライブビューを次の画面へ",
+  "Zielfelder beim Ziehen zeigen": "ドラッグ中に配置先を表示",
+  "Abstand zum Rand": "端からの距離",
+  "Am Rand einklappen": "画面の端に収納",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "ドラッグ中、きれいに収まる場所が表示されます。そこに置くと固定され、解像度が変わっても位置を保ちます。外すにはもう少しドラッグ、Shift を押しながらドラッグすると自由に置けます。画面の左右の端の外へ押し出すと収納され、マウスを乗せると戻ります。"
 }

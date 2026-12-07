@@ -2097,5 +2097,11 @@
   "Nichts ändern": "Nic nie zmieniaj",
   "Live-Bild immer oben": "Podgląd na żywo zawsze na wierzchu",
   "An Bildschirmrändern einrasten": "Przyciągaj do krawędzi ekranu",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Kliknij prawym przyciskiem aplikację na pasku zadań › „Pokaż jako podgląd na żywo”. Po najechaniu myszą na obraz u góry wysuwa się pasek. Przeciągnij krawędzie i rogi, by zmienić rozmiar; dwuklik przenosi aplikację na wierzch."
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Kliknij prawym przyciskiem aplikację na pasku zadań › „Pokaż jako podgląd na żywo”. Po najechaniu myszą na obraz u góry wysuwa się pasek. Przeciągnij krawędzie i rogi, by zmienić rozmiar; dwuklik przenosi aplikację na wierzch.",
+  "Live-Bild in die nächste Ecke": "Podgląd na żywo do następnego rogu",
+  "Live-Bild auf den nächsten Bildschirm": "Podgląd na żywo na następny ekran",
+  "Zielfelder beim Ziehen zeigen": "Pokazuj pola docelowe podczas przeciągania",
+  "Abstand zum Rand": "Odstęp od krawędzi",
+  "Am Rand einklappen": "Chowaj przy krawędzi",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Podczas przeciągania pola pokazują, gdzie obraz dobrze pasuje; tam pozostaje zakotwiczony, także po zmianie rozdzielczości. Przeciągnij nieco dalej, aby go odczepić; Shift podczas przeciągania kładzie go swobodnie. Wypchnięty za lewą lub prawą krawędź ekranu chowa się; najedź myszą, by go przywrócić."
 }

@@ -2097,5 +2097,11 @@
   "Nichts ändern": "No cambiar nada",
   "Live-Bild immer oben": "Vista en vivo siempre encima",
   "An Bildschirmrändern einrasten": "Ajustar a los bordes de la pantalla",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Clic derecho en una app de la barra de tareas › «Mostrar como vista en vivo». Al pasar el ratón por la imagen, la barra aparece arriba. Arrastra bordes y esquinas para cambiar el tamaño; doble clic trae la app al frente."
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Clic derecho en una app de la barra de tareas › «Mostrar como vista en vivo». Al pasar el ratón por la imagen, la barra aparece arriba. Arrastra bordes y esquinas para cambiar el tamaño; doble clic trae la app al frente.",
+  "Live-Bild in die nächste Ecke": "Vista en vivo a la siguiente esquina",
+  "Live-Bild auf den nächsten Bildschirm": "Vista en vivo a la siguiente pantalla",
+  "Zielfelder beim Ziehen zeigen": "Mostrar zonas de destino al arrastrar",
+  "Abstand zum Rand": "Distancia al borde",
+  "Am Rand einklappen": "Plegar en el borde",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Al arrastrar, unas zonas muestran dónde encaja la imagen; allí queda anclada, incluso tras cambiar la resolución. Arrastra un poco más para soltarla; con Mayús al arrastrar la colocas libremente. Empujada más allá del borde izquierdo o derecho se pliega; pasa el ratón por encima para recuperarla."
 }

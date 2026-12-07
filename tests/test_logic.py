@@ -3278,6 +3278,106 @@ class LiveViewTest(unittest.TestCase):
         self.assertFalse(view.grip.isVisible())
         views.close_all()
 
+    def test_anchor_zone_and_tuck_math(self):
+        from PySide6.QtCore import QRect, QSize
+        from ui.live_view import anchor_of, anchor_rect, next_corner, tuck_side, tucked_rect, zone_at
+        area, size = QRect(0, 40, 1920, 1000), QSize(400, 225)
+        self.assertEqual(anchor_rect("bottom_right", size, area, 8), QRect(1512, 807, 400, 225))
+        self.assertEqual(anchor_rect("top_left", size, area, 0).topLeft(), QPoint(0, 40))
+        self.assertEqual(anchor_rect("top", size, area, 8).x(), 760)  # Rand-Mitte: waagerecht mittig
+        self.assertEqual(zone_at(QPoint(1900, 1030), area), "bottom_right")
+        self.assertEqual(zone_at(QPoint(960, 50), area), "top")
+        self.assertEqual(zone_at(QPoint(960, 540), area), "")  # Mitte bleibt frei
+        self.assertEqual(anchor_of(QRect(1512, 807, 400, 225), area, 8), "bottom_right")
+        self.assertEqual(anchor_of(QRect(700, 807, 400, 225), area, 8), "")
+        self.assertEqual(tuck_side(QRect(-250, 300, 400, 225), area), "left")
+        self.assertEqual(tuck_side(QRect(-100, 300, 400, 225), area), "")
+        self.assertEqual(tucked_rect(QRect(-250, 300, 400, 225), area, "left").x(), -400 + 14)
+        self.assertEqual(next_corner("bottom_right"), "bottom_left")
+        self.assertEqual(next_corner(""), "bottom_right")
+
+    def _live(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        area = view.screen().availableGeometry()
+        view.setGeometry(area.center().x() - 160, area.center().y() - 90, 320, 180)
+        return views, view, area
+
+    def _drag(self, view, start, end, press=None):
+        from PySide6.QtGui import QMouseEvent
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        local = lambda p: QPointF(view.mapFromGlobal(p))
+        with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=end), \
+                unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", return_value=view.screen()):
+            view.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, local(press or start), QPointF(press or start),
+                                             left, left, Qt.KeyboardModifier.NoModifier))
+            for step in (0.3, 0.7, 1.0):
+                point = start + (end - start) * step
+                view.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, local(point), QPointF(point), none, left,
+                                                Qt.KeyboardModifier.NoModifier))
+            view.mouseReleaseEvent(QMouseEvent(QEvent.Type.MouseButtonRelease, local(end), QPointF(end), left, none,
+                                               Qt.KeyboardModifier.NoModifier))
+
+    def test_drop_on_zone_anchors_and_resizing_keeps_the_corner(self):
+        from ui.live_view import anchor_rect
+        views, view, area = self._live()
+        self._drag(view, view.geometry().center(), QPoint(area.right() - 10, area.bottom() - 10))
+        self.assertEqual(view.anchor, "bottom_right")
+        self.assertEqual(view.geometry(), anchor_rect("bottom_right", view.size(), area, 8))
+        corner = view.geometry().bottomRight()
+        view._resize_by(view.geometry(), "corner_tl", QPoint(-80, -45))  # oben links größer ziehen
+        self.assertGreater(view.width(), 320)
+        self.assertEqual(view.geometry().bottomRight(), corner)  # die Ecke bleibt stehen
+        self.ctx.config.set("live_view.gap", 0)  # bündig
+        self.assertEqual(view.geometry().bottomRight(), area.bottomRight())
+        views.close_all()
+
+    def test_anchored_view_holds_until_dragged_further_and_is_remembered(self):
+        views, view, area = self._live()
+        view.anchor_to("top_left", view.screen())
+        before = view.geometry()
+        center = before.center()
+        self._drag(view, center, center + QPoint(10, 5))  # nur ein bisschen: bleibt
+        self.assertEqual((view.anchor, view.geometry()), ("top_left", before))
+        self.ctx.config.set("live_view.zones", False)  # frei ablegen, ohne Zielfeld
+        self._drag(view, center, center + QPoint(80, 60))  # weiter gezogen: löst sich und folgt der Maus
+        self.assertEqual(view.anchor, "")
+        self.assertEqual(view.geometry().topLeft(), before.topLeft() + QPoint(80, 60))
+        view.anchor_to("top_left", view.screen())
+        views.close(42)
+        place = self.ctx.config.get("live_view.places")["c:\\apps\\video.exe"]
+        self.assertEqual(place["anchor"], "top_left")
+        views.show(42)
+        self.assertEqual(views.views[42].anchor, "top_left")  # nach dem Neustart wieder verankert
+        views.close_all()
+
+    def test_pushed_over_the_edge_tucks_and_hover_brings_it_back(self):
+        views, view, area = self._live()
+        view.move(area.left() - 220, area.center().y())
+        view._drop("", view.geometry().center())
+        self.assertEqual(view.tucked, "left")
+        self.assertEqual(view.geometry().right(), area.left() + 14 - 1)  # nur ein Streifen sichtbar
+        self.assertEqual(view._edge(QPoint(view.width() - 5, 50)), "")  # Streifen verschiebt nur
+        view.enterEvent(None)
+        self.assertEqual(view.x(), area.left() + 8)
+        with unittest.mock.patch("ui.live_view.QCursor.pos", return_value=QPoint(area.right(), area.bottom())):
+            view._maybe_fold()
+        self.assertEqual(view.geometry().right(), area.left() + 14 - 1)
+        views.close_all()
+
+    def test_shortcut_moves_the_view_to_the_next_corner(self):
+        views, view, area = self._live()
+        view.anchor_to("bottom_right", view.screen())
+        views.next_corner()
+        self.assertEqual(view.anchor, "bottom_left")
+        self.assertEqual(view.x(), area.left() + 8)
+        views.next_screen()  # nur ein Bildschirm: bleibt
+        self.assertEqual(view.anchor, "bottom_left")
+        views.close_all()
+
     def test_gear_in_bar_opens_live_view_settings(self):
         from ui.live_view import LiveViews
         self.ctx.open_settings_at = unittest.mock.Mock()

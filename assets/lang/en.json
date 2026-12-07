@@ -2097,5 +2097,11 @@
   "Nichts ändern": "Change nothing",
   "Live-Bild immer oben": "Live view always on top",
   "An Bildschirmrändern einrasten": "Snap to screen edges",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Right-click an app in the taskbar › “Show as live view”. Move the mouse over the picture and the bar slides in at the top. Drag edges and corners to resize, double-click brings the app to the front."
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Right-click an app in the taskbar › “Show as live view”. Move the mouse over the picture and the bar slides in at the top. Drag edges and corners to resize, double-click brings the app to the front.",
+  "Live-Bild in die nächste Ecke": "Live view to the next corner",
+  "Live-Bild auf den nächsten Bildschirm": "Live view to the next screen",
+  "Zielfelder beim Ziehen zeigen": "Show drop zones while dragging",
+  "Abstand zum Rand": "Distance from the edge",
+  "Am Rand einklappen": "Tuck away at the screen edge",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "While dragging, zones show where the picture sits neatly; there it stays anchored, even after a resolution change. Drag a bit further to release it, hold Shift while dragging to place it freely. Pushed past the left or right screen edge it tucks away; hover over it to bring it back."
 }

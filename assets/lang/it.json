@@ -2097,5 +2097,11 @@
   "Nichts ändern": "Non cambiare nulla",
   "Live-Bild immer oben": "Anteprima live sempre in primo piano",
   "An Bildschirmrändern einrasten": "Aggancia ai bordi dello schermo",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Clic destro su un’app nella barra delle applicazioni › «Mostra come anteprima live». Passando il mouse sull’immagine, la barra scorre in alto. Trascina bordi e angoli per ridimensionare, doppio clic porta l’app in primo piano."
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Clic destro su un’app nella barra delle applicazioni › «Mostra come anteprima live». Passando il mouse sull’immagine, la barra scorre in alto. Trascina bordi e angoli per ridimensionare, doppio clic porta l’app in primo piano.",
+  "Live-Bild in die nächste Ecke": "Anteprima live nell’angolo successivo",
+  "Live-Bild auf den nächsten Bildschirm": "Anteprima live sullo schermo successivo",
+  "Zielfelder beim Ziehen zeigen": "Mostra le zone di destinazione durante il trascinamento",
+  "Abstand zum Rand": "Distanza dal bordo",
+  "Am Rand einklappen": "Ripiega sul bordo",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Durante il trascinamento, delle zone mostrano dove l’immagine si posiziona in modo pulito; lì resta ancorata, anche dopo un cambio di risoluzione. Trascina un po’ di più per sganciarla, Maiusc durante il trascinamento la posa liberamente. Spinta oltre il bordo sinistro o destro si ripiega; passaci sopra col mouse per riaverla."
 }

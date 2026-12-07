@@ -93,7 +93,8 @@ DEFAULTS: dict[str, Any] = {
     "packages": {"delete_source": False},
     # Live-Bild (ui/live_view.py): immer oben ab Werk an, Platz und Größe je App; Ecken "square" | "small" | "round";
     # ist die App selbst vorne: "badge" (abgedunkelt mit Symbol), "hide" (ausblenden) oder "none"
-    "live_view": {"on_top": True, "places": {}, "corners": "round", "snap": True, "when_front": "badge"},
+    "live_view": {"on_top": True, "places": {}, "corners": "round", "snap": True, "when_front": "badge",
+                  "zones": True, "gap": 8, "tuck": True},
     # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
     "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
     # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,

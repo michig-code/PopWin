@@ -2202,9 +2202,15 @@ class SettingsWindow(NativeWindow):
             "badge": "Abdunkeln mit Symbol", "hide": "Live-Bild ausblenden", "none": "Nichts ändern"}))
         form.addRow(self._check("live_view.on_top", "Live-Bild immer oben"))
         form.addRow(self._check("live_view.snap", "An Bildschirmrändern einrasten"))
+        form.addRow(self._check("live_view.zones", "Zielfelder beim Ziehen zeigen"))
+        form.addRow("Abstand zum Rand", self._spin("live_view.gap", 0, 32, " px"))
+        form.addRow(self._check("live_view.tuck", "Am Rand einklappen"))
         live.note("Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, "
                   "gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App "
                   "nach vorn.")
+        live.note("Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer "
+                  "Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder "
+                  "rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.")
         self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())

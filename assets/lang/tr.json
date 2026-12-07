@@ -2097,5 +2097,11 @@
   "Nichts ändern": "Hiçbir şey değiştirme",
   "Live-Bild immer oben": "Canlı görüntü her zaman üstte",
   "An Bildschirmrändern einrasten": "Ekran kenarlarına yapış",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Görev çubuğunda bir uygulamaya sağ tıklayın › “Canlı görüntü olarak göster”. Fare görüntünün üzerine gelince üstte çubuk kayarak açılır. Kenarları ve köşeleri sürükleyerek boyutlandırın, çift tıklama uygulamayı öne getirir."
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "Görev çubuğunda bir uygulamaya sağ tıklayın › “Canlı görüntü olarak göster”. Fare görüntünün üzerine gelince üstte çubuk kayarak açılır. Kenarları ve köşeleri sürükleyerek boyutlandırın, çift tıklama uygulamayı öne getirir.",
+  "Live-Bild in die nächste Ecke": "Canlı görüntüyü sonraki köşeye",
+  "Live-Bild auf den nächsten Bildschirm": "Canlı görüntüyü sonraki ekrana",
+  "Zielfelder beim Ziehen zeigen": "Sürüklerken hedef alanları göster",
+  "Abstand zum Rand": "Kenara uzaklık",
+  "Am Rand einklappen": "Kenara katla",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Sürüklerken alanlar görüntünün düzgünce oturacağı yerleri gösterir; orada sabit kalır, çözünürlük değişse bile. Ayırmak için biraz daha sürükleyin, sürüklerken Shift serbestçe bırakır. Sol veya sağ ekran kenarının dışına itilirse katlanır; geri getirmek için fareyi üzerine getirin."
 }

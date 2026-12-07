@@ -2097,5 +2097,11 @@
   "Nichts ändern": "不做改变",
   "Live-Bild immer oben": "实时画面始终置顶",
   "An Bildschirmrändern einrasten": "吸附到屏幕边缘",
-  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "在任务栏中右键点击应用 ›“显示为实时画面”。鼠标移到画面上时，顶部栏会滑入。拖动边缘和角可调整大小，双击可将应用切到前台。"
+  "Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App nach vorn.": "在任务栏中右键点击应用 ›“显示为实时画面”。鼠标移到画面上时，顶部栏会滑入。拖动边缘和角可调整大小，双击可将应用切到前台。",
+  "Live-Bild in die nächste Ecke": "实时画面移到下一个角",
+  "Live-Bild auf den nächsten Bildschirm": "实时画面移到下一个屏幕",
+  "Zielfelder beim Ziehen zeigen": "拖动时显示目标区域",
+  "Abstand zum Rand": "与边缘的距离",
+  "Am Rand einklappen": "在边缘收起",
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "拖动时会显示可整齐放置的区域；放在那里后会固定，即使分辨率改变也保持位置。再多拖一点即可解除固定，拖动时按住 Shift 可自由放置。推出屏幕左侧或右侧边缘时会收起，鼠标移上去即可拉回。"
 }

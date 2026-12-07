@@ -498,6 +498,10 @@ class PopWinApp(QObject):
             hwnd = self._target_window()
             if hwnd:
                 self.show_live_view(hwnd)
+        elif action in ("live_view_next_corner", "live_view_next_screen"):
+            live = getattr(self, "live", None)
+            if live is not None:
+                live.next_corner() if action == "live_view_next_corner" else live.next_screen()
         elif action == "next_monitor":
             hwnd = self._target_window()
             if hwnd:
