@@ -431,7 +431,7 @@ class Toolbox:
     def _chess_vision(self, gray, box: tuple[int, int, int]) -> dict:
         from core import nova_chess
         nova = self.ctx.nova
-        return nova_chess.ask_gemini(lambda: client_for(nova.gemini_key()), nova.gemini_models(), board_jpeg(gray, box))
+        return nova_chess.ask_gemini(lambda: client_for(nova.api_key()), nova.models(), board_jpeg(gray, box))
 
     def t_read_chess_board(self, new_game: bool = False, side_to_move: str = "") -> str:
         from core import nova_chess

@@ -2338,30 +2338,8 @@ class SettingsWindow(NativeWindow):
         form.addRow(self.nova_key_status)
         page.note("Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. "
                   "Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
-        if is_dev():
-            self._grok_group(page)
         self._refresh_nova()
         return page
-
-    def _grok_group(self, page: Page) -> None:
-        """Nur im Dev-Build: Nova über Grok (xAI) statt Gemini, mit Chat, Gespräch und Vorlesen."""
-        form = page.group("Grok (xAI)")
-        form.addRow("Anbieter für den Chat", self._combo("nova.provider", {"gemini": "Gemini", "grok": "Grok"}))
-        form.addRow("Grok-Modell", self._line("nova.grok_model"))
-        form.addRow("Grok-Stimme", self._line("nova.grok_voice"))
-        form.addRow("Grok-Sprachmodell", self._line("nova.grok_voice_model"))
-        self.grok_key = QLineEdit()
-        self.grok_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.grok_key.setPlaceholderText("API-Key einfügen")
-        save = QPushButton("Speichern", objectName="Primary")
-        save.clicked.connect(self._save_grok_key)
-        self.grok_key_status = QLabel(objectName="Muted")
-        row = QHBoxLayout()
-        row.addWidget(self.grok_key, 1)
-        row.addWidget(save)
-        form.addRow(row)
-        form.addRow(self.grok_key_status)
-        page.note("Mit Grok laufen Chat, Werkzeuge, Zusammenfassungen, Chat-Titel, Gespräch und Vorlesen über xAI. Stimmen: eve, ara, rex, sal, leo oder eine eigene Stimmen-ID.")
 
     def _nova_pages(self) -> None:
         """Nova als Unterseite mit eigenen Kacheln: Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen.
@@ -2498,10 +2476,6 @@ class SettingsWindow(NativeWindow):
     def _refresh_nova(self) -> None:
         saved = bool(self.ctx.config.api_key(NOVA_KEY))
         self.nova_key_status.setText("Ein eigener Key ist gespeichert." if saved else "Noch kein eigener Key gespeichert.")
-        if getattr(self, "grok_key_status", None) is not None:
-            from core.grok_client import KEY_NAME
-            self.grok_key_status.setText("Ein eigener Key ist gespeichert." if self.ctx.config.api_key(KEY_NAME)
-                                         else "Noch kein eigener Key gespeichert.")
         # --- [Antigravity Start: Status der Persönlichkeit aktualisieren] ---
         if hasattr(self, "nova_persona_status"):
             is_custom = nova_brain.is_custom_persona()
@@ -2680,12 +2654,6 @@ class SettingsWindow(NativeWindow):
         self.nova_persona_edit.setPlainText(nova_brain.default_persona())
         self._refresh_nova()
     # --- [Antigravity Ende] ---
-
-    def _save_grok_key(self) -> None:
-        from core.grok_client import KEY_NAME
-        self.ctx.config.set_api_key(self.grok_key.text().strip(), KEY_NAME)
-        self.grok_key.clear()
-        self._refresh_nova()
 
     def _save_nova_key(self) -> None:
         self.ctx.config.set_api_key(self.nova_key.text().strip(), NOVA_KEY)

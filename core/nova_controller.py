@@ -42,18 +42,14 @@ class Summarizer(QThread):
     done = Signal(str, int, str)
 
     def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None,
-                 system: str = "", grok: bool = False):
+                 system: str = ""):
         super().__init__(parent)
         self.key, self.models, self.prompt, self.chat_id, self.end = key, models, prompt, chat_id, end
         self.system = system  # leer: zusammenfassen; sonst etwa: Titel für den Chat ausdenken
-        self.grok = grok
 
     def run(self) -> None:
         try:
-            if self.grok:
-                from core.grok_client import generate
-            else:
-                from core.gemini_client import generate
+            from core.gemini_client import generate
             text, _model = generate(self.key, self.models, self.prompt, self.system or SUMMARY_PROMPT)
         except Exception as exc:  # ohne Zusammenfassung kürzt Nova wie bisher einfach von vorn
             log.info("Chat nicht zusammengefasst: %s", exc)
@@ -136,7 +132,6 @@ class NovaTurn(QThread):
         self.answer = ""
         self._waiting: dict[int, tuple[threading.Event, list]] = {}
         self._counter = 0
-        self.grok = False  # Chat über Grok statt Gemini (nur Dev-Build, setzt NovaController.send)
 
     def cancel(self) -> None:
         self.cancelled = True
@@ -154,7 +149,7 @@ class NovaTurn(QThread):
             self._converse()
         except Exception as exc:
             log.warning("Nova: %s", str(exc)[:200])
-            self.failed.emit(str(exc)[:240] if self.grok else friendly_error(exc))
+            self.failed.emit(friendly_error(exc))
 
     def _settings(self):
         from google.genai import types
@@ -167,7 +162,7 @@ class NovaTurn(QThread):
 
     def _converse(self) -> None:
         from google.genai import types
-        client = None if self.grok else client_for(self.key)
+        client = client_for(self.key)
         settings = self._settings()
         models = self.nova.models()
         for _step in range(MAX_STEPS):
@@ -188,15 +183,6 @@ class NovaTurn(QThread):
 
     def _answer(self, client, settings, models: list[str]) -> tuple[list, list[str]]:
         """Liefert die Antwort und die Kette ab dem Modell, das geantwortet hat: Es bleibt für den Rest der Nachricht."""
-        if self.grok:  # gleicher Systemtext und gleiche Werkzeuge, nur über xAI
-            from core.grok_client import stream
-
-            def shown(piece: str) -> None:
-                self.answer += piece
-                self.text.emit(piece)
-            parts = stream(self.key, models[0], self.contents, settings.system_instruction, settings.tools or [],
-                           shown, lambda: self.cancelled)
-            return parts, models
         last: Exception | None = None
         for index, model in enumerate(models):
             parts: list = []
@@ -403,25 +389,6 @@ class LiveSpeech(QThread):
                 output.close()
 
 
-class GrokSpeech(LiveSpeech):
-    """Vorlesen mit Grok-Stimme (nur Dev-Build): Satz für Satz über xAI, abgespielt wie bei Gemini."""
-
-    def _fetch(self) -> None:
-        from core import grok_client
-        voice = self.parent().ctx.config.get("nova.grok_voice", "") if self.parent() is not None else ""
-        while not self.stopped.is_set():
-            sentence = self.sentences.get()
-            if sentence is None:
-                break
-            try:
-                for chunk in grok_client.speak(self.key, sentence, voice, TTS_RATE, self.stopped.is_set):
-                    self.sound.put(chunk)
-            except Exception as exc:
-                log.info("Vorlesen mit Grok fehlgeschlagen: %s", str(exc)[:120])
-                break
-        self.sound.put(None)
-
-
 class NovaController(QObject):
     busy_changed = Signal(bool)
     text = Signal(str)
@@ -476,40 +443,13 @@ class NovaController(QObject):
         self.ctx.nova_panel.toggle()
 
     def api_key(self) -> str:
-        """Key für den Chat: bei Grok der Grok-Key, sonst Gemini."""
-        if self.grok():
-            from core.grok_client import KEY_NAME
-            return self.ctx.config.api_key(KEY_NAME)
-        return self.gemini_key()
-
-    def gemini_key(self) -> str:
-        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden. Gemini-Werkzeuge wie
-        das Schachbrett-Lesen nutzen ihn auch, wenn der Chat über Grok läuft."""
+        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden."""
         return self.ctx.config.api_key(NOVA_KEY) or self.ctx.config.api_key()
-
-    def talk_class(self):
-        """Gespräch über Gemini Live oder (Dev-Build, Grok gewählt) über Groks Realtime-Stimme."""
-        if self.grok():
-            from core.grok_voice import GrokTalk
-            return GrokTalk
-        from core.nova_voice import LiveTalk
-        return LiveTalk
-
-    def grok(self) -> bool:
-        """Chat über Grok (xAI): nur im Dev-Build und wenn so eingestellt."""
-        from core.dev import is_dev
-        return is_dev() and self.ctx.config.get("nova.provider", "gemini") == "grok"
 
     def save_key(self, key: str) -> bool:
         return self.ctx.config.set_api_key(key.strip(), NOVA_KEY)
 
     def models(self) -> list[str]:
-        if self.grok():
-            from core.grok_client import DEFAULT_MODEL
-            return [(self.ctx.config.get("nova.grok_model", "") or DEFAULT_MODEL).strip()]
-        return self.gemini_models()
-
-    def gemini_models(self) -> list[str]:
         return [model.strip() for model in self.ctx.config.get("nova.models").split(",") if model.strip()]
 
     def _on_main(self, function):
@@ -562,15 +502,15 @@ class NovaController(QObject):
         self.log.add("user", text)
         self.user_message.emit(text)
         contents.append(types.Content(role="user", parts=[types.Part(text=text)]))
-        if self.live_wanted():  # mit Stimme antwortet Nova live (Gemini oder Grok), getippt wie gesprochen
+        if self.live_wanted():  # mit Stimme antwortet Nova über Gemini Live, getippt wie gesprochen
+            from core.nova_voice import LiveTalk
             self._silence()
-            self._begin(self.talk_class()(self, key, contents, typed=text))
+            self._begin(LiveTalk(self, key, contents, typed=text))
             return
         turn = NovaTurn(self, key, contents)
-        turn.grok = self.grok()
         self._silence()
         if self.ctx.config.get("nova.speak"):
-            self.speech = (GrokSpeech if self.grok() else LiveSpeech)(key, self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
+            self.speech = LiveSpeech(key, self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
             self.speech.finished.connect(self.speech.deleteLater)
             turn.text.connect(self.speech.feed)
             self.speech.start()
@@ -606,7 +546,7 @@ class NovaController(QObject):
             self.ctx.nova_panel.ask_for_key("")
             return
         self._silence()
-        self._begin(self.talk_class()(self, key, self._history()))
+        self._begin(LiveTalk(self, key, self._history()))
 
     def resolve(self, number: int, allowed: bool, for_chat: bool = False) -> None:
         if self.turn:
@@ -663,7 +603,7 @@ class NovaController(QObject):
         lines = [f"{'Host' if m['role'] == 'user' else 'Nova'}: {m['text']}" for m in chat["messages"][start:end]]
         before = chat.get("summary", "")
         prompt = (f"Bisherige Zusammenfassung:\n{before}\n\n" if before else "") + "Neue Nachrichten:\n" + "\n".join(lines)
-        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self, grok=self.grok())
+        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self)
         worker.done.connect(self._summarized)
         worker.finished.connect(worker.deleteLater)
         worker.start()
@@ -677,7 +617,7 @@ class NovaController(QObject):
             return
         speaker = self.persona()["name"]
         lines = [f"{'Host' if m['role'] == 'user' else speaker}: {m['text'][:600]}" for m in chat["messages"][:4]]
-        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT, self.grok())
+        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT)
         worker.done.connect(self._named)
         worker.finished.connect(worker.deleteLater)
         worker.start()
