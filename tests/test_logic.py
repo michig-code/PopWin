@@ -129,6 +129,10 @@ from ui.search_actions import SpeechGate, VoiceInput
 from ui.widgets.notes import NotesWidget
 
 app = QApplication([])
+from core.main_thread_gc import MainThreadGC  # noqa: E402
+# Wie im Programm: Python räumt nur im Hauptthread auf. Sonst zerstörte der Vorschaubild-Thread Qt-Objekte früherer
+# Tests, während der Hauptthread Ereignisse verarbeitet (Absturz in Qt6Core.dll mitten in der ganzen Reihe).
+MAIN_THREAD_GC = MainThreadGC(app)
 CONTEXTS = []
 
 
@@ -6431,6 +6435,34 @@ class NativeSettingsWindow(unittest.TestCase):
         self.assertEqual(window_frame.hit_edge(1, 1, 500, 400), window_frame.HTTOPLEFT)
         self.assertEqual(window_frame.hit_edge(250, 398, 500, 400), window_frame.HTBOTTOM)
         self.assertEqual(window_frame.hit_edge(250, 200, 500, 400), 0)
+
+
+class MainThreadGCTest(unittest.TestCase):
+    def test_collection_only_happens_on_the_main_thread(self):
+        import gc
+        import threading
+        from core.main_thread_gc import MainThreadGC
+        self.assertFalse(gc.isenabled())  # beim Start der Tests abgeschaltet
+        seen = []
+        gc.callbacks.append(lambda phase, info: seen.append(threading.current_thread() is threading.main_thread()))
+        self.addCleanup(gc.callbacks.pop)
+
+        def churn():
+            for _ in range(20000):
+                cycle = []
+                cycle.append(cycle)
+        worker = threading.Thread(target=churn)
+        worker.start()
+        worker.join()
+        self.assertEqual(seen, [])  # der Hintergrund-Thread hat nichts abgeräumt
+        guard = MainThreadGC(interval=60000)
+        self.addCleanup(lambda: (guard.timer.stop(), gc.disable()))
+        guard.check()
+        self.assertTrue(seen and all(seen))  # aufgeräumt hat der Hauptthread
+
+    def test_app_installs_it(self):
+        source = (ROOT_PATH / "main.py").read_text(encoding="utf-8")
+        self.assertIn("MainThreadGC(app)", source.split("def create_application", 1)[1].split("def ", 1)[0])
 
 
 class ClockPlace(unittest.TestCase):

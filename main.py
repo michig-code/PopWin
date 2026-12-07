@@ -933,6 +933,8 @@ def create_application(argv: list[str]) -> QApplication:
     font = app.font()
     font.setStyleStrategy(QFont.StyleStrategy.NoSubpixelAntialias)
     app.setFont(font)
+    from core.main_thread_gc import MainThreadGC
+    app.main_thread_gc = MainThreadGC(app)  # Qt-Objekte dürfen nur im Hauptthread sterben, nie in einem Hintergrund-Thread
     return app
 
 

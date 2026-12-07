@@ -10,6 +10,7 @@
 - Vollbild-Spiele: Wechselt man per Alt+Tab aus einem Spiel wie Valorant heraus, halten sich andere Apps wieder an Topbar und Taskbar. Zurück im Spiel bekommt es wieder den ganzen Bildschirm.
 - Beim Beenden meldet PopWin seine Fensterbeobachtung bei Windows ab, statt sie bis zum Ende der Sitzung hängen zu lassen.
 - Die Uhr über der Taskbar-Mitte wird zusammen mit der Taskbar sauber abgebaut, statt sie über einen Umweg festzuhalten.
+- Stabiler: Python räumt nicht mehr gebrauchten Speicher nur noch im Hauptthread auf. Vorher konnte ein Hintergrund-Thread dabei Teile der Oberfläche löschen, was selten zu einem Absturz führte.
 - Explorer: Vorschaubilder großer Bilder können das Programm nicht mehr zum Absturz bringen, wenn ein Fenster während des Ladens schließt.
 - KI-Persönlichkeiten: Lege neben Nova eigene Persönlichkeiten mit Name, Stimme, Farbe und Symbol an und wechsle per Klick oben im Panel, in den Einstellungen oder im Chat. Chats benennt die KI jetzt selbst.
 - KeyStack ist eingebaut: Globale, stapelbare Tastenkürzel wie „Strg+M → P“ starten Programme, schalten Musik, öffnen Webseiten oder tippen Text – an- und abschaltbar unter Einstellungen › Erweiterungen, vorhandene KeyStack-Einstellungen lassen sich importieren.
