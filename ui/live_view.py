@@ -103,10 +103,6 @@ def zone_at(point: QPoint, area: QRect, share: float = ZONE_SHARE) -> str:
             [row][col])
 
 
-def zone_rects(area: QRect, size: QSize, gap: int = GAP) -> dict[str, QRect]:
-    return {anchor: anchor_rect(anchor, size, area, gap) for anchor in ANCHORS}
-
-
 def anchor_of(rect: QRect, area: QRect, gap: int = GAP) -> str:
     """Liegt das Bild bündig in einer Ecke, welche? Sonst leer."""
     left, right = rect.left() == area.left() + gap, rect.right() == area.right() - gap
@@ -416,28 +412,52 @@ class FrontVeil(ResizeGrip):
 
 
 class SnapZones(ResizeGrip):
-    """Zielfelder beim Ziehen, auf dem Bildschirm unter der Maus: Ecken und Rand-Mitten als zarte Felder in der
-    Akzentfarbe, das Feld unter der Maus leuchtet und zeigt, wo das Bild landet. Klicks gehen hindurch."""
+    """Vorschau beim Ziehen, auf dem Bildschirm unter der Maus: Nur das Zielfeld des Bereichs, in dem die Maus gerade
+    ist (Ecke oder Rand-Mitte), zeigt in der Akzentfarbe, wo das Bild landet. Wechselt die Maus den Bereich, gleitet
+    die Vorschau weich hinüber; in der freien Mitte verblasst sie. Klicks gehen hindurch."""
 
     def __init__(self, view: "LiveView"):
         super().__init__(view)
         self.area = QRect()
-        self.size_hint = QSize()
-        self.gap = GAP
         self.hot = ""
+        self.target = QRectF()  # wo das Bild landen würde (eigene Koordinaten)
+        self.shown_rect = QRectF()  # was gerade gezeichnet wird, gleitet zum Ziel
+        self._slide = QVariantAnimation(self)
+        self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._slide.valueChanged.connect(self._slid)
+
+    def _slid(self, value) -> None:
+        self.shown_rect = QRectF(value)
+        self.update()
 
     def show_on(self, area: QRect, size: QSize, gap: int, hot: str) -> None:
-        changed = (area, size, gap, hot) != (self.area, self.size_hint, self.gap, self.hot)
-        self.area, self.size_hint, self.gap, self.hot = QRect(area), QSize(size), gap, hot
-        if self.edge != "zones" or not self.isVisible():
-            self._extend("zones")
-        else:
-            if self.geometry() != self.area:
-                self.place()
-            if self.progress < 1.0 and not self._animation.state() == QVariantAnimation.State.Running:
-                self._run(1.0)
-            if changed:
-                self.update()
+        if not hot:
+            self.fade()
+            return
+        moved_screen = area != self.area
+        target = QRectF(anchor_rect(hot, size, area, gap).translated(-area.topLeft()))
+        self.area = QRect(area)
+        if hot == self.hot and target == self.target and self.isVisible() and not moved_screen:
+            return
+        shown = self.isVisible() and self.edge == "zones" and self.progress > 0 and not moved_screen
+        self.hot, self.target = hot, target
+        if shown:  # anderes Feld: Vorschau gleitet hinüber
+            self._slide.stop()
+            duration = duration_of(self.view.ctx.config, scale=0.6)
+            if duration > 0:
+                self._slide.setDuration(duration)
+                self._slide.setStartValue(self.shown_rect)
+                self._slide.setEndValue(target)
+                self._slide.start()
+            else:
+                self._slid(target)
+            self.pending = ""
+            self._run(1.0)
+            return
+        self._slide.stop()
+        self.shown_rect = target
+        self.pending = ""
+        self._extend("zones")
 
     def fade(self) -> None:
         self.hot = ""
@@ -447,22 +467,19 @@ class SnapZones(ResizeGrip):
         self.setGeometry(self.area)
 
     def paintEvent(self, _event) -> None:
-        if self.edge != "zones" or self.progress <= 0 or self.area.isEmpty():
+        if self.edge != "zones" or self.progress <= 0 or self.shown_rect.isEmpty():
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         _background, accent = self.view.bar.colors()
         radius = CORNER_RADIUS.get(self.view.corners, 8)
-        for anchor, rect in zone_rects(self.area, self.size_hint, self.gap).items():
-            local = QRectF(rect.translated(-self.area.topLeft()))
-            hot = anchor == self.hot
-            fill = QColor(accent)
-            fill.setAlphaF((0.38 if hot else 0.10) * self.progress)
-            line = QColor(accent)
-            line.setAlphaF((1.0 if hot else 0.45) * self.progress)
-            painter.setBrush(fill)
-            painter.setPen(QPen(line, 2.5 if hot else 1.2, Qt.PenStyle.SolidLine if hot else Qt.PenStyle.DashLine))
-            painter.drawRoundedRect(local.adjusted(1, 1, -1, -1), radius, radius)
+        fill = QColor(accent)
+        fill.setAlphaF(0.32 * self.progress)
+        line = QColor(accent)
+        line.setAlphaF(self.progress)
+        painter.setBrush(fill)
+        painter.setPen(QPen(line, 2.5))
+        painter.drawRoundedRect(self.shown_rect.adjusted(1, 1, -1, -1), radius, radius)
         painter.end()
 
 

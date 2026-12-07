@@ -279,8 +279,8 @@ und die Qt-Teile ohne Bildschirm.
 5. Doppelklick aufs Bild (App vorne) → Bild abgedunkelt mit „Im Fenster geöffnet“; App minimieren oder andere App
    anklicken → Schleier weg. Mit „Live-Bild ausblenden“ verschwindet es statt dessen und kommt danach wieder (läuft).
 6. Windows 10: Ecken trotzdem rund (PopWin schneidet das Fenster zu).
-6a. Live-Bild ziehen: Zielfelder (Ecken, Rand-Mitten) erscheinen auf dem Bildschirm unter der Maus, das Feld unter der
-    Maus leuchtet; loslassen → gleitet hinein. Größe ändern (auch an den oberen Ecken) → die Ecke am Rand bleibt stehen.
+6a. Live-Bild ziehen: Nur das Zielfeld, in dessen Bereich die Maus gerade ist (Ecke oder Rand-Mitte), erscheint als
+    Vorschau und gleitet beim Wechsel weich zum nächsten; in der Bildschirmmitte keins. Loslassen → gleitet hinein. Größe ändern (auch an den oberen Ecken) → die Ecke am Rand bleibt stehen.
     Taskbar ein/aus, Auflösung ändern, PopWin neu starten → wieder in der Ecke. Leicht ziehen → bleibt; weiter → löst
     sich. Umschalt beim Ziehen → frei ablegen. „Abstand zum Rand“ auf 0 → ganz bündig.
 6b. Über den linken/rechten äußeren Rand schieben → klappt zu einem Streifen mit Akzent-Pille ein; Maus drauf → kommt

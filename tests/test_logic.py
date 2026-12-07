@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import main as popwin_main
 import psutil
-from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QTime, QUrl
+from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTime, QUrl
 from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QIcon, QFontMetricsF, QGuiApplication, QImage, QPainter, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox,
@@ -3335,6 +3335,21 @@ class LiveViewTest(unittest.TestCase):
         self.assertEqual(view.geometry().bottomRight(), area.bottomRight())
         views.close_all()
 
+    def test_only_the_zone_under_the_mouse_is_previewed(self):
+        from PySide6.QtCore import QRectF
+        from ui.live_view import anchor_rect
+        views, view, area = self._live()
+        zones = view.zones
+        zones.show_on(area, view.size(), 8, "bottom_right")
+        self.assertTrue(zones.isVisible())
+        self.assertEqual(zones.shown_rect, QRectF(anchor_rect("bottom_right", view.size(), area, 8)
+                                                  .translated(-area.topLeft())))
+        zones.show_on(area, view.size(), 8, "top_left")  # anderer Bereich: nur dessen Vorschau
+        self.assertEqual((zones.hot, zones.shown_rect.topLeft()), ("top_left", QPointF(8, 8)))
+        zones.show_on(area, view.size(), 8, "")  # freie Mitte: nichts
+        self.assertFalse(zones.isVisible())
+        views.close_all()
+
     def test_anchored_view_holds_until_dragged_further_and_is_remembered(self):
         views, view, area = self._live()
         view.anchor_to("top_left", view.screen())
@@ -5441,6 +5456,37 @@ class ExplorerList(unittest.TestCase):
         pane.set_view_mode("list")
         pane._show_list()
         self.assertIsNone(pane.thumbnail(str(big)))  # die Liste bleibt schlicht wie in Windows
+
+    def test_thumbnail_loader_survives_closing_mid_load(self):
+        """Fenster geht zu, während noch Vorschaubilder geladen werden: Der Thread schickt nie selbst ein Signal."""
+        from explorer.app import ThumbnailLoader
+        pictures = []
+        for number in range(6):
+            path = self.root / f"bild{number}.png"
+            image = QPixmap(1200, 800)
+            image.fill(QColor("blue"))
+            image.save(str(path))
+            pictures.append(str(path))
+        for _round in range(25):
+            owner = QObject()
+            loader = ThumbnailLoader(owner)
+            for path in pictures:
+                loader.request(path)
+            app.processEvents()
+            owner.deleteLater()  # mitten im Laden weg
+            app.processEvents()
+        owner = QObject()
+        loader = ThumbnailLoader(owner)
+        got = []
+        loader.loaded.connect(lambda path, image: got.append((path, image.width())))
+        loader.request(pictures[0])
+        deadline = time.monotonic() + 5
+        while not got and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(got, [(pictures[0], 96)])
+        self.assertFalse(loader._pickup.isActive())  # nichts mehr offen: Timer ruht
+        owner.deleteLater()
 
     def test_places_keep_their_order(self):
         places = [("A", str(self.root / "a")), ("B", str(self.root / "b"))]
