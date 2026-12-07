@@ -42,6 +42,11 @@ class WindowPlacer(QObject):
         self._hooks = [win_api.watch_new_windows(self._on_new), win_api.watch_move_end(self._remember)]
         QTimer.singleShot(STARTUP_PASS_MS, self.fix_open_windows)
 
+    def stop(self) -> None:
+        for hook in self._hooks:
+            win_api.unwatch(hook)
+        self._hooks = []
+
     # --- Bildschirme ------------------------------------------------------------------
     @staticmethod
     def _screen_of(hwnd: int):

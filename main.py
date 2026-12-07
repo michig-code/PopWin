@@ -830,6 +830,9 @@ class PopWinApp(QObject):
         self._closed = True
         self._bar_sync_timer.stop()
         self._window_change_timer.stop()
+        self.placer.stop()
+        win_api.unwatch(self._window_hook)
+        self._window_hook = 0
         # Zuerst die Taskleiste: Sie muss zurückkommen, selbst wenn danach etwas schiefgeht.
         # Beim Neustart nicht: Sie nähme kurz Platz und schöbe ein laufendes Spiel (Valorant) nach oben.
         # Das neue PopWin versteckt sie gleich wieder; kommt es nicht, stellt der Wächter sie zurück.

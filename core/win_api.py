@@ -1537,6 +1537,15 @@ def watch_foreground(callback) -> int:
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
 
 
+user32.UnhookWinEvent.argtypes = (wintypes.HANDLE,)
+
+
+def unwatch(hook: int) -> None:
+    """Meldet einen Hook von watch_* wieder ab. Sonst riefe Windows ihn weiter auf, auch wenn sein Ziel längst weg ist."""
+    if hook:
+        user32.UnhookWinEvent(hook)
+
+
 EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE = 0x8001, 0x8002, 0x8003
 OBJID_WINDOW, CHILDID_SELF = 0, 0
 

@@ -21,6 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import faulthandler  # noqa: E402
+# Harter Absturz (Qt, Windows): Python-Stapel aller Threads samt laufendem Test in diese Datei; tests/find_crash.py liest sie.
+CRASH_LOG = open(Path(tempfile.gettempdir()) / "popwin-test-crash.txt", "w", encoding="utf-8")
+faulthandler.enable(file=CRASH_LOG, all_threads=True)
+
 import main as popwin_main
 import psutil
 from PySide6.QtCore import QDate, QDateTime, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTime, QUrl
@@ -192,7 +197,8 @@ for _name, _stub in (("appbar_register", lambda *a: None), ("appbar_remove", lam
                      ("appbar_set_pos", lambda hwnd, edge, monitor, thickness, current=None: tuple(monitor)),
                      ("force_foreground", lambda *a: None), ("set_zorder", lambda *a: None), ("set_corners", lambda *a: True), ("move_desktop_icon", lambda *a: None),
                      ("desktop_command", lambda *a: None), ("send_keys", lambda *a: None), ("own_by_desktop", lambda *a: True),
-                     ("shell_open", lambda *a: True), ("watch_foreground", lambda callback: 0)):  # kein Test startet je ein echtes Programm, eine Datei oder Webseite
+                     ("shell_open", lambda *a: True), ("watch_foreground", lambda callback: 0),
+                     ("watch_new_windows", lambda callback: 0), ("watch_move_end", lambda callback: 0)):  # kein Test startet je ein echtes Programm, eine Datei oder Webseite
     setattr(win_api, _name, _stub)
 # Registry, Aufgabenplanung und Fenster-Hooks des Nutzers bleiben unberührt; die echten Funktionen prüfen eigene Tests mit Attrappen.
 REAL_WIN_API = {name: getattr(win_api, name) for name in (
@@ -3373,7 +3379,9 @@ class LiveViewTest(unittest.TestCase):
     def test_pushed_over_the_edge_tucks_and_hover_brings_it_back(self):
         views, view, area = self._live()
         view.move(area.left() - 220, area.center().y())
-        view._drop("", view.geometry().center())
+        alone = lambda point: view.screen() if view.screen().geometry().contains(point) else None
+        with unittest.mock.patch("ui.live_view.QGuiApplication.screenAt", side_effect=alone):
+            view._drop("", view.geometry().center())  # nur ein Bildschirm: links daneben liegt keiner
         self.assertEqual(view.tucked, "left")
         self.assertEqual(view.geometry().right(), area.left() + 14 - 1)  # nur ein Streifen sichtbar
         self.assertEqual(view._edge(QPoint(view.width() - 5, 50)), "")  # Streifen verschiebt nur
@@ -10136,9 +10144,11 @@ class PackageImport(unittest.TestCase):
             go = dialog.go.mapTo(dialog, QPoint(0, dialog.go.height()))
             self.assertLessEqual(dialog.y() + go.y(), area.bottom())  # Knopf ist erreichbar
             start = dialog.pos()
-            QTest.mousePress(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
-            QTest.mouseMove(dialog.title, QPoint(45, 25))
-            QTest.mouseRelease(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(45, 25))
+            # Windows übernimmt das Verschieben selbst (startSystemMove); geprüft wird PopWins Ersatzweg
+            with unittest.mock.patch("PySide6.QtGui.QWindow.startSystemMove", return_value=False):
+                QTest.mousePress(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+                QTest.mouseMove(dialog.title, QPoint(45, 25))
+                QTest.mouseRelease(dialog.title, Qt.MouseButton.LeftButton, pos=QPoint(45, 25))
             self.assertNotEqual(dialog.pos(), start)  # am Titel gezogen
             dialog.dismiss()
 
@@ -10219,6 +10229,23 @@ class WindowRulesLeaveDialogsAlone(unittest.TestCase):
             placer._remember(5)
         screen.assert_not_called()
         placer.ctx.config.set.assert_not_called()
+
+    def test_stop_removes_both_window_hooks(self):
+        placer = self._placer({})
+        with unittest.mock.patch.object(win_api, "watch_new_windows", return_value=11), \
+                unittest.mock.patch.object(win_api, "watch_move_end", return_value=12), \
+                unittest.mock.patch("core.window_placer.QTimer.singleShot"):
+            placer.start()
+        with unittest.mock.patch.object(win_api, "unwatch") as unwatch:
+            placer.stop()
+            placer.stop()  # zweimal schadet nicht
+        self.assertEqual([c.args[0] for c in unwatch.call_args_list], [11, 12])
+
+    def test_shutdown_unhooks_the_window_watchers(self):
+        source = (ROOT_PATH / "main.py").read_text(encoding="utf-8")
+        body = source[source.index("    def shutdown(self)"):source.index("def _setup_logging")]
+        self.assertIn("self.placer.stop()", body)
+        self.assertIn("win_api.unwatch(self._window_hook)", body)
 
     def test_no_maximize_without_maximize_button(self):
         placer = self._placer({})
@@ -10880,6 +10907,13 @@ class OverloadHint(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
+        loader = unittest.defaultTestLoader
+        for suite in loader.loadTestsFromModule(sys.modules[__name__]):
+            tests = list(suite)
+            if tests:
+                print(type(tests[0]).__name__)
+        sys.exit(0)
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt
     sys.exit(0 if result.wasSuccessful() else 1)

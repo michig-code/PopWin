@@ -300,6 +300,9 @@ und die Qt-Teile ohne Bildschirm.
 11b. Vollbild-Spiel (z. B. Valorant): Alt+Tab, eine App öffnen/maximieren → liegt zwischen Topbar und Taskbar.
     Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
 12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
+    Stürzt die ganze Reihe hart ab (nicht nur rote Tests): `python tests/find_crash.py` sucht die Testklasse, die den
+    Absturz verursacht (dauert 30–60 Minuten). Bericht in `%TEMP%/popwin-find-crash.txt`, Absturzstapel in
+    `%TEMP%/popwin-test-crash.txt`.
 
 ## Änderungsnotizen (Version 4.5.0)
 
