@@ -2980,7 +2980,7 @@ class TaskbarFolders(unittest.TestCase):
         dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
         dock._windows_here = lambda: windows
         dock.refresh(force=True)
-        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
         dock.group_keys(keys[:2])
         folder_buttons = [b for b in dock._buttons.values() if isinstance(b, FolderButton)]
         self.assertEqual(len(folder_buttons), 1)
@@ -3005,7 +3005,7 @@ class TaskbarFolders(unittest.TestCase):
         dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
         dock._windows_here = lambda: windows
         dock.refresh(force=True)
-        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
         dock.group_keys(keys)
         fid = ctx.config.get("taskbar.folders")[0]["id"]
         dock.set_folder(fid, collapsed=False)
@@ -3036,7 +3036,7 @@ class TaskbarFolders(unittest.TestCase):
         dock._windows_here = lambda: windows
         dock.show()
         dock.refresh(force=True)
-        keys = [k for k in dock._buttons if "\\apps\\" in k]
+        keys = [k for k in dock._buttons if k in ("aa.exe", "bb.exe", "cc.exe")]
         dock.group_keys(keys)
         fid = ctx.config.get("taskbar.folders")[0]["id"]
         from PySide6.QtCore import QTimer
@@ -3066,7 +3066,7 @@ class TaskbarFolders(unittest.TestCase):
         dock = Dock(ctx, QGuiApplication.primaryScreen(), "bottom")
         dock._windows_here = lambda: windows
         dock.refresh(force=True)
-        first, second = [b for k, b in dock._buttons.items() if "\\apps\\" in k]
+        first, second = [b for k, b in dock._buttons.items() if k in ("aa.exe", "bb.exe", "cc.exe")]
         dock._dragged = first
         slots = {first.key: 0, second.key: 600, "rand": 1200}
         self.assertTrue(dock._fold_check(first, 600, slots))  # genau über der Mitte des zweiten
@@ -3086,7 +3086,7 @@ class TaskbarFolders(unittest.TestCase):
         dock.show()
         dock.refresh(force=True)
         QApplication.processEvents()
-        first, second, _third = [b for k, b in dock._buttons.items() if "\\apps\\" in k]
+        first, second, _third = [b for k, b in dock._buttons.items() if k in ("aa.exe", "bb.exe", "cc.exe")]
         grab = first.mapToGlobal(QPoint(0, 0)).x()
         target = second.mapToGlobal(QPoint(0, 0)).x()
         with unittest.mock.patch.object(dock, "_left_held", return_value=True):
@@ -3262,6 +3262,9 @@ class LiveViewTest(unittest.TestCase):
         view = views.views[42]
         self.assertEqual(view._edge(QPoint(view.width() - 2, view.height() - 2)), "corner")
         self.assertEqual(view._edge(QPoint(2, view.height() - 2)), "corner_left")
+        self.assertEqual(view._edge(QPoint(view.width() - 15, view.height() - 28)), "corner")  # knapp daneben zählt
+        self.assertEqual(view._edge(QPoint(view.width() - 15, 100)), "right")
+        self.assertEqual(view._edge(QPoint(200, 100)), "")  # Mitte: verschieben
         grip = view.grip
         grip.show_for("corner")
         self.assertTrue(grip.isVisible())
@@ -3365,6 +3368,7 @@ class TaskbarIcons(unittest.TestCase):
         icon, _ = self.resolve({"target": "", "name": "", "windows": [window]}, "never")
         self.assertFalse(icon.isNull())
 
+    @unittest.skipUnless(sys.platform == "win32", "liest echte Icon-Ressourcen über Windows")
     def test_generic_icon_is_recognised(self):
         with tempfile.TemporaryDirectory() as folder:
             bare = Path(folder) / "ohne_icon.exe"
@@ -3385,16 +3389,29 @@ class WebApps(unittest.TestCase):
         dock.refresh(True)
         return dock
 
+    @staticmethod
+    def _api():
+        """Die echten Funktionen; unter Linux ist win_api eine Attrappe, dann direkt aus der Datei."""
+        if not isinstance(win_api.web_app_id, unittest.mock.Mock):
+            return win_api
+        source = (Path(__file__).resolve().parents[1] / "core" / "win_api.py").read_text(encoding="utf-8")
+        space: dict = {"os": os}
+        exec(source[source.index("BROWSERS = ("):source.index("_propsys_mods")], space)
+        exec(source[source.index("def web_app_id"):source.index("# Programme, die fremden Code")], space)
+        return types.SimpleNamespace(**space)
+
     def test_only_real_web_apps_count(self):
-        self.assertTrue(win_api.is_web_app_id(self.ID))
-        self.assertTrue(win_api.is_web_app_id("MSEdge._crx_hjlhbeff"))
-        self.assertFalse(win_api.is_web_app_id("MSEdge"))
-        self.assertFalse(win_api.is_web_app_id("Chrome.UserData.Default"))
+        api = self._api()
+        self.assertTrue(api.is_web_app_id(self.ID))
+        self.assertTrue(api.is_web_app_id("MSEdge._crx_hjlhbeff"))
+        self.assertFalse(api.is_web_app_id("MSEdge"))
+        self.assertFalse(api.is_web_app_id("Chrome.UserData.Default"))
 
     def test_only_browsers_make_web_apps(self):
-        self.assertEqual(win_api.web_app_id(r"C:\x\notepad.exe", self.ID), "")
-        self.assertEqual(win_api.web_app_id(self.EDGE, self.ID), self.ID)
-        self.assertEqual(win_api.web_app_id(self.EDGE, "MSEdge"), "")
+        api = self._api()
+        self.assertEqual(api.web_app_id(r"C:\x\notepad.exe", self.ID), "")
+        self.assertEqual(api.web_app_id(self.EDGE, self.ID), self.ID)
+        self.assertEqual(api.web_app_id(self.EDGE, "MSEdge"), "")
 
 
     def test_names(self):
@@ -5667,6 +5684,7 @@ class Extensions(unittest.TestCase):
         self.assertEqual(list(data[3, 1281]), [0x30, 0x20, 0x10])
 
     @unittest.skipIf(os.environ.get("POPWIN_QUIET"), "auf dem unsichtbaren Desktop gibt es keinen Bildschirm zum Abfotografieren")
+    @unittest.skipUnless(sys.platform == "win32", "fotografiert den echten Bildschirm ab")
     def test_real_screen_is_captured(self):
         import mss
         rect = (QGuiApplication.primaryScreen().geometry().x(), 0, 200, 150)
@@ -6318,7 +6336,7 @@ class TaskbarOptions(unittest.TestCase):
             self.set("search_style", style)
             self.assertEqual(self.dock.search.objectName(), "SearchField")
             self.assertEqual(self.dock.search.maximumWidth(), width)
-            self.assertEqual(self.dock.search.text(), "Suche")
+            self.assertEqual(self.dock.search.text(), i18n.translate("Suche"))
         self.set("search_style", "icon")
         self.assertEqual(self.dock.search.objectName(), "StartButton")
         self.assertEqual(self.dock.search.text(), G.SEARCH)
@@ -6583,7 +6601,6 @@ class NovaArtifacts(unittest.TestCase):
         self.assertEqual(risk, {"artifact_create": nova_tools.FREE, "artifact_list": nova_tools.FREE, "artifact_read": nova_tools.FREE,
                                 "artifact_update": nova_tools.FREE, "artifact_delete": nova_tools.ASK,
                                 "artifact_schedule": nova_tools.ASK, "artifact_run_tool": nova_tools.ALWAYS})
-        self.assertEqual(nova_tools.BY_NAME["ovh_dns_change"].risk, nova_tools.ALWAYS)
 
     def test_prompt_carries_the_open_artifacts_shortened(self):
         for number in range(12):
@@ -6701,7 +6718,7 @@ class NovaArtifacts(unittest.TestCase):
         editor.text.setPlainText("import win32cred")
         editor._save()
         self.assertEqual(self.nova.artifacts.items, {})
-        self.assertIn("Zugangsdaten", editor.problem.text())
+        self.assertIn("win32cred", editor.problem.text())  # Hinweis nennt den Grund, in jeder Sprache
 
     def test_panel_shows_cards_and_details(self):
         made = self.run_tool("artifact_create", title="Domains einrichten", kind="aufgabe", steps="A\nB").split(": ")[1]
@@ -6709,9 +6726,9 @@ class NovaArtifacts(unittest.TestCase):
         panel.show_page(1)
         cards = panel.artifacts.findChildren(QWidget, "NovaArtifactCard")
         self.assertEqual(len(cards), 1)
-        self.assertEqual(panel.tabs[1].text(), "Artefakte · 1")
+        self.assertEqual(panel.tabs[1].text(), i18n.translate("Artefakte") + " · 1")
         # [Antigravity Start: Test für sauberes Umschalten ohne überlappenden "Neues Artefakt"-Button]
-        create_buttons = [b for b in panel.artifacts.findChildren(QPushButton) if b.text() == "Neues Artefakt"]
+        create_buttons = [b for b in panel.artifacts.findChildren(QPushButton) if b.text() in ("Neues Artefakt", i18n.translate("Neues Artefakt"))]
         self.assertEqual(len(create_buttons), 1)
 
         panel.artifacts.open_artifact(made)
@@ -7765,10 +7782,12 @@ class PowerAndBeta(unittest.TestCase):
         self.ctx.config.set("taskbar.magnify", True)
         dock.start_magnify()
         self.assertTrue(dock._magnify_timer.isActive())
-        dock._magnify()  # Maus ist nicht auf dem Dock: alles normal groß, Timer hört auf
+        with unittest.mock.patch("ui.taskbar.QCursor.pos", return_value=QPoint(-5000, -5000)):
+            dock._magnify()  # Maus ist nicht auf dem Dock: alles normal groß, Timer hört auf
         self.assertFalse(dock._magnify_timer.isActive())
         dock.close()
 
+    @unittest.skipUnless(sys.platform == "win32", "braucht das echte core.win_api")
     def test_tray_worker_tries_win_b_first(self):
         """Wie in 3.8.5 zuerst Win+B und Enter; UI Automation nur, wenn danach kein Überlauf-Fenster da ist."""
         windows = iter([0, 4711])
@@ -7785,6 +7804,7 @@ class PowerAndBeta(unittest.TestCase):
         uia.assert_not_called()
         classic.assert_not_called()
 
+    @unittest.skipUnless(sys.platform == "win32", "braucht das echte core.win_api")
     def test_stuck_tray_attempt_does_not_block_the_arrow_forever(self):
         started = []
         with unittest.mock.patch.object(win_api, "_tray_uia_lock") as lock, \

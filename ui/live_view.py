@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 MIN_WIDTH = 160
 DEFAULT_WIDTH = 400
-EDGE = 10  # an den Rändern so breit zum Ziehen der Größe
+EDGE = 18  # an den Rändern so breit zum Ziehen der Größe (großzügig: man muss den Rand nicht genau treffen)
+CORNER = 32  # so weit vor der Ecke zählt es schon als Ecke
 BAR_HEIGHT = 34
 BAR_HIDE_MS = 700  # so lange darf die Maus weg sein, bevor die Leiste weggleitet
 BAR_POLL_MS = 150
@@ -709,11 +710,16 @@ class LiveView(QWidget):
 
     # --- Maus: verschieben, Größe, Klick, Doppelklick -----------------------------------
     def _edge(self, point: QPoint) -> str:
-        right = point.x() >= self.width() - EDGE
-        bottom = point.y() >= self.height() - EDGE
-        left = point.x() <= EDGE
-        if bottom and (right or left):
-            return "corner" if right else "corner_left"
+        edge = min(EDGE, self.width() // 5, self.height() // 4)  # kleine Bilder behalten Platz zum Verschieben
+        corner = min(CORNER, self.width() // 3, self.height() // 3)
+        right = point.x() >= self.width() - edge
+        bottom = point.y() >= self.height() - edge
+        left = point.x() <= edge
+        near_bottom = point.y() >= self.height() - corner
+        if (bottom and point.x() >= self.width() - corner) or (right and near_bottom):
+            return "corner"
+        if (bottom and point.x() <= corner) or (left and near_bottom):
+            return "corner_left"
         return "right" if right else "bottom" if bottom else "left" if left else ""
 
     def enterEvent(self, event) -> None:

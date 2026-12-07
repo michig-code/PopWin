@@ -266,6 +266,29 @@ und die Qt-Teile ohne Bildschirm.
 8. Sicherheit: App mit Live-Bild minimieren, dann PopWin beenden (und einmal im Task-Manager hart beenden): die App
    kommt jeweils an ihren Platz zurück.
 
+## 13. Neu in 4.7 (Branch claude/ki-persoenlichkeiten)
+
+1. Live-Bild starten, Maus darüber: Leiste gleitet oben weich herein; Maus weg: nach kurzer Zeit gleitet sie weg.
+   Steht das Bild ganz oben am Bildschirm, liegt die Leiste oben im Bild.
+2. Ecken-Knopf in der Leiste: eckig → leicht rund → rund; das Bild selbst wird mit beschnitten. Zahnrad öffnet
+   Einstellungen › Taskbar › Live-Bild (dort auch Ecken, Immer oben, Einrasten, Verhalten wenn die App vorne ist).
+3. Maus an rechten, linken oder unteren Rand bzw. eine untere Ecke (auch knapp daneben): leuchtende Mini-Leiste
+   gleitet außen heraus; zu einer anderen Ecke wechseln → gleitet dort weich hin; weg vom Rand → gleitet weich weg.
+   Ziehen ändert die Größe, auch an der Ecke unten links.
+4. Bild nahe an einen Bildschirmrand ziehen und loslassen → rastet weich mit kleinem Abstand ein.
+5. Doppelklick aufs Bild (App vorne) → Bild abgedunkelt mit „Im Fenster geöffnet“; App minimieren oder andere App
+   anklicken → Schleier weg. Mit „Live-Bild ausblenden“ verschwindet es statt dessen und kommt danach wieder (läuft).
+6. Windows 10: Ecken trotzdem rund (PopWin schneidet das Fenster zu).
+7. KI-Persönlichkeiten: Persönlichkeit anlegen, oben im Nova-Panel auf den Namen klicken und wechseln; im Chat
+   „wechsle zu Nova“.
+8. KeyStack: Einstellungen › Erweiterungen › KeyStack an, „KeyStack öffnen“, KeyStack.json importieren, Kürzel testen.
+9. System › Anzeige: Größe auf 125 % → PopWin neu starten → alles größer.
+10. Überlastung: Einstellungen › Leistung › „Leistung jetzt prüfen …“ → Verbraucher, Priorität senken/Beenden mit
+    Rückfrage, KI-Einschätzung (Key der Suche). Teile von Windows und PopWin lassen sich nicht beenden.
+11. Papierkorb per Rechtsklick leeren → Taskbar bleibt klickbar. Mehrere Pakete importieren → Fenster passt auf den
+    Bildschirm und lässt sich ziehen.
+12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

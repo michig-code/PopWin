@@ -67,7 +67,7 @@ def pin_for_path(path: str) -> dict:
 
 def pin_key(pin: dict) -> str:
     """Store-Apps haben kein .exe-Ziel; "exe" verknüpft den Pin mit dem laufenden Prozess."""
-    return pin.get("exe") or os.path.basename(pin["target"]).lower()
+    return pin.get("exe") or os.path.basename(pin["target"].replace("\\", "/")).lower()
 
 
 MIN_NAME_MATCH = 4  # kürzere Namen träfen zufällig fremde Programme
@@ -2004,7 +2004,7 @@ class Dock(BarWindow):
 
     @staticmethod
     def _key(path: str) -> str:
-        return os.path.basename(path).lower()
+        return os.path.basename((path or "").replace("\\", "/")).lower()  # auch \-Pfade (Tests unter Linux)
 
     # --- Pins: Der Hauptmonitor nutzt die gemeinsame Liste, Nebenmonitore ihre eigene ------
     def _primary(self) -> bool:

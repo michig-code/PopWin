@@ -823,7 +823,7 @@ def window_app_id(hwnd: int) -> str:
 
 
 def web_app_id(exe: str, aumid: str) -> str:
-    if os.path.basename(exe).lower() not in BROWSERS:
+    if os.path.basename((exe or "").replace("\\", "/")).lower() not in BROWSERS:
         return ""
     return aumid if aumid and is_web_app_id(aumid) else ""
 

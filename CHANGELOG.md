@@ -1,5 +1,18 @@
 ﻿# Änderungen
 
+## 4.7.0
+
+- Ordner in der Taskbar: Fasse Apps per Rechtsklick, Strg+Klick oder Ziehen zu Ordnern zusammen, wahlweise als farbiger Chip wie bei Browser-Tabgruppen oder als Ordner-Icon. Ordner klappen weich auf und zu, die Apps laufen weiter, und Benachrichtigungen landen gesammelt am Ordner.
+- Live-Bild (Bild-im-Bild): Zeige eine laufende App als kleines, frei skalierbares Bild an, das weiterläuft – auch über einem Vollbild-Spiel und während die App minimiert ist. Das Bild nimmt immer die Form der App an, startet sofort und bleibt nach dem Minimieren nicht mehr schwarz.
+- Live-Bild noch angenehmer: Fährt die Maus darüber, gleitet die Leiste weich herein. Wähle eckige, leicht runde oder runde Ecken, öffne die Live-Bild-Einstellungen über das Zahnrad, und eine leuchtende Mini-Leiste zeigt am Rand oder an der Ecke, wo du die Größe ziehst. Nahe am Bildschirmrand rastet das Bild ein, und ist die App selbst vorne, wird es abgedunkelt mit „Im Fenster geöffnet“.
+- KI-Persönlichkeiten: Lege neben Nova eigene Persönlichkeiten mit Name, Stimme, Farbe und Symbol an und wechsle per Klick oben im Panel, in den Einstellungen oder im Chat. Chats benennt die KI jetzt selbst.
+- KeyStack ist eingebaut: Globale, stapelbare Tastenkürzel wie „Strg+M → P“ starten Programme, schalten Musik, öffnen Webseiten oder tippen Text – an- und abschaltbar unter Einstellungen › Erweiterungen, vorhandene KeyStack-Einstellungen lassen sich importieren.
+- Größe der Oberfläche: Unter System › Anzeige vergrößerst oder verkleinerst du alle PopWin-Fenster und Leisten von 75 bis 200 %.
+- Hinweis bei Überlastung: Hängen Prozessor oder Arbeitsspeicher länger am Anschlag, meldet sich PopWin unten rechts. „Leistung prüfen“ zeigt die größten Verbraucher, bremst oder beendet sie auf Wunsch und erklärt per KI, was los ist.
+- Das Import-Fenster für Pakete passt immer auf den Bildschirm und lässt sich verschieben, die Knöpfe bleiben erreichbar.
+- Die Taskbar bleibt nach „Papierkorb leeren“ klickbar.
+- Aufgeräumte Einstellungen: Theme, Dock-Breite und die Icon-Lupe stehen nur noch einmal auf der Taskbar-Seite, Titel mit „&“ werden richtig angezeigt und die Persönlichkeiten-Seite überlappt nicht mehr.
+
 ## 4.6.0
 
 - Ein neuer Musik-Player im modernen Stil sitzt in der Taskleiste: Er zeigt Bild und Titel, wächst per Klick butterweich zu einer großen Karte aus, lässt dich direkt im bunten Zeitstrahl spulen und passt die schmale Taskleiste automatisch an.
