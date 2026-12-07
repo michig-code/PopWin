@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "拖动时显示目标区域",
   "Abstand zum Rand": "与边缘的距离",
   "Am Rand einklappen": "在边缘收起",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "拖动时会显示可整齐放置的区域；放在那里后会固定，即使分辨率改变也保持位置。再多拖一点即可解除固定，拖动时按住 Shift 可自由放置。推出屏幕左侧或右侧边缘时会收起，鼠标移上去即可拉回。"
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "拖动时会显示可整齐放置的区域；放在那里后会固定，即使分辨率改变也保持位置。再多拖一点即可解除固定，拖动时按住 Shift 可自由放置。推出屏幕左侧或右侧边缘时会收起，鼠标移上去即可拉回。",
+  "Im Spiel": "游戏中",
+  "Alle Spiele": "所有游戏",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "游戏，例如 VALORANT-Win64-Shipping.exe",
+  "Spiel": "游戏",
+  "Für dieses Spiel festlegen": "为此游戏设置",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "游戏捕获鼠标时点击穿透",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "游戏捕获鼠标时点击穿透，否则将点击转发给画面中的应用",
+  "Immer durchklickbar": "始终点击穿透",
+  "Klicks immer an die App im Bild weiterleiten": "始终将点击转发给画面中的应用",
+  "Normal (wie außerhalb von Spielen)": "正常（与游戏外相同）",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant 等游戏会捕获并隐藏鼠标。点击穿透：点击会穿过实时画面进入游戏，不会移动或打开任何东西。转发：点击画面会按下所显示应用中的该位置，游戏保持焦点。所有全屏程序以及在此单独设置的程序都算作游戏。"
 }

@@ -2844,3 +2844,120 @@ user32.GetKeyboardLayoutList.restype = ctypes.c_int
 def keyboard_language_count() -> int:
     """Wie viele Tastatur-Layouts installiert sind; mit nur einem gibt es nichts umzuschalten."""
     return int(user32.GetKeyboardLayoutList(0, None))
+
+
+# --- Spiele, die die Maus fangen: Live-Bild durchklickbar oder Klicks an die App im Bild ----------------------
+class CURSORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hCursor", wintypes.HANDLE),
+                ("ptScreenPos", wintypes.POINT)]
+
+
+CURSOR_SHOWING = 0x1
+SM_XVIRTUALSCREEN_, SM_YVIRTUALSCREEN_, SM_CXVIRTUALSCREEN_, SM_CYVIRTUALSCREEN_ = 76, 77, 78, 79
+WS_EX_NOACTIVATE_STYLE = 0x08000000
+LWA_ALPHA_ = 0x2
+CWP_SKIP = 0x1 | 0x2 | 0x4  # CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT
+user32.GetClipCursor.argtypes = (ctypes.POINTER(wintypes.RECT),)
+user32.GetCursorInfo.argtypes = (ctypes.POINTER(CURSORINFO),)
+user32.SetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.SetLayeredWindowAttributes.argtypes = (wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD)
+user32.ScreenToClient.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
+user32.ChildWindowFromPointEx.argtypes = (wintypes.HWND, wintypes.POINT, wintypes.UINT)
+user32.ChildWindowFromPointEx.restype = wintypes.HWND
+
+
+def cursor_captured() -> bool:
+    """Hat ein Programm die Maus gefangen? Entweder auf einen Bereich eingesperrt (ClipCursor, kleiner als alle
+    Bildschirme zusammen) oder unsichtbar gemacht (Shooter wie Valorant drehen dann nur noch die Kamera).
+    Liegt die Maus gerade über einem PopWin-Fenster, zeigt Windows dessen Zeiger: Das wertet der Aufrufer selbst aus."""
+    clip = wintypes.RECT()
+    if user32.GetClipCursor(ctypes.byref(clip)):
+        left, top = user32.GetSystemMetrics(SM_XVIRTUALSCREEN_), user32.GetSystemMetrics(SM_YVIRTUALSCREEN_)
+        right = left + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN_)
+        bottom = top + user32.GetSystemMetrics(SM_CYVIRTUALSCREEN_)
+        if clip.left > left or clip.top > top or clip.right < right or clip.bottom < bottom:
+            return True
+    info = CURSORINFO()
+    info.cbSize = ctypes.sizeof(info)
+    return bool(user32.GetCursorInfo(ctypes.byref(info))) and not info.flags & CURSOR_SHOWING
+
+
+def cursor_over_own_window() -> bool:
+    """Liegt die Maus über einem Fenster von PopWin selbst (dann zeigt Windows unseren Zeiger, nicht den des Spiels)?"""
+    point = wintypes.POINT()
+    if not user32.GetCursorPos(ctypes.byref(point)):
+        return False
+    hwnd = user32.WindowFromPoint(point)
+    return bool(hwnd) and _pid(hwnd) == os.getpid()
+
+
+def set_click_through(hwnd: int, on: bool) -> None:
+    """Klicks gehen durch das Fenster hindurch ins Programm darunter. Windows verlangt dafür ein „layered“ Fenster;
+    mit voller Deckkraft sieht es gleich aus. Qt nimmt „layered“ beim Ein- und Ausblenden wieder weg: deshalb ruft
+    das Live-Bild das in seinem Takt erneut, es ändert nur etwas, wenn der Stil fehlt."""
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    if on:
+        wanted = ex | WS_EX_LAYERED_STYLE | WS_EX_TRANSPARENT_STYLE
+        if wanted != ex:
+            user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted)
+            if not ex & WS_EX_LAYERED_STYLE:
+                user32.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA_)
+    elif ex & WS_EX_TRANSPARENT_STYLE:
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT_STYLE)
+
+
+def set_no_activate(hwnd: int, on: bool) -> None:
+    """Ein Klick ins Fenster holt es nicht nach vorn: Das Spiel behält den Fokus."""
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    wanted = ex | WS_EX_NOACTIVATE_STYLE if on else ex & ~WS_EX_NOACTIVATE_STYLE
+    if wanted != ex:
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted)
+
+
+WM_MOUSEMOVE_, WM_MOUSEWHEEL_ = 0x0200, 0x020A
+MOUSE_MESSAGES = {"left": (0x0201, 0x0202, 0x0203, 0x0001), "right": (0x0204, 0x0205, 0x0206, 0x0002),
+                  "middle": (0x0207, 0x0208, 0x0209, 0x0010)}  # Drücken, Loslassen, Doppelklick, MK_-Taste
+
+
+def _lparam(x: int, y: int) -> int:
+    return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+
+
+def _target_at(hwnd: int, screen_x: int, screen_y: int) -> tuple[int, int, int]:
+    """Das innerste Kindfenster an einem Bildschirmpunkt der App und der Punkt in seinen Koordinaten."""
+    target = hwnd
+    for _ in range(16):
+        point = wintypes.POINT(screen_x, screen_y)
+        user32.ScreenToClient(target, ctypes.byref(point))
+        child = user32.ChildWindowFromPointEx(target, point, CWP_SKIP)
+        if not child or child == target:
+            return target, point.x, point.y
+        target = child
+    point = wintypes.POINT(screen_x, screen_y)
+    user32.ScreenToClient(target, ctypes.byref(point))
+    return target, point.x, point.y
+
+
+def forward_click(hwnd: int, fx: float, fy: float, button: str = "left", double: bool = False) -> bool:
+    """Klick an die App selbst schicken, ohne sie nach vorn zu holen: `fx`/`fy` ist die Stelle im Live-Bild (0..1),
+    das Bild zeigt das ganze Fenster. Klappt bei klassischen Fenstern sicher; Apps, die nur echte Eingaben lesen
+    (manche Spiele, Teile von Browsern), können den Klick ignorieren."""
+    left, top, right, bottom = window_rect(hwnd)
+    x = left + round(max(0.0, min(1.0, fx)) * (right - left - 1))
+    y = top + round(max(0.0, min(1.0, fy)) * (bottom - top - 1))
+    target, cx, cy = _target_at(hwnd, x, y)
+    down, up, dbl, key = MOUSE_MESSAGES.get(button, MOUSE_MESSAGES["left"])
+    where = _lparam(cx, cy)
+    ok = bool(user32.PostMessageW(target, WM_MOUSEMOVE_, 0, where))
+    ok = bool(user32.PostMessageW(target, dbl if double else down, key, where)) and ok
+    return bool(user32.PostMessageW(target, up, 0, where)) and ok
+
+
+def forward_wheel(hwnd: int, fx: float, fy: float, delta: int) -> bool:
+    """Mausrad an die App im Bild (Scrollen in Discord, Spotify …)."""
+    left, top, right, bottom = window_rect(hwnd)
+    x = left + round(max(0.0, min(1.0, fx)) * (right - left - 1))
+    y = top + round(max(0.0, min(1.0, fy)) * (bottom - top - 1))
+    target, _cx, _cy = _target_at(hwnd, x, y)
+    return bool(user32.PostMessageW(target, WM_MOUSEWHEEL_, (delta & 0xFFFF) << 16, _lparam(x, y)))

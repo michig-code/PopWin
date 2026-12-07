@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "ドラッグ中に配置先を表示",
   "Abstand zum Rand": "端からの距離",
   "Am Rand einklappen": "画面の端に収納",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "ドラッグ中、きれいに収まる場所が表示されます。そこに置くと固定され、解像度が変わっても位置を保ちます。外すにはもう少しドラッグ、Shift を押しながらドラッグすると自由に置けます。画面の左右の端の外へ押し出すと収納され、マウスを乗せると戻ります。"
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "ドラッグ中、きれいに収まる場所が表示されます。そこに置くと固定され、解像度が変わっても位置を保ちます。外すにはもう少しドラッグ、Shift を押しながらドラッグすると自由に置けます。画面の左右の端の外へ押し出すと収納され、マウスを乗せると戻ります。",
+  "Im Spiel": "ゲーム中",
+  "Alle Spiele": "すべてのゲーム",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "ゲーム（例: VALORANT-Win64-Shipping.exe）",
+  "Spiel": "ゲーム",
+  "Für dieses Spiel festlegen": "このゲームに設定",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "ゲームがマウスを捕捉している間はクリックを透過",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "ゲームがマウスを捕捉している間はクリックを透過、それ以外は画面内のアプリへ転送",
+  "Immer durchklickbar": "常にクリックを透過",
+  "Klicks immer an die App im Bild weiterleiten": "常に画面内のアプリへクリックを転送",
+  "Normal (wie außerhalb von Spielen)": "通常（ゲーム外と同じ）",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant などのゲームはマウスを捕捉して非表示にします。透過: クリックはライブ画面を通り抜けてゲームに届き、何も動いたり開いたりしません。転送: 画面をクリックすると表示中のアプリのその位置が押され、ゲームはフォーカスを保ちます。全画面のプログラムと、ここで個別設定したプログラムがゲームとして扱われます。"
 }

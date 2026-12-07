@@ -10,10 +10,16 @@ Auflösung oder Taskbar dort und löst sich erst nach etwas Ziehen. Über den li
 ein, bis nur ein Streifen bleibt; Maus drauf holt es heraus. Ist die echte App selbst vorne (etwa nach Doppelklick), wird das Bild leicht
 abgedunkelt und zeigt „Im Fenster geöffnet“ (oder blendet sich aus, einstellbar). Doppelklick holt die echte App nach
 vorn. Minimiert man die App, schiebt
-PopWin sie statt dessen fast ganz aus dem Bild, damit das Bild weiterläuft (core/parking.py merkt sich das)."""
+PopWin sie statt dessen fast ganz aus dem Bild, damit das Bild weiterläuft (core/parking.py merkt sich das).
+
+Im Spiel (Vollbild vorne oder ein Programm mit eigener Spiel-Einstellung) kann das Bild durchklickbar werden, damit
+ein Klick mit unsichtbarem Mauszeiger (Valorant & Co.) nicht aus Versehen das Bild trifft, verschiebt oder die App
+nach vorn holt. Oder Klicks gehen an die App im Bild, ohne dass das Spiel den Fokus verliert. Einstellbar ab Werk für
+alle Spiele und je Spiel, siehe GAME_INPUT."""
 from __future__ import annotations
 
 import logging
+import time
 
 import shiboken6
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
@@ -49,6 +55,11 @@ TUCK_SHARE = 0.4  # so viel muss über den Rand hinaus, damit es einklappt
 TUCK_VISIBLE = 14  # eingeklappt bleibt dieser Streifen sichtbar
 TUCK_FOLD_MS = 1000
 WATCH_MS = 250  # so oft schauen: lebt die App noch, wurde sie minimiert, ist das Bild noch oben?
+# Verhalten im Spiel: „auto“ = durchklickbar, solange das Spiel die Maus fängt (im Menü bleibt das Bild bedienbar),
+# „auto_forward“ = genauso, aber mit freier Maus gehen Klicks an die App im Bild, „through“ = immer durchklickbar,
+# „forward“ = Klicks immer an die App im Bild, „normal“ = wie außerhalb von Spielen.
+GAME_INPUT = ("auto", "auto_forward", "through", "forward", "normal")
+GAME_CHECK_S = 0.2  # mehrere Live-Bilder teilen sich einen Blick aufs Spiel
 
 
 def fit_size(source: tuple[int, int], width: int) -> QSize:
@@ -135,6 +146,27 @@ def next_corner(anchor: str) -> str:
 
 def next_corners(kind: str) -> str:
     return CORNERS[(CORNERS.index(kind) + 1) % len(CORNERS)] if kind in CORNERS else "round"
+
+
+def game_input(mode: str, captured: bool) -> str:
+    """Was das Live-Bild mit Klicks macht, solange ein Spiel vorne ist: "through" (durchlassen ins Spiel),
+    "forward" (an die App im Bild) oder "" (normal)."""
+    if mode == "through":
+        return "through"
+    if mode == "forward":
+        return "forward"
+    if mode in ("auto", "auto_forward"):
+        if captured:
+            return "through"
+        return "forward" if mode == "auto_forward" else ""
+    return ""
+
+
+def game_mode_for(exe: str, default: str, games: dict | None) -> str:
+    """Einstellung für ein Spiel: eigene Regel (nach Programmname, ohne Pfad) vor der Vorgabe für alle Spiele."""
+    name = (exe or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    mode = (games or {}).get(name) or default
+    return mode if mode in GAME_INPUT else "auto"
 
 
 def rounded_region(width: int, height: int, radius: int) -> QRegion:
@@ -673,6 +705,8 @@ class LiveView(QWidget):
         self._watch.timeout.connect(self._check)
         self._source_state: tuple | None = None  # Zustand der App beim letzten Blick (minimiert, geparkt, Größe)
         self._warned = False
+        self.input = ""  # im Spiel: "through" (durchklickbar), "forward" (Klicks an die App im Bild) oder "" (normal)
+        self._skip_release = False
 
     # --- Anzeigen ---------------------------------------------------------------------
     def start(self) -> bool:
@@ -856,6 +890,7 @@ class LiveView(QWidget):
                 self._warned = True
                 log.warning("Live-Bild: App bleibt minimiert, Windows zeigt dann nur ein stehendes Bild (%s)", self._app_key())
         self._follow_front()
+        self._follow_game()
         self._keep_anchor()
         state = self._read_state()
         if state != self._source_state:
@@ -893,6 +928,42 @@ class LiveView(QWidget):
                 self.show()
                 self.animator.enter(1.0)
                 QTimer.singleShot(120, self._reattach)  # nach dem Verstecken liefert DWM sonst manchmal ein Standbild
+
+    def _follow_game(self) -> None:
+        """Spiel vorne: je nach Einstellung durchklickbar oder Klicks an die App im Bild; sonst wieder normal."""
+        try:
+            wanted = self.manager.game_input() if self._press is None else self.input
+        except Exception:  # noqa: BLE001 - im Timer gingen Fehler sonst still verloren
+            log.exception("Live-Bild: Spiel-Zustand nicht lesbar")
+            wanted = ""
+        self.set_input(wanted)
+
+    def set_input(self, mode: str) -> None:
+        # Stile jedes Mal setzen (ändert nur, was fehlt): Qt nimmt „layered“ beim Ein-/Ausblenden weg und baut das
+        # Fenster bei „Immer oben“ neu.
+        hwnd = int(self.winId())
+        win_api.set_click_through(hwnd, mode == "through")
+        win_api.set_no_activate(hwnd, mode == "forward")  # Klick ins Bild nimmt dem Spiel nicht den Fokus
+        if mode == self.input:
+            return
+        log.info("Live-Bild im Spiel: %s -> %s", self.input or "normal", mode or "normal")
+        self.input = mode
+        if mode == "through":
+            self._click.stop()
+            self.bar.conceal()
+            self._hover_edge = ""
+            self.grip.fade()
+
+    def _forward_point(self, point: QPoint) -> tuple[float, float]:
+        return point.x() / max(1, self.width() - 1), point.y() / max(1, self.height() - 1)
+
+    def wheelEvent(self, event) -> None:
+        if self.input == "forward":
+            fx, fy = self._forward_point(event.position().toPoint())
+            win_api.forward_wheel(self.source, fx, fy, event.angleDelta().y())
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def _read_state(self) -> tuple:
         try:
@@ -951,6 +1022,10 @@ class LiveView(QWidget):
                 self._fold.start()
 
     def mousePressEvent(self, event) -> None:
+        if self.input == "forward" and event.button() in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+            fx, fy = self._forward_point(event.position().toPoint())
+            win_api.forward_click(self.source, fx, fy, "right" if event.button() == Qt.MouseButton.RightButton else "middle")
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             self.manager.last = self.source
             self._press = (event.globalPosition().toPoint(), self.geometry(), self._edge(event.position().toPoint()))
@@ -1032,7 +1107,12 @@ class LiveView(QWidget):
             return
         hot = self.zones.hot if self.zones.isVisible() else ""
         self.zones.fade()
-        if not moved:
+        skip, self._skip_release = self._skip_release, False
+        if not moved and self.input == "forward" and not grabbed:
+            if not skip:  # zweites Loslassen eines Doppelklicks ging schon mit dem Doppelklick an die App
+                fx, fy = self._forward_point(event.position().toPoint())
+                win_api.forward_click(self.source, fx, fy)
+        elif not moved:
             self._click.start()  # kurz warten: vielleicht wird es ein Doppelklick
         elif not grabbed and self._detached:
             self._drop(hot, QCursor.pos())
@@ -1181,6 +1261,12 @@ class LiveView(QWidget):
 
     def mouseDoubleClickEvent(self, event) -> None:
         self._click.stop()
+        if self.input == "forward":
+            if event.button() == Qt.MouseButton.LeftButton and not self._edge(event.position().toPoint()):
+                fx, fy = self._forward_point(event.position().toPoint())
+                win_api.forward_click(self.source, fx, fy, double=True)
+                self._skip_release = True
+            return
         self.manager.bring_back(self.source)
 
     def _single_click(self) -> None:
@@ -1198,6 +1284,9 @@ class LiveViews:
         self.views: dict[int, LiveView] = {}
         self.parked: dict[int, dict] = {}
         self.last = 0  # zuletzt benutztes Live-Bild (für die Kürzel zum Wandern)
+        self._game_seen = (0.0, "")  # (Zeitpunkt, Ergebnis) des letzten Blicks aufs Spiel
+        self._game_window = (0, "")  # (Fenster vorne, Programm): das Programm nur einmal je Fenster nachschlagen
+        self._captured = False  # zuletzt gesehen: Spiel fängt die Maus
         ctx.config.changed.connect(self._config_changed)
 
     def _config_changed(self, key: str) -> None:
@@ -1217,6 +1306,35 @@ class LiveViews:
                 view.apply_corners(corners)
             if view.on_top != on_top:
                 view.set_on_top(on_top)
+
+    def game_input(self) -> str:
+        """Was alle Live-Bilder gerade mit Klicks machen (siehe game_input()). Ein Blick je GAME_CHECK_S."""
+        now = time.monotonic()
+        if now - self._game_seen[0] < GAME_CHECK_S:
+            return self._game_seen[1]
+        result = self._read_game()
+        self._game_seen = (now, result)
+        return result
+
+    def _read_game(self) -> str:
+        front = win_api.foreground_window()
+        if not front or front in self.views or win_api.own_window(front):  # App im Bild oder PopWin vorne: kein Spiel
+            return ""
+        games = self.ctx.config.get("live_view.games") or {}
+        if self._game_window[0] != front:
+            exe = win_api.window_exe(front) or ""
+            self._game_window = (front, exe)
+        exe = self._game_window[1]
+        name = exe.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        monitor = win_api.window_monitor(front)
+        game = name in games or bool(monitor and win_api.fullscreen_window_on(front, monitor))
+        if not game:
+            self._captured = False
+            return ""
+        if not win_api.cursor_over_own_window():  # über dem Live-Bild zeigt Windows unseren Zeiger: alten Stand halten
+            self._captured = win_api.cursor_captured()
+        default = str(self.ctx.config.get("live_view.game_input", "auto") or "auto")
+        return game_input(game_mode_for(name, default, games), self._captured)
 
     def show(self, hwnd: int) -> bool:
         if not hwnd or not win_api.is_window(hwnd):

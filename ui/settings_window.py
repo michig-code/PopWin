@@ -53,6 +53,26 @@ from ui.widgets import WIDGET_LABELS
 from ui.window_frame import NativeWindow, fade_in_page
 
 ROOT = Path(__file__).resolve().parent.parent
+GAME_INPUT_NAMES = {  # Live-Bild im Spiel, Werte wie GAME_INPUT in ui/live_view.py
+    "auto": "Durchklickbar, wenn das Spiel die Maus fängt",
+    "auto_forward": "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild",
+    "through": "Immer durchklickbar",
+    "forward": "Klicks immer an die App im Bild weiterleiten",
+    "normal": "Normal (wie außerhalb von Spielen)"}
+
+
+class FreshCombo(QComboBox):
+    """Holt die Einträge erst beim Aufklappen (offene Programme ändern sich, während die Einstellungen offen sind)."""
+
+    def __init__(self, fill, parent=None):
+        super().__init__(parent)
+        self._fill = fill
+
+    def showPopup(self) -> None:
+        self._fill()
+        super().showPopup()
+
+
 DEV_HIT = -1  # Suchtreffer für eine optionale Zusatz-Ansicht (kein Tab)
 EDGE_LABELS = {1: "Stufe 1: nur ganz am Rand, mit Verzögerung", 2: "Stufe 2: am Rand, etwas verzögert", 3: "Stufe 3: normal",
                4: "Stufe 4: schon vor dem Rand, schnell", 5: "Stufe 5: weit vor dem Rand, sofort"}
@@ -1475,6 +1495,39 @@ class SettingsWindow(NativeWindow):
         self.ctx.config.set("window_rules.rules", rules + [rule])
         self.rule_title.clear()
 
+    def _fill_live_games(self) -> None:
+        self.game_list.clear()
+        for exe, mode in sorted((self.ctx.config.get("live_view.games") or {}).items()):
+            self.game_list.addItem(f"{exe} → {i18n.translate(GAME_INPUT_NAMES.get(mode, mode))}")
+
+    def _fill_live_game_apps(self) -> None:
+        current = self.game_app.currentText()
+        self.game_app.clear()
+        seen = set()
+        for window in self.ctx.windows():
+            exe = os.path.basename(window.exe or "").lower()
+            if exe and exe not in seen and not window.popwin_app:
+                seen.add(exe)
+                self.game_app.addItem(exe)
+        self.game_app.setEditText(current)
+
+    def _add_live_game(self) -> None:
+        exe = os.path.basename(self.game_app.currentText().strip()).lower()
+        if not exe:
+            return
+        games = dict(self.ctx.config.get("live_view.games") or {})
+        games[exe] = self.game_mode.currentData()
+        self.ctx.config.set("live_view.games", games)
+        self.game_app.setEditText("")
+
+    def _remove_live_game(self) -> None:
+        row = self.game_list.currentRow()
+        games = dict(self.ctx.config.get("live_view.games") or {})
+        names = sorted(games)
+        if 0 <= row < len(names):
+            del games[names[row]]
+            self.ctx.config.set("live_view.games", games)
+
     def _remove_window_rule(self) -> None:
         row = self.rule_list.currentRow()
         rules = list(self.ctx.config.get("window_rules.rules") or [])
@@ -2211,6 +2264,33 @@ class SettingsWindow(NativeWindow):
         live.note("Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer "
                   "Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder "
                   "rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.")
+        form = live.group("Im Spiel")
+        form.addRow("Alle Spiele", self._combo("live_view.game_input", GAME_INPUT_NAMES))
+        self.game_list = QListWidget()
+        self.game_list.setFixedHeight(110)
+        form.addRow(self.game_list)
+        self.game_app = FreshCombo(self._fill_live_game_apps)
+        self.game_app.setEditable(True)
+        self.game_app.lineEdit().setPlaceholderText("Spiel, z. B. VALORANT-Win64-Shipping.exe")
+        self.game_mode = QComboBox()
+        for value, label in GAME_INPUT_NAMES.items():
+            self.game_mode.addItem(label, value)
+        form.addRow("Spiel", self.game_app)
+        form.addRow("Verhalten", self.game_mode)
+        row = QHBoxLayout()
+        add = QPushButton("Für dieses Spiel festlegen", objectName="Primary")
+        add.clicked.connect(self._add_live_game)
+        remove = QPushButton("Entfernen", objectName="Secondary")
+        remove.clicked.connect(self._remove_live_game)
+        for button in (add, remove):
+            row.addWidget(button)
+        form.addRow(row)
+        live.note("Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen "
+                  "durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick "
+                  "aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt "
+                  "jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.")
+        self._fill_live_games()
+        self.ctx.config.changed.connect(lambda key: key.startswith("live_view.games") and self._fill_live_games())
         self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())

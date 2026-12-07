@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "Mostrar zonas de destino ao arrastar",
   "Abstand zum Rand": "Distância da borda",
   "Am Rand einklappen": "Recolher na borda",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Ao arrastar, zonas mostram onde a imagem se encaixa bem; ali ela fica ancorada, mesmo após mudar a resolução. Arraste um pouco mais para soltá-la; Shift ao arrastar a coloca livremente. Empurrada além da borda esquerda ou direita, ela se recolhe; passe o mouse sobre ela para trazê-la de volta."
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Ao arrastar, zonas mostram onde a imagem se encaixa bem; ali ela fica ancorada, mesmo após mudar a resolução. Arraste um pouco mais para soltá-la; Shift ao arrastar a coloca livremente. Empurrada além da borda esquerda ou direita, ela se recolhe; passe o mouse sobre ela para trazê-la de volta.",
+  "Im Spiel": "No jogo",
+  "Alle Spiele": "Todos os jogos",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "Jogo, p. ex. VALORANT-Win64-Shipping.exe",
+  "Spiel": "Jogo",
+  "Für dieses Spiel festlegen": "Definir para este jogo",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "Atravessável quando o jogo captura o rato",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "Atravessável quando o jogo captura o rato; caso contrário, cliques para a app na imagem",
+  "Immer durchklickbar": "Sempre atravessável",
+  "Klicks immer an die App im Bild weiterleiten": "Encaminhar sempre os cliques para a app na imagem",
+  "Normal (wie außerhalb von Spielen)": "Normal (como fora dos jogos)",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Jogos como Valorant capturam o rato e escondem-no. Atravessável: os cliques passam pela imagem ao vivo para o jogo, nada se move nem abre. Encaminhar: um clique na imagem prime esse ponto na app mostrada e o jogo mantém o foco. Conta como jogo todo o programa em ecrã inteiro e todo o programa com definição própria aqui."
 }

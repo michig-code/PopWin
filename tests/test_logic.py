@@ -3200,6 +3200,60 @@ class LiveViewTest(unittest.TestCase):
         self.assertEqual((view.width(), view.height()), (400, 400))
         views.close(44)
 
+    def test_game_input_modes(self):
+        from ui.live_view import game_input, game_mode_for
+        self.assertEqual(game_input("auto", True), "through")  # Valorant im Match: Klicks gehen ins Spiel
+        self.assertEqual(game_input("auto", False), "")  # im Menü mit freier Maus bleibt das Bild bedienbar
+        self.assertEqual(game_input("auto_forward", False), "forward")
+        self.assertEqual(game_input("auto_forward", True), "through")
+        self.assertEqual([game_input(m, False) for m in ("through", "forward", "normal")], ["through", "forward", ""])
+        games = {"valorant-win64-shipping.exe": "through"}
+        self.assertEqual(game_mode_for(r"C:\Riot\VALORANT-Win64-Shipping.exe", "auto", games), "through")
+        self.assertEqual(game_mode_for(r"C:\Spiele\anderes.exe", "auto_forward", games), "auto_forward")
+        self.assertEqual(game_mode_for("x.exe", "unsinn", {}), "auto")
+
+    def test_live_view_lets_clicks_through_while_a_game_captures_the_mouse(self):
+        from ui.live_view import LiveViews
+        captured = [True]
+        game = 99
+        with unittest.mock.patch.object(win_api, "foreground_window", return_value=game), \
+                unittest.mock.patch.object(win_api, "own_window", return_value=False), \
+                unittest.mock.patch.object(win_api, "window_monitor", return_value=(0, 0, 1920, 1080)), \
+                unittest.mock.patch.object(win_api, "fullscreen_window_on", return_value=True), \
+                unittest.mock.patch.object(win_api, "cursor_over_own_window", return_value=False), \
+                unittest.mock.patch.object(win_api, "cursor_captured", side_effect=lambda: captured[0]), \
+                unittest.mock.patch.object(win_api, "set_click_through") as through, \
+                unittest.mock.patch.object(win_api, "set_no_activate") as no_activate, \
+                unittest.mock.patch.object(win_api, "forward_click") as forward:
+            views = LiveViews(self.ctx)
+            views.show(42)
+            view = views.views[42]
+            view._check()
+            self.assertEqual(view.input, "through")
+            self.assertEqual(through.call_args.args[1], True)
+            captured[0] = False  # zurück im Menü: Maus frei
+            views._game_seen = (0.0, views._game_seen[1])
+            view._check()
+            self.assertEqual(view.input, "")
+            self.assertEqual(through.call_args.args[1], False)
+            self.ctx.config.set("live_view.game_input", "auto_forward")
+            views._game_seen = (0.0, "")
+            view._check()
+            self.assertEqual(view.input, "forward")
+            self.assertEqual(no_activate.call_args.args[1], True)  # Klick ins Bild nimmt dem Spiel nicht den Fokus
+            view._skip_release = False
+            from PySide6.QtCore import QPointF
+            from PySide6.QtGui import QMouseEvent
+            center = QPointF(view.width() / 2, view.height() / 2)
+            for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+                event = QMouseEvent(kind, center, view.mapToGlobal(center), Qt.MouseButton.LeftButton,
+                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+                (view.mousePressEvent if kind == QEvent.Type.MouseButtonPress else view.mouseReleaseEvent)(event)
+            forward.assert_called_once()
+            self.assertEqual(forward.call_args.args[0], 42)
+            self.assertAlmostEqual(forward.call_args.args[1], 0.5, places=1)
+            views.close_all()
+
     def test_parked_window_keeps_its_maximized_size(self):
         size = win_api.park_size
         if isinstance(size, unittest.mock.Mock):  # unter Linux ist win_api eine Attrappe: Funktion direkt aus der Datei

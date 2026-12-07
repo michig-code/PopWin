@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "Zielfelder beim Ziehen zeigen",
   "Abstand zum Rand": "Abstand zum Rand",
   "Am Rand einklappen": "Am Rand einklappen",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus."
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.",
+  "Im Spiel": "Im Spiel",
+  "Alle Spiele": "Alle Spiele",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "Spiel, z. B. VALORANT-Win64-Shipping.exe",
+  "Spiel": "Spiel",
+  "Für dieses Spiel festlegen": "Für dieses Spiel festlegen",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "Durchklickbar, wenn das Spiel die Maus fängt",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild",
+  "Immer durchklickbar": "Immer durchklickbar",
+  "Klicks immer an die App im Bild weiterleiten": "Klicks immer an die App im Bild weiterleiten",
+  "Normal (wie außerhalb von Spielen)": "Normal (wie außerhalb von Spielen)",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier."
 }

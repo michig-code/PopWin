@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "Sürüklerken hedef alanları göster",
   "Abstand zum Rand": "Kenara uzaklık",
   "Am Rand einklappen": "Kenara katla",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Sürüklerken alanlar görüntünün düzgünce oturacağı yerleri gösterir; orada sabit kalır, çözünürlük değişse bile. Ayırmak için biraz daha sürükleyin, sürüklerken Shift serbestçe bırakır. Sol veya sağ ekran kenarının dışına itilirse katlanır; geri getirmek için fareyi üzerine getirin."
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Sürüklerken alanlar görüntünün düzgünce oturacağı yerleri gösterir; orada sabit kalır, çözünürlük değişse bile. Ayırmak için biraz daha sürükleyin, sürüklerken Shift serbestçe bırakır. Sol veya sağ ekran kenarının dışına itilirse katlanır; geri getirmek için fareyi üzerine getirin.",
+  "Im Spiel": "Oyunda",
+  "Alle Spiele": "Tüm oyunlar",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "Oyun, ör. VALORANT-Win64-Shipping.exe",
+  "Spiel": "Oyun",
+  "Für dieses Spiel festlegen": "Bu oyun için ayarla",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "Oyun fareyi yakaladığında tıklamaları geçir",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "Oyun fareyi yakaladığında tıklamaları geçir, aksi halde görüntüdeki uygulamaya ilet",
+  "Immer durchklickbar": "Her zaman tıklamaları geçir",
+  "Klicks immer an die App im Bild weiterleiten": "Tıklamaları her zaman görüntüdeki uygulamaya ilet",
+  "Normal (wie außerhalb von Spielen)": "Normal (oyun dışındaki gibi)",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant gibi oyunlar fareyi yakalar ve gizler. Geçirme: tıklamalar canlı görüntünün içinden oyuna gider, hiçbir şey kaymaz veya açılmaz. İletme: görüntüye tıklamak gösterilen uygulamada o noktaya basar, oyun odağı korur. Tam ekran her program ve burada kendi ayarı olan her program oyun sayılır."
 }

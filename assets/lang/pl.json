@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "Pokazuj pola docelowe podczas przeciągania",
   "Abstand zum Rand": "Odstęp od krawędzi",
   "Am Rand einklappen": "Chowaj przy krawędzi",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Podczas przeciągania pola pokazują, gdzie obraz dobrze pasuje; tam pozostaje zakotwiczony, także po zmianie rozdzielczości. Przeciągnij nieco dalej, aby go odczepić; Shift podczas przeciągania kładzie go swobodnie. Wypchnięty za lewą lub prawą krawędź ekranu chowa się; najedź myszą, by go przywrócić."
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Podczas przeciągania pola pokazują, gdzie obraz dobrze pasuje; tam pozostaje zakotwiczony, także po zmianie rozdzielczości. Przeciągnij nieco dalej, aby go odczepić; Shift podczas przeciągania kładzie go swobodnie. Wypchnięty za lewą lub prawą krawędź ekranu chowa się; najedź myszą, by go przywrócić.",
+  "Im Spiel": "W grze",
+  "Alle Spiele": "Wszystkie gry",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "Gra, np. VALORANT-Win64-Shipping.exe",
+  "Spiel": "Gra",
+  "Für dieses Spiel festlegen": "Ustaw dla tej gry",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "Przepuszczaj kliknięcia, gdy gra przechwytuje mysz",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "Przepuszczaj kliknięcia, gdy gra przechwytuje mysz, w przeciwnym razie przekazuj je do aplikacji w obrazie",
+  "Immer durchklickbar": "Zawsze przepuszczaj kliknięcia",
+  "Klicks immer an die App im Bild weiterleiten": "Zawsze przekazuj kliknięcia do aplikacji w obrazie",
+  "Normal (wie außerhalb von Spielen)": "Normalnie (jak poza grami)",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Gry takie jak Valorant przechwytują mysz i ją ukrywają. Przepuszczanie: kliknięcia przechodzą przez obraz na żywo do gry, nic się nie przesuwa ani nie otwiera. Przekazywanie: kliknięcie w obraz naciska to miejsce w pokazanej aplikacji, a gra zachowuje fokus. Grą jest każdy program pełnoekranowy i każdy program z własnym ustawieniem tutaj."
 }

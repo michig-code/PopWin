@@ -2103,5 +2103,16 @@
   "Zielfelder beim Ziehen zeigen": "Doelvlakken tonen tijdens slepen",
   "Abstand zum Rand": "Afstand tot de rand",
   "Am Rand einklappen": "Aan de rand inklappen",
-  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Tijdens het slepen tonen vlakken waar het beeld netjes past; daar blijft het verankerd, ook na een andere resolutie. Sleep iets verder om het los te maken, Shift tijdens slepen legt het vrij neer. Over de linker- of rechterrand geschoven klapt het in; beweeg de muis erover om het terug te halen."
+  "Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.": "Tijdens het slepen tonen vlakken waar het beeld netjes past; daar blijft het verankerd, ook na een andere resolutie. Sleep iets verder om het los te maken, Shift tijdens slepen legt het vrij neer. Over de linker- of rechterrand geschoven klapt het in; beweeg de muis erover om het terug te halen.",
+  "Im Spiel": "In game",
+  "Alle Spiele": "Alle games",
+  "Spiel, z. B. VALORANT-Win64-Shipping.exe": "Game, bijv. VALORANT-Win64-Shipping.exe",
+  "Spiel": "Game",
+  "Für dieses Spiel festlegen": "Instellen voor deze game",
+  "Durchklickbar, wenn das Spiel die Maus fängt": "Doorklikbaar als de game de muis vangt",
+  "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild": "Doorklikbaar als de game de muis vangt, anders klikken naar de app in het beeld",
+  "Immer durchklickbar": "Altijd doorklikbaar",
+  "Klicks immer an die App im Bild weiterleiten": "Klikken altijd doorsturen naar de app in het beeld",
+  "Normal (wie außerhalb von Spielen)": "Normaal (zoals buiten games)",
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Games zoals Valorant vangen de muis en verbergen hem. Doorklikbaar: klikken gaan door het livebeeld naar de game, niets verschuift of opent. Doorsturen: een klik op het beeld drukt op die plek in de getoonde app, de game houdt de focus. Elk programma op volledig scherm en elk programma met een eigen instelling hier telt als game."
 }
