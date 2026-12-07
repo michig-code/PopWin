@@ -2053,5 +2053,11 @@
   "akzent": "accent",
   "KeyStack öffnen": "KeyStack openen",
   "Aus: Kürzel wirken nicht.": "Uit: sneltoetsen werken niet.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Eigen sneltoetsen voor heel Windows, ook gestapeld zoals ‘Ctrl+M → P’: programma's starten of naar voren halen, websites, mediatoetsen, toetscombinaties, tekst invoegen, opdrachten."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Eigen sneltoetsen voor heel Windows, ook gestapeld zoals ‘Ctrl+M → P’: programma's starten of naar voren halen, websites, mediatoetsen, toetscombinaties, tekst invoegen, opdrachten.",
+  "Anzeige": "Beeldscherm",
+  "Größe der Oberfläche von PopWin": "Grootte van de PopWin-interface",
+  "Skalierung": "Schaal",
+  "Größe der Oberfläche": "Interfacegrootte",
+  "PopWin jetzt neu starten": "PopWin nu opnieuw starten",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Maakt alle vensters en balken van PopWin gelijkmatig groter of kleiner, bovenop de schaal van Windows. 100 % = normaal. Werkt na een herstart van PopWin."
 }

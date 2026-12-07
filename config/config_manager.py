@@ -17,6 +17,17 @@ from core.paths import DATA_DIR
 log = logging.getLogger(__name__)
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
+UI_SCALE_RANGE = (75, 200)
+
+
+def read_ui_scale(path: Path = SETTINGS_PATH) -> int:
+    """Größe der Oberfläche in Prozent, direkt aus settings.json: Sie muss feststehen, bevor es die Qt-App gibt."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8")).get("ui_scale", 100)
+        value = int(value)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 100
+    return min(UI_SCALE_RANGE[1], max(UI_SCALE_RANGE[0], value))
 KEYRING_SERVICE = "PopWin"
 KEYRING_USER = "gemini_api_key"
 DEFAULT_DEBOUNCE_MS = 300
@@ -57,6 +68,7 @@ _TERMINAL = "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
 DEFAULTS: dict[str, Any] = {
     "first_run": True,
     "language": "system",  # "system" = Windows-Anzeigesprache, sonst ein Code aus assets/lang
+    "ui_scale": 100,  # Größe der ganzen Oberfläche in Prozent, wirkt beim nächsten Start (UI_SCALE_RANGE)
     "hide_missing_hardware": True,
     "network": {"hourly_test": False},
     # pause_covered: ruht, solange Fenster den Desktop verdecken; pause_on_battery: ruht ohne Netzteil

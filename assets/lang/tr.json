@@ -2053,5 +2053,11 @@
   "akzent": "vurgu",
   "KeyStack öffnen": "KeyStack'i aç",
   "Aus: Kürzel wirken nicht.": "Kapalı: kısayollar çalışmaz.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Tüm Windows için kendi kısayollarınız, “Ctrl+M → P” gibi zincirli de: program başlatma veya öne getirme, web siteleri, medya tuşları, tuş kombinasyonları, metin ekleme, komutlar."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Tüm Windows için kendi kısayollarınız, “Ctrl+M → P” gibi zincirli de: program başlatma veya öne getirme, web siteleri, medya tuşları, tuş kombinasyonları, metin ekleme, komutlar.",
+  "Anzeige": "Ekran",
+  "Größe der Oberfläche von PopWin": "PopWin arayüz boyutu",
+  "Skalierung": "Ölçeklendirme",
+  "Größe der Oberfläche": "Arayüz boyutu",
+  "PopWin jetzt neu starten": "PopWin'i şimdi yeniden başlat",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Windows ölçeklendirmesine ek olarak tüm PopWin pencerelerini ve çubuklarını eşit şekilde büyütür veya küçültür. 100 % = normal. PopWin yeniden başlatıldıktan sonra etkili olur."
 }

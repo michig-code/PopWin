@@ -887,7 +887,16 @@ def _qt_message(kind, _context, message: str) -> None:
                 f"\nGerade: {scene}" if scene else "")
 
 
+def apply_ui_scale(environ=os.environ, scale: int | None = None) -> None:
+    """Größe der Oberfläche (System › Anzeige): Qt skaliert damit alle Fenster und Leisten gleichmäßig. Ein von außen
+    gesetztes QT_SCALE_FACTOR bleibt unangetastet."""
+    scale = config_manager.read_ui_scale() if scale is None else scale
+    if scale != 100 and "QT_SCALE_FACTOR" not in environ:
+        environ["QT_SCALE_FACTOR"] = f"{scale / 100:g}"
+
+
 def create_application(argv: list[str]) -> QApplication:
+    apply_ui_scale()
     app = QApplication(argv)
     app.setApplicationName("PopWin")
     app.setQuitOnLastWindowClosed(False)

@@ -2053,5 +2053,11 @@
   "akzent": "akcent",
   "KeyStack öffnen": "Otwórz KeyStack",
   "Aus: Kürzel wirken nicht.": "Wyłączone: skróty nie działają.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Własne skróty dla całego Windows, także wieloetapowe jak „Ctrl+M → P”: uruchamianie lub przywoływanie programów, strony, klawisze multimedialne, kombinacje klawiszy, wstawianie tekstu, polecenia."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Własne skróty dla całego Windows, także wieloetapowe jak „Ctrl+M → P”: uruchamianie lub przywoływanie programów, strony, klawisze multimedialne, kombinacje klawiszy, wstawianie tekstu, polecenia.",
+  "Anzeige": "Ekran",
+  "Größe der Oberfläche von PopWin": "Rozmiar interfejsu PopWin",
+  "Skalierung": "Skalowanie",
+  "Größe der Oberfläche": "Rozmiar interfejsu",
+  "PopWin jetzt neu starten": "Uruchom PopWin ponownie teraz",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Równomiernie powiększa lub pomniejsza wszystkie okna i paski PopWin, dodatkowo do skalowania Windows. 100 % = normalnie. Działa po ponownym uruchomieniu PopWin."
 }

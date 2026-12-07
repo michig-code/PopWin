@@ -2053,5 +2053,11 @@
   "akzent": "acento",
   "KeyStack öffnen": "Abrir KeyStack",
   "Aus: Kürzel wirken nicht.": "Desactivado: los atajos no funcionan.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Atajos propios para todo Windows, también encadenados como «Ctrl+M → P»: iniciar o traer programas al frente, sitios web, teclas multimedia, combinaciones, insertar texto, comandos."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Atajos propios para todo Windows, también encadenados como «Ctrl+M → P»: iniciar o traer programas al frente, sitios web, teclas multimedia, combinaciones, insertar texto, comandos.",
+  "Anzeige": "Pantalla",
+  "Größe der Oberfläche von PopWin": "Tamaño de la interfaz de PopWin",
+  "Skalierung": "Escala",
+  "Größe der Oberfläche": "Tamaño de la interfaz",
+  "PopWin jetzt neu starten": "Reiniciar PopWin ahora",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Agranda o reduce por igual todas las ventanas y barras de PopWin, además de la escala de Windows. 100 % = normal. Se aplica tras reiniciar PopWin."
 }

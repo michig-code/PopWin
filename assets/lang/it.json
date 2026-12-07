@@ -2053,5 +2053,11 @@
   "akzent": "accento",
   "KeyStack öffnen": "Apri KeyStack",
   "Aus: Kürzel wirken nicht.": "Disattivato: le scorciatoie non funzionano.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Scorciatoie personali per tutto Windows, anche concatenate come «Ctrl+M → P»: avviare o portare in primo piano programmi, siti web, tasti multimediali, combinazioni, inserire testo, comandi."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Scorciatoie personali per tutto Windows, anche concatenate come «Ctrl+M → P»: avviare o portare in primo piano programmi, siti web, tasti multimediali, combinazioni, inserire testo, comandi.",
+  "Anzeige": "Schermo",
+  "Größe der Oberfläche von PopWin": "Dimensione dell'interfaccia di PopWin",
+  "Skalierung": "Ridimensionamento",
+  "Größe der Oberfläche": "Dimensione dell'interfaccia",
+  "PopWin jetzt neu starten": "Riavvia PopWin ora",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Ingrandisce o riduce in modo uniforme tutte le finestre e le barre di PopWin, oltre al ridimensionamento di Windows. 100 % = normale. Ha effetto dopo il riavvio di PopWin."
 }

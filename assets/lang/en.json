@@ -2053,5 +2053,11 @@
   "akzent": "accent",
   "KeyStack öffnen": "Open KeyStack",
   "Aus: Kürzel wirken nicht.": "Off: shortcuts have no effect.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Your own shortcuts for all of Windows, also stacked like “Ctrl+M → P”: start or bring programs to front, websites, media keys, key combinations, insert text, commands."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Your own shortcuts for all of Windows, also stacked like “Ctrl+M → P”: start or bring programs to front, websites, media keys, key combinations, insert text, commands.",
+  "Anzeige": "Display",
+  "Größe der Oberfläche von PopWin": "Size of the PopWin interface",
+  "Skalierung": "Scaling",
+  "Größe der Oberfläche": "Interface size",
+  "PopWin jetzt neu starten": "Restart PopWin now",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Makes all PopWin windows and bars evenly larger or smaller, on top of Windows scaling. 100 % = normal. Takes effect after restarting PopWin."
 }

@@ -2053,5 +2053,11 @@
   "akzent": "强调色",
   "KeyStack öffnen": "打开 KeyStack",
   "Aus: Kürzel wirken nicht.": "关闭：快捷键不起作用。",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "适用于整个 Windows 的自定义快捷键，也支持“Ctrl+M → P”这样的连续键：启动或前置程序、网站、媒体键、组合键、插入文本、命令。"
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "适用于整个 Windows 的自定义快捷键，也支持“Ctrl+M → P”这样的连续键：启动或前置程序、网站、媒体键、组合键、插入文本、命令。",
+  "Anzeige": "显示",
+  "Größe der Oberfläche von PopWin": "PopWin 界面大小",
+  "Skalierung": "缩放",
+  "Größe der Oberfläche": "界面大小",
+  "PopWin jetzt neu starten": "立即重启 PopWin",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "在 Windows 缩放的基础上，统一放大或缩小 PopWin 的所有窗口和栏。100 % = 正常。重启 PopWin 后生效。"
 }

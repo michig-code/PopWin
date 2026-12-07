@@ -2053,5 +2053,11 @@
   "akzent": "アクセント",
   "KeyStack öffnen": "KeyStack を開く",
   "Aus: Kürzel wirken nicht.": "オフ: ショートカットは無効です。",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Windows 全体で使える独自のショートカット。「Ctrl+M → P」のような連続も可能: プログラムの起動や前面表示、Web サイト、メディアキー、キーの組み合わせ、テキスト挿入、コマンド。"
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Windows 全体で使える独自のショートカット。「Ctrl+M → P」のような連続も可能: プログラムの起動や前面表示、Web サイト、メディアキー、キーの組み合わせ、テキスト挿入、コマンド。",
+  "Anzeige": "ディスプレイ",
+  "Größe der Oberfläche von PopWin": "PopWin の UI サイズ",
+  "Skalierung": "拡大縮小",
+  "Größe der Oberfläche": "UI のサイズ",
+  "PopWin jetzt neu starten": "今すぐ PopWin を再起動",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Windows の拡大縮小に加えて、PopWin のすべてのウィンドウとバーを均等に拡大・縮小します。100 % = 通常。PopWin の再起動後に反映されます。"
 }

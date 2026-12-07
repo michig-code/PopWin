@@ -151,6 +151,10 @@ PAGE_ALIASES: dict[str, str] = {
     "plugins": "Erweiterungen",
     "beta": "Beta",
     "vergrößern": "Apps und Anheften",
+    "skalierung": "Anzeige",
+    "zoom": "Anzeige",
+    "größe": "Anzeige",
+    "scale": "Anzeige",
     "lupe": "Apps und Anheften",
     "magnify": "Apps und Anheften",
     "bêta": "Beta",
@@ -655,6 +659,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._ai_page(), "KI & Modelle", G.QUICK, "KI in der Suche, Modelle, Verbrauch und eigener API-Key")
 
         tabs.addSection("System", G.CPU)
+        tabs.addTab(self._display_page(), "Anzeige", G.DISPLAY, "Größe der Oberfläche von PopWin")
         tabs.addTab(self._audio_page(), "Audio", G.VOLUME, "Ausgabegerät und Lautstärke pro App")
         tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL, "Seite, Breite und Gruppierung")
         tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
@@ -1729,6 +1734,21 @@ class SettingsWindow(NativeWindow):
             copy = QPushButton("Auf alle Monitore übertragen", objectName="Secondary")
             copy.clicked.connect(lambda: self._copy_to_all(key))
             form.addRow(copy)
+
+    def _display_page(self) -> Page:
+        page = Page()
+        form = page.group("Skalierung", full=True)
+        low, high = config_manager.UI_SCALE_RANGE
+        row = self._spin("ui_scale", low, high, " %")
+        for spin in row.findChildren(QSpinBox) or ([row] if isinstance(row, QSpinBox) else []):
+            spin.setSingleStep(5)
+        form.addRow("Größe der Oberfläche", row)
+        restart = QPushButton("PopWin jetzt neu starten", objectName="Secondary")
+        restart.clicked.connect(lambda: getattr(self.ctx, "restart_ui", lambda: None)())
+        form.addRow(restart)
+        page.note("Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung "
+                  "von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.")
+        return page
 
     def _audio_page(self) -> Page:
         page = Page()

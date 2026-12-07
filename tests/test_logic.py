@@ -10454,6 +10454,40 @@ class KeyStack(unittest.TestCase):
         self.assertFalse(extension.running)
 
 
+class UiScale(unittest.TestCase):
+    def test_scale_is_read_before_qt_and_clamped(self):
+        from config.config_manager import read_ui_scale
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            self.assertEqual(read_ui_scale(path), 100)  # keine Datei
+            for stored, expected in ((125, 125), (300, 200), (50, 75), ("kaputt", 100)):
+                path.write_text(json.dumps({"ui_scale": stored}), encoding="utf-8")
+                self.assertEqual(read_ui_scale(path), expected)
+            path.write_text("[1, 2]", encoding="utf-8")
+            self.assertEqual(read_ui_scale(path), 100)
+
+    def test_environment_gets_qt_factor(self):
+        environ = {}
+        popwin_main.apply_ui_scale(environ, 100)
+        self.assertEqual(environ, {})
+        popwin_main.apply_ui_scale(environ, 125)
+        self.assertEqual(environ["QT_SCALE_FACTOR"], "1.25")
+        environ = {"QT_SCALE_FACTOR": "2"}
+        popwin_main.apply_ui_scale(environ, 150)
+        self.assertEqual(environ["QT_SCALE_FACTOR"], "2")  # von außen gesetzt: bleibt
+
+    def test_display_page_sets_scale(self):
+        ctx = ResetContext()
+        self.assertEqual(ctx.config.get("ui_scale"), 100)
+        spins = [spin for spin in ctx.settings.findChildren(QSpinBox) if spin.suffix() == " %"
+                 and spin.minimum() == 75 and spin.maximum() == 200]
+        self.assertEqual(len(spins), 1)
+        self.assertEqual(spins[0].singleStep(), 5)
+        spins[0].setValue(150)
+        self.assertEqual(ctx.config.get("ui_scale"), 150)
+        ctx.config.set("ui_scale", 100)
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
     release_contexts()  # sauber abbauen, bevor Python die Fenster in beliebiger Reihenfolge wegräumt

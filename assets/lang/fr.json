@@ -2053,5 +2053,11 @@
   "akzent": "accent",
   "KeyStack öffnen": "Ouvrir KeyStack",
   "Aus: Kürzel wirken nicht.": "Désactivé : les raccourcis sont inactifs.",
-  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Vos propres raccourcis pour tout Windows, aussi enchaînés comme « Ctrl+M → P » : lancer ou afficher des programmes, sites web, touches multimédia, combinaisons, insertion de texte, commandes."
+  "Eigene Tastenkürzel für ganz Windows, auch gestapelt wie „Strg+M → P“: Programme starten oder nach vorne holen, Webseiten, Medientasten, Tastenkombinationen, Text einfügen, Befehle.": "Vos propres raccourcis pour tout Windows, aussi enchaînés comme « Ctrl+M → P » : lancer ou afficher des programmes, sites web, touches multimédia, combinaisons, insertion de texte, commandes.",
+  "Anzeige": "Affichage",
+  "Größe der Oberfläche von PopWin": "Taille de l'interface de PopWin",
+  "Skalierung": "Mise à l'échelle",
+  "Größe der Oberfläche": "Taille de l'interface",
+  "PopWin jetzt neu starten": "Redémarrer PopWin maintenant",
+  "Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.": "Agrandit ou réduit uniformément toutes les fenêtres et barres de PopWin, en plus de la mise à l'échelle de Windows. 100 % = normal. Prend effet après le redémarrage de PopWin."
 }
