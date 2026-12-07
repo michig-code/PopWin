@@ -98,7 +98,8 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 WCA_ACCENT_POLICY = 19
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
-DWMWCP_DONOTROUND, DWMWCP_ROUND = 1, 2
+DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWCP_ROUNDSMALL = 1, 2, 3
+CORNER_PREFERENCE = {"square": DWMWCP_DONOTROUND, "small": DWMWCP_ROUNDSMALL, "round": DWMWCP_ROUND}
 DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_BORDER_COLOR = 34
@@ -125,6 +126,18 @@ def set_blur(hwnd: int, mode: str, tint: str = "#00000000") -> None:
 def set_rounded(hwnd: int, rounded: bool) -> None:
     pref = ctypes.c_int(DWMWCP_ROUND if rounded else DWMWCP_DONOTROUND)
     dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))
+
+
+def set_corners(hwnd: int, kind: str) -> bool:
+    """Ecken eines Fensters: "square", "small" oder "round". False, wenn Windows das nicht kann (Windows 10)."""
+    if not hwnd:
+        return False
+    pref = ctypes.c_int(CORNER_PREFERENCE.get(kind, DWMWCP_ROUND))
+    try:
+        return dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref),
+                                            ctypes.sizeof(pref)) == 0
+    except (OSError, AttributeError):
+        return False
 
 
 def _bgr(rgb_hex: str) -> int:

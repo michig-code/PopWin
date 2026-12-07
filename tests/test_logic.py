@@ -190,7 +190,7 @@ explorer_app.STORE = Path(tempfile.mkdtemp()) / "explorer.json"  # Tests fassen 
 # Was Fenster oder Fokus des Nutzers träfe, auch von einem unsichtbaren Desktop aus: AppBars teilen den Platz der ganzen Sitzung.
 for _name, _stub in (("appbar_register", lambda *a: None), ("appbar_remove", lambda *a: None),
                      ("appbar_set_pos", lambda hwnd, edge, monitor, thickness, current=None: tuple(monitor)),
-                     ("force_foreground", lambda *a: None), ("set_zorder", lambda *a: None), ("move_desktop_icon", lambda *a: None),
+                     ("force_foreground", lambda *a: None), ("set_zorder", lambda *a: None), ("set_corners", lambda *a: True), ("move_desktop_icon", lambda *a: None),
                      ("desktop_command", lambda *a: None), ("send_keys", lambda *a: None), ("own_by_desktop", lambda *a: True),
                      ("shell_open", lambda *a: True), ("watch_foreground", lambda callback: 0)):  # kein Test startet je ein echtes Programm, eine Datei oder Webseite
     setattr(win_api, _name, _stub)
@@ -3207,6 +3207,106 @@ class LiveViewTest(unittest.TestCase):
         view.bar.pin.click()
         self.assertTrue(view.on_top)
         views.close_all()
+
+
+    def test_snap_rect_snaps_to_edges_and_corners(self):
+        from PySide6.QtCore import QRect
+        from ui.live_view import snap_rect
+        area = QRect(0, 0, 1920, 1040)
+        self.assertEqual(snap_rect(QRect(5, 500, 400, 225), area).topLeft(), QRect(12, 500, 1, 1).topLeft())
+        corner = snap_rect(QRect(1500, 800, 400, 225), area)  # rechts unten: beide Kanten
+        self.assertEqual((corner.right(), corner.bottom()), (1919 - 12, 1039 - 12))
+        self.assertEqual(snap_rect(QRect(700, 400, 400, 225), area), QRect(700, 400, 400, 225))  # Mitte bleibt
+
+    def test_corners_setting_cycles_and_applies_to_all_views(self):
+        from ui.live_view import LiveViews, next_corners
+        self.assertEqual([next_corners(k) for k in ("square", "small", "round", "?")], ["small", "round", "square", "round"])
+        with unittest.mock.patch.object(win_api, "set_corners", return_value=True) as corners:
+            views = LiveViews(self.ctx)
+            views.show(42)
+            view = views.views[42]
+            self.assertEqual(corners.call_args.args[1], "round")
+            view.cycle_corners()  # Knopf in der Leiste
+            self.assertEqual(self.ctx.config.get("live_view.corners"), "square")
+            self.assertEqual(corners.call_args.args[1], "square")
+            self.assertEqual(view.bar.corners.kind, "square")
+            self.ctx.config.set("live_view.corners", "small")  # aus den Einstellungen
+            self.assertEqual(view.corners, "small")
+            views.close_all()
+
+    def test_bar_slides_in_on_hover_and_away_after_leaving(self):
+        from ui.live_view import BAR_HIDE_MS, BAR_POLL_MS, LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        cursor = {"pos": view.geometry().center()}
+        with unittest.mock.patch("ui.live_view.QCursor.pos", side_effect=lambda: cursor["pos"]):
+            view.enterEvent(None)
+            self.assertTrue(view.bar.shown)
+            self.assertLess(view.bar.geometry().bottom(), view.geometry().top())  # über dem Bild
+            for _ in range(BAR_HIDE_MS // BAR_POLL_MS + 2):  # Maus bleibt: Leiste bleibt
+                view.bar._follow_mouse()
+            self.assertTrue(view.bar.isVisible())
+            cursor["pos"] = view.geometry().bottomRight() + QPoint(300, 300)
+            for _ in range(BAR_HIDE_MS // BAR_POLL_MS + 2):
+                view.bar._follow_mouse()
+            self.assertFalse(view.bar.isVisible())
+        views.close_all()
+
+    def test_grip_marks_the_edge_under_the_mouse(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        views = LiveViews(self.ctx)
+        views.show(42)
+        view = views.views[42]
+        self.assertEqual(view._edge(QPoint(view.width() - 2, view.height() - 2)), "corner")
+        self.assertEqual(view._edge(QPoint(2, view.height() - 2)), "corner_left")
+        grip = view.grip
+        grip.show_for("corner")
+        self.assertTrue(grip.isVisible())
+        corner = view.frameGeometry().bottomRight()
+        self.assertTrue(grip.geometry().contains(corner))  # sitzt an der Ecke ...
+        self.assertGreater(grip.geometry().right(), corner.x())  # ... und ragt außen heraus
+        grip.show_for("left")  # andere Stelle: alte zurück, neue heraus
+        self.assertEqual(grip.edge, "left")
+        self.assertLess(grip.geometry().right(), view.frameGeometry().left())
+        grip.show_for("")  # Maus weg vom Rand
+        self.assertFalse(view.grip.isVisible())
+        views.close_all()
+
+    def test_gear_in_bar_opens_live_view_settings(self):
+        from ui.live_view import LiveViews
+        self.ctx.open_settings_at = unittest.mock.Mock()
+        views = LiveViews(self.ctx)
+        views.show(42)
+        views.views[42].open_settings()
+        self.ctx.open_settings_at.assert_called_once_with("Live-Bild")
+        views.close_all()
+
+    def test_front_app_dims_the_view_or_hides_it(self):
+        from ui.live_view import LiveViews
+        self.ctx.config.set("animations", {"enabled": False})
+        front = {"hwnd": 0}
+        with unittest.mock.patch.object(win_api, "foreground_window", side_effect=lambda: front["hwnd"]):
+            views = LiveViews(self.ctx)
+            views.show(42)
+            view = views.views[42]
+            front["hwnd"] = 42  # Doppelklick: echte App vorne
+            view._check()
+            self.assertTrue(view.veil.isVisible())
+            self.assertTrue(view.isVisible())
+            front["hwnd"] = 7  # weggeklickt
+            view._check()
+            self.assertFalse(view.veil.isVisible())
+            self.ctx.config.set("live_view.when_front", "hide")
+            front["hwnd"] = 42
+            view._check()
+            self.assertFalse(view.isVisible())
+            front["hwnd"] = 7
+            view._check()
+            self.assertTrue(view.isVisible())
+            views.close_all()
 
 
 class TaskbarIcons(unittest.TestCase):
@@ -9563,6 +9663,14 @@ class SettingsLikeWindows(unittest.TestCase):
         tile = next(tile for tile in hub.tiles if tile.title.text() == "Player (One UI)")
         tile._opened()
         self.assertEqual(self.tabs.currentIndex(), player)
+
+    def test_live_view_has_its_own_subpage(self):
+        self.window.open_named("Live-Bild")
+        page = self.tabs.currentIndex()
+        self.assertEqual([self.tabs.tabText(i) for i in self.tabs.path(page)], ["Taskbar", "Live-Bild"])
+        combo = next(c for c in self.tabs.widget(page).findChildren(QComboBox) if c.findData("small") >= 0)
+        combo.setCurrentIndex(combo.findData("square"))
+        self.assertEqual(self.window.ctx.config.get("live_view.corners"), "square")
 
     def test_nova_has_its_own_subpages(self):
         self.window.open_named("Stimme und Sprechen")

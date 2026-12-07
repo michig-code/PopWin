@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 import shiboken6
@@ -156,6 +155,10 @@ PAGE_ALIASES: dict[str, str] = {
     "größe": "Anzeige",
     "scale": "Anzeige",
     "lupe": "Apps und Anheften",
+    "live-bild": "Live-Bild",
+    "livebild": "Live-Bild",
+    "bild-im-bild": "Live-Bild",
+    "pip": "Live-Bild",
     "magnify": "Apps und Anheften",
     "bêta": "Beta",
     "experimentell": "Beta",
@@ -2126,7 +2129,7 @@ class SettingsWindow(NativeWindow):
     def _taskbar_pages(self) -> None:
         """Kategorie Taskbar: oben Bildschirm-Karte, Theme und wo sie steht; darunter Kacheln zu den Unterseiten."""
         tabs = self.tabs
-        buttons, apps, position, tools, player, windows = Page(), Page(), Page(), Page(), Page(), Page()
+        buttons, apps, position, tools, player, windows, live = Page(), Page(), Page(), Page(), Page(), Page(), Page()
         self._taskbar_hosts = self.taskbar_monitors = MonitorHosts(
             {"top": self.taskbar_page.top_layout(), "buttons": self._host(buttons), "apps": self._host(apps),
              "position": self._host(position), "tools": self._host(tools)})
@@ -2135,6 +2138,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(position, "Position und Verhalten", G.DISPLAY, "Wo die Taskbar steht, Breite, Höhe, schwebendes Dock")
         tabs.addTab(tools, "Symbolleiste (Beta)", G.DEV, "Knöpfe in einer eigenen Leiste über den Apps")
         tabs.addTab(player, "Player (One UI)", G.VOLUME, "Aufgeklappte Karte, Öffnen, Knöpfe")
+        tabs.addTab(live, "Live-Bild", G.APP, "Bild-im-Bild einer App: Ecken, Einrasten, wenn die App vorne ist")
         tabs.addTab(windows, "Windows-Taskleiste", G.WINDOWS, "Die echte Taskleiste von Windows anpassen")
         self._fill_taskbar_monitors()
         form = apps.group("Für alle Bildschirme")
@@ -2191,6 +2195,16 @@ class SettingsWindow(NativeWindow):
         player.note("Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. "
                     "An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. "
                     "Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.")
+        form = live.group("Live-Bild")
+        form.addRow("Ecken", self._combo("live_view.corners", {
+            "round": "Rund", "small": "Leicht rund", "square": "Eckig"}))
+        form.addRow("Ist die App selbst vorne", self._combo("live_view.when_front", {
+            "badge": "Abdunkeln mit Symbol", "hide": "Live-Bild ausblenden", "none": "Nichts ändern"}))
+        form.addRow(self._check("live_view.on_top", "Live-Bild immer oben"))
+        form.addRow(self._check("live_view.snap", "An Bildschirmrändern einrasten"))
+        live.note("Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, "
+                  "gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App "
+                  "nach vorn.")
         self._hide_taskbar_group(windows)
         form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())
