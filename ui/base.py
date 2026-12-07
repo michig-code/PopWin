@@ -542,6 +542,12 @@ class BarWindow(ThemedWindow):
         elif not self._fullscreen and (self._reposition_later or self._yielded):
             self._reposition_later = False
             self.reposition()  # aus dem Spiel heraus: Platz nehmen, damit Apps die Leisten nicht verdecken
+            if self._rect is not None and not self._yielded and self.reserves_space():
+                # Windows passt nur maximierte Fenster neu ein. Normale Fenster, die während des Spiels geöffnet oder
+                # verschoben wurden, lägen sonst weiter unter Topbar und Taskbar.
+                placer = getattr(self.ctx, "placer", None)
+                if placer is not None:
+                    placer.bars_returned(native_rect(self.bar_screen))
 
     def _game_in_front(self) -> bool:
         """Das gemerkte Spiel ist vorn, auch wenn es gerade nicht den ganzen Bildschirm füllt."""

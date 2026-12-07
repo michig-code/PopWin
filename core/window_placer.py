@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 PLACE_DELAY_MS = 220  # viele Apps verschieben sich nach dem Erscheinen noch selbst; erst danach eingreifen
 AGAIN_SECONDS = 2.0  # dasselbe Fenster nicht mehrmals kurz hintereinander setzen (Apps zeigen sich oft doppelt)
 STARTUP_PASS_MS = 2500  # nach dem Start einmal alle offenen Fenster aus den Leisten holen
+BARS_BACK_MS = 350  # nach dem Vollbild: warten, bis Windows den neuen Arbeitsbereich kennt und maximierte Fenster eingepasst hat
 
 
 class WindowPlacer(QObject):
@@ -32,6 +33,9 @@ class WindowPlacer(QObject):
         self._hooks: list[int] = []
         self._placed: dict[int, float] = {}
         self._foreground = 0
+        self._returned: set[tuple[int, int, int, int]] = set()  # Monitore, auf denen die Leisten gerade Platz nahmen
+        self._return_timer = QTimer(self, singleShot=True, interval=BARS_BACK_MS)
+        self._return_timer.timeout.connect(self._fix_returned)
 
     def _options(self) -> dict:
         return self.ctx.config.get("window_rules") or {}
@@ -151,6 +155,28 @@ class WindowPlacer(QObject):
                     self.out_of_bars(window.hwnd)
                 except Exception:
                     log.debug("Fenster nicht geprüft", exc_info=True)
+
+    def bars_returned(self, monitor: tuple[int, int, int, int]) -> None:
+        """Die Leisten nehmen sich nach einem Vollbild (Alt+Tab aus dem Spiel, Spiel zu) ihren Platz zurück.
+        Topbar und Taskbar melden sich beide: ein gemeinsamer Durchlauf kurz danach."""
+        self._returned.add(monitor)
+        if not self._return_timer.isActive():
+            self._return_timer.start()
+
+    def _fix_returned(self) -> None:
+        """Solange das Spiel vorn war, galt der ganze Bildschirm als frei. Fenster, die in der Zeit aufgingen oder
+        verschoben wurden, ragen jetzt in die Leisten: zurück zwischen Topbar und Taskbar, wie immer."""
+        monitors, self._returned = self._returned, set()
+        if not monitors or not self._options().get("keep_out_of_bars", True):
+            return
+        for window in self.ctx.windows():
+            if window.popwin_app or win_api.own_window(window.hwnd):
+                continue
+            try:
+                if win_api.window_monitor(window.hwnd) in monitors:
+                    self.out_of_bars(window.hwnd)
+            except Exception:  # ein Fenster kann jederzeit verschwinden
+                log.debug("Fenster nicht geprüft", exc_info=True)
 
     # --- Zuletzt-Platz merken ----------------------------------------------------------
     def on_foreground(self, hwnd: int) -> None:
