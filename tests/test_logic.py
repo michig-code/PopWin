@@ -4299,6 +4299,20 @@ class TopbarKeepsFullscreenUp(unittest.TestCase):
         self.assertGreater(place.call_args.args[3], 0)
         self.assertFalse(bar._yielded)
 
+    def test_leaving_the_game_pulls_normal_windows_out_of_the_bars(self):
+        bar = self._bar()
+        bar._rect, bar._yielded = (0, 0, 1920, 0), True
+        bar.ctx.placer = unittest.mock.Mock()
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=5):
+            bar.apply_fullscreen_state(False)  # Alt+Tab aus dem Spiel
+        bar.ctx.placer.bars_returned.assert_called_once_with(native_rect(bar.bar_screen))
+        bar.ctx.placer.reset_mock()
+        with unittest.mock.patch.object(win_api, "appbar_set_pos", return_value=(0, 40, 1920, 1080)), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=5):
+            bar.apply_fullscreen_state(False)  # Platz schon genommen: nichts erneut verschieben
+        bar.ctx.placer.bars_returned.assert_not_called()
+
     def test_game_back_in_front_is_refilled_if_windows_does_not(self):
         bar = self._bar()
         bar._rect, bar._game = (0, 40, 1920, 1080), 77
@@ -10404,6 +10418,22 @@ class WindowRulesLeaveDialogsAlone(unittest.TestCase):
         body = source[source.index("    def shutdown(self)"):source.index("def _setup_logging")]
         self.assertIn("self.placer.stop()", body)
         self.assertIn("win_api.unwatch(self._window_hook)", body)
+
+    def test_windows_return_between_the_bars_after_fullscreen(self):
+        placer = self._placer({})
+        placer.ctx.config.get.return_value = {"keep_out_of_bars": True}
+        game_monitor, other = (0, 0, 1920, 1080), (1920, 0, 3840, 1080)
+        windows = [types.SimpleNamespace(hwnd=h, popwin_app=False) for h in (1, 2)]
+        placer.ctx.windows = lambda: windows
+        with unittest.mock.patch.multiple(win_api, own_window=lambda h: False,
+                                          window_monitor=lambda h: game_monitor if h == 1 else other), \
+                unittest.mock.patch.object(placer, "out_of_bars") as out:
+            placer.bars_returned(game_monitor)
+            placer.bars_returned(game_monitor)  # Topbar und Taskbar melden sich beide
+            self.assertTrue(placer._return_timer.isActive())
+            placer._return_timer.stop()
+            placer._fix_returned()
+        out.assert_called_once_with(1)  # nur der Monitor mit dem Spiel
 
     def test_no_maximize_without_maximize_button(self):
         placer = self._placer({})
