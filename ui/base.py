@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import win_api
+from core.fullscreen import FullscreenWatch
 from core.monitor_manager import native_rect, screen_key
 from ui.animation import WindowAnimator, animate_menu
 
@@ -293,7 +294,6 @@ class NovaButton(IconButton):
 # Stufe -> (Pixel vom Rand, Sekunden, die die Maus dort bleiben muss)
 PEEK_SECONDS = 1.5  # so lange bleibt die Leiste im Vollbild mindestens vorn
 QUICK_MS = 120  # im Spiel: Leisten und Home-Menü kommen und gehen schneller als sonst
-GAME_REFILL_MS = 250  # so lange darf Windows das Spiel nach dem Freigeben selbst wieder einpassen
 EDGE_LEVELS = {1: (1, 0.45), 2: (2, 0.3), 3: (6, 0.15), 4: (16, 0.06), 5: (40, 0.0)}
 
 
@@ -399,8 +399,6 @@ class BarWindow(ThemedWindow):
         ctx.config.changed.connect(self._on_bar_config)
         self._watching = False  # hört auf Fokuswechsel
         self._reposition_later = False  # im Vollbild aufgeschoben: jede Platzänderung schrumpft sonst das Spiel
-        self._game = 0  # das Spiel auf diesem Monitor, auch wenn Windows es im Hintergrund verkleinert hat
-        self._yielded = False  # Platz fürs Spiel freigegeben (Leiste bleibt angemeldet)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -515,7 +513,7 @@ class BarWindow(ThemedWindow):
         win_api.appbar_register(int(self.winId()), self._APPBAR_MESSAGE)  # meldet nur an, der Arbeitsbereich bleibt
         self._registered = True
         # Läuft beim Start schon ein Spiel, darf die Leiste ihm keinen Platz wegnehmen - noch vor dem ersten Platzieren prüfen.
-        self._fullscreen = win_api.fullscreen_on(native_rect(self.bar_screen))
+        self._fullscreen = self._ask_fullscreen()
         self.reposition()
         if not (hasattr(self.ctx, "_bar_sync_timer") and self.ctx._bar_sync_timer.isActive()):
             self._fullscreen_timer.start()
@@ -527,49 +525,55 @@ class BarWindow(ThemedWindow):
         if self._on_top and self._registered and self.isVisible() and not win_api.is_topmost(int(self.winId())):
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)
 
+    def _watch(self) -> FullscreenWatch | None:
+        """Der gemeinsame Vollbild-Wächter (core/fullscreen.py), falls PopWin einen hat."""
+        watch = getattr(self.ctx, "fullscreen", None)
+        return watch if isinstance(watch, FullscreenWatch) else None
+
+    def _ask_fullscreen(self) -> bool:
+        monitor = native_rect(self.bar_screen)
+        watch = self._watch()
+        return watch.is_fullscreen(monitor) if watch is not None else win_api.fullscreen_on(monitor)
+
     def apply_fullscreen_state(self, fullscreen: bool) -> None:
-        """Vom gemeinsamen Leisten-Timer in main.py (ein EnumWindows für alle Monitore) oder von _check_fullscreen."""
+        """Vom Vollbild-Wächter über main.py, regelmäßig und bei jeder Änderung.
+
+        Wie die Windows-Taskleiste: Ein Vollbild entscheidet nur, ob die Leiste vorn oder hinter ihm liegt. Ihren Platz
+        am Rand behält sie. Früher gab sie ihn im Vollbild frei und nahm ihn danach zurück; dabei passte Windows jedes Mal
+        alle maximierten Fenster neu ein, auch das Spiel, und die Erkennung schaukelte sich hin und her."""
         self._enforce_placement()
-        fullscreen = fullscreen or self._game_in_front()
-        if fullscreen and not self._game:
-            self._game = win_api.fullscreen_window(native_rect(self.bar_screen))
         self._fullscreen = fullscreen
         self._place_in_z()
         if self._on_top and self._registered and self.isVisible():
             self.ensure_on_top()
-        if self._fullscreen and self._rect is not None and not self._yielded and self.reserves_space():
-            self.reposition()  # zurück im Spiel: Platz freigeben, damit es wieder den ganzen Bildschirm hat
-        elif not self._fullscreen and (self._reposition_later or self._yielded):
+        if not self._fullscreen and self._reposition_later:
+            # Aufgeschobene Platzänderung nachholen: Start mit laufendem Spiel, oder das Design hat sich im Spiel geändert.
             self._reposition_later = False
-            self.reposition()  # aus dem Spiel heraus: Platz nehmen, damit Apps die Leisten nicht verdecken
-            if self._rect is not None and not self._yielded and self.reserves_space():
+            monitor = native_rect(self.bar_screen)
+            had_space = self._rect is not None
+            watch = self._watch()
+            if watch is not None:
+                watch.before_space_change(monitor)
+            self.reposition()
+            if not had_space and self._rect is not None and self.reserves_space():
                 # Windows passt nur maximierte Fenster neu ein. Normale Fenster, die während des Spiels geöffnet oder
                 # verschoben wurden, lägen sonst weiter unter Topbar und Taskbar.
                 placer = getattr(self.ctx, "placer", None)
                 if placer is not None:
-                    placer.bars_returned(native_rect(self.bar_screen))
-
-    def _game_in_front(self) -> bool:
-        """Das gemerkte Spiel ist vorn, auch wenn es gerade nicht den ganzen Bildschirm füllt."""
-        if self._game and not win_api.is_window(self._game):
-            self._game = 0
-        return bool(self._game) and win_api.foreground_window() == self._game
+                    placer.bars_returned(monitor)
 
     def _check_fullscreen(self, fresh: bool = False) -> None:
-        # Eigene Prüfung statt ABN_FULLSCREENAPP: Das Signal unterscheidet Monitore nicht zuverlässig,
-        # und ein Spiel auf Monitor 1 soll die Leisten auf Monitor 2 nicht wegnehmen.
-        monitor = native_rect(self.bar_screen)
-        # Topbar und Taskbar desselben Monitors fragen dasselbe: Der regelmäßige Blick teilt sich eine Antwort.
-        shared = None if fresh else getattr(self.ctx, "fullscreen_on", None)
-        self.apply_fullscreen_state(shared(monitor) if shared else win_api.fullscreen_on(monitor))
+        """Ohne gemeinsamen Wächter (Tests, einzelne Leiste) prüft die Leiste selbst."""
+        watch = self._watch()
+        if watch is not None and fresh:
+            watch.refresh()
+        self.apply_fullscreen_state(self._ask_fullscreen())
 
     def _on_foreground(self, hwnd: int) -> None:
-        """Ein anderes Programm hat den Fokus. Ist es das Vollbild auf diesem Monitor, gibt die Leiste sofort frei,
-        statt bis zur nächsten Prüfung und dem Ende des Hereinschauens vorn zu bleiben."""
-        if not self._registered or not shiboken6.isValid(self):
-            return
-        if hwnd and (hwnd == self._game or win_api.fullscreen_window_on(hwnd, native_rect(self.bar_screen))):
-            self._game = hwnd
+        """Ohne Wächter: Ein anderes Programm hat den Fokus. Ist es das Vollbild auf diesem Monitor, geht die Leiste sofort."""
+        if not self._registered or not shiboken6.isValid(self) or self._watch() is not None:
+            return  # der Wächter meldet das selbst (main.py)
+        if hwnd and win_api.fullscreen_window_on(hwnd, native_rect(self.bar_screen)):
             self.release_to_game()
             return
         self._check_fullscreen(fresh=True)
@@ -578,14 +582,17 @@ class BarWindow(ThemedWindow):
         """Ein Menü hat den Fokus abgegeben. Ging er ans Spiel, verschwindet die Leiste im selben Moment wie das Menü."""
         if not self._registered or not shiboken6.isValid(self):
             return
+        watch = self._watch()
+        if watch is not None:
+            watch.focus_returned()
+            return
         hwnd = win_api.foreground_window()
         if hwnd and win_api.fullscreen_window_on(hwnd, native_rect(self.bar_screen)):
             self.release_to_game()
 
     def release_to_game(self) -> None:
+        """Das Vollbild hat (wieder) den Fokus: Hereinschauen endet, die Leiste gleitet hinter das Spiel."""
         self._fullscreen = True
-        if self._rect is not None and not self._yielded and self.reserves_space():
-            self.reposition()
         self._peek_until = 0.0
         self._hot_since = None
         if not self._on_top and self.auto_hides() and self._revealed:
@@ -661,9 +668,6 @@ class BarWindow(ThemedWindow):
         if not self._registered:
             return
         hold = self._fullscreen or self._game_behind()
-        if self._fullscreen and self._rect is not None and not self._yielded and self.reserves_space():
-            self._give_back_to_game()
-            return
         if hold:
             # Ändert sich hier der reservierte Platz, passt Windows alle maximierten Fenster neu ein -
             # auch Spiele und Videos, die sich als maximiert melden (Valorant, Discord). Sie rutschten unter die Topbar.
@@ -684,7 +688,6 @@ class BarWindow(ThemedWindow):
         else:
             rect = win_api.appbar_set_pos(hwnd, self.edge, monitor, thickness, self._rect)
             self._rect = rect
-            self._yielded = False
             left, top, right, bottom = rect if thickness else monitor
         # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
         if self.edge in ("left", "right"):
@@ -706,20 +709,6 @@ class BarWindow(ThemedWindow):
             return False
         monitor = native_rect(self.bar_screen)
         return win_api.fullscreen_present(monitor) and not win_api.normal_app_in_front(monitor)
-
-    def _give_back_to_game(self) -> None:
-        """Das Spiel ist wieder vorn: Platz freigeben (angemeldet bleiben). Windows passt das Spiel dann wieder auf den
-        ganzen Bildschirm ein; hatte es sich im Hintergrund verkleinert, setzt PopWin es selbst zurück."""
-        monitor = native_rect(self.bar_screen)
-        self._rect = win_api.appbar_set_pos(int(self.winId()), self.edge, monitor, 0, self._rect)
-        self._yielded = True
-        game = self._game
-        if game:
-            def refill() -> None:
-                if self._yielded and win_api.is_window(game) and not win_api.is_minimized(game) \
-                        and win_api.window_rect(game) != monitor and win_api.foreground_window() == game:
-                    win_api.fill_monitor(game, monitor)
-            QTimer.singleShot(GAME_REFILL_MS, refill)
 
     def reserves_space(self) -> bool:
         return not self.auto_hides()

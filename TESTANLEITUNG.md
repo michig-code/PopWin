@@ -299,6 +299,10 @@ und die Qt-Teile ohne Bildschirm.
     Eigenschaften eines Ordners und Win+R → alle öffnen in ihrer normalen Größe; Explorer behält seinen Platz.
 11b. Vollbild-Spiel (z. B. Valorant): Alt+Tab, eine App öffnen/maximieren → liegt zwischen Topbar und Taskbar.
     Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
+11d. Vollbild-Wächter (core/fullscreen.py): Spiel, YouTube-Vollbild und F11 im Browser je rein und raus → Leisten
+    gehen sofort dahinter und kommen beim Verlassen sofort (Alt+Tab) bzw. nach ~0,3 s (F11 aus, Esc im Video) wieder,
+    ohne Flackern. Maximierte Apps und alle anderen Fenster bleiben immer zwischen Topbar und Taskbar, nichts springt.
+    PopWin mitten im Spiel starten, Alt+Tab, zurück → Spiel füllt wieder den ganzen Bildschirm.
 11c. Win+Umschalt+S: Topbar und Taskbar bleiben stehen, nichts springt, beide sind mit auf dem Screenshot.
 12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
     Stürzt die ganze Reihe hart ab (nicht nur rote Tests): `python tests/find_crash.py` sucht die Testklasse, die den

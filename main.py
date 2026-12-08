@@ -49,6 +49,7 @@ from core.window_placer import WindowPlacer  # noqa: E402
 from core.profile_manager import ProfileManager  # noqa: E402
 from core import shortcuts  # noqa: E402
 from core.diagnostics import SESSION_MARK, DiagnosticHub  # noqa: E402
+from core.fullscreen import FullscreenWatch  # noqa: E402
 from ui.error_hint import ErrorHint  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
 from config import config_manager  # noqa: E402
@@ -127,7 +128,11 @@ class PopWinApp(QObject):
         self.shortcut_problems: dict[str, str] = {}  # Kürzel -> warum es nicht geht (für die Einstellungsseite)
         self._shortcut_entries: list[tuple[str, str, str]] = []
         self._windows_time = 0.0
-        self._fullscreen_cache: dict[tuple, tuple[float, bool]] = {}
+        # Ein einziger Vollbild-Wächter für alle Monitore (core/fullscreen.py); die Leisten fragen nur ihn.
+        self.fullscreen = FullscreenWatch(self)
+        # Gleich danach, nicht mittendrin: Der Wächter meldet sich auch, während die Leisten ihn gerade fragen.
+        self.fullscreen.changed.connect(lambda _monitor, _on: QTimer.singleShot(0, self._sync_bars))
+        self.fullscreen.game_focused.connect(self._game_focused_on)
 
         self.config.set("mode", win_api.system_mode(), notify=False)
         self.media.updated.connect(self._remember_media)
@@ -254,6 +259,8 @@ class PopWinApp(QObject):
         self.trimmer.sync()
         self.desktop_groups.sync()
         self.extensions.start()
+        ForegroundWatch.get().changed.connect(self.fullscreen.on_foreground)
+        self.fullscreen.start()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
         QTimer.singleShot(UPDATE_DELAY_MS, self.updates.check)  # auch nach "PopWin neu starten"
@@ -346,6 +353,7 @@ class PopWinApp(QObject):
 
     def _on_screens_changed(self) -> None:
         win_api.invalidate_monitor_cache()
+        self.fullscreen.reset()  # andere Monitore: Die neuen Leisten fragen gleich selbst
         self.rebuild_bars(recreate=True)
         self._apply_native_taskbar()
 
@@ -356,11 +364,9 @@ class PopWinApp(QObject):
                 if shiboken6.isValid(bar) and getattr(bar, "_registered", False)]
         if not live:
             return
-        monitors = list(dict.fromkeys(monitor for _bar, monitor in live))
-        fullscreen_map = win_api.fullscreen_monitors(monitors)
         has_dock = False
         for bar, monitor in live:
-            bar.apply_fullscreen_state(fullscreen_map.get(monitor, False))
+            bar.apply_fullscreen_state(self.fullscreen.is_fullscreen(monitor))
             if isinstance(bar, Dock):
                 has_dock = True
         if has_dock:
@@ -387,12 +393,14 @@ class PopWinApp(QObject):
         return self._windows_cache
 
     def fullscreen_on(self, monitor: tuple[int, int, int, int]) -> bool:
-        """Kurz zwischengespeichert: Topbar und Taskbar eines Monitors prüfen sonst beide alle 0,7 s jedes Fenster."""
-        now = time.monotonic()
-        cached = self._fullscreen_cache.get(monitor)
-        if cached is None or now - cached[0] > 0.25:
-            cached = self._fullscreen_cache[monitor] = (now, win_api.fullscreen_on(monitor))
-        return cached[1]
+        """Liegt auf diesem Monitor ein Vollbild vorn? Antwort des Vollbild-Wächters, ohne neuen Durchlauf."""
+        return self.fullscreen.is_fullscreen(monitor)
+
+    def _game_focused_on(self, monitor: tuple[int, int, int, int]) -> None:
+        """Das Spiel hat wieder den Fokus: Die Leisten dieses Monitors gehen sofort dahinter, Hereinschauen endet."""
+        for bar in list(self.bars):
+            if shiboken6.isValid(bar) and getattr(bar, "_registered", False) and native_rect(bar.bar_screen) == monitor:
+                bar.release_to_game()
 
     def _own_windows(self) -> list[win_api.WindowInfo]:
         """list_windows lässt PopWin aus, die Einstellungen sollen aber wie eine App in der Taskbar stehen."""
@@ -829,6 +837,7 @@ class PopWinApp(QObject):
             return
         self._closed = True
         self._bar_sync_timer.stop()
+        self.fullscreen.stop()
         self._window_change_timer.stop()
         self.placer.stop()
         win_api.unwatch(self._window_hook)

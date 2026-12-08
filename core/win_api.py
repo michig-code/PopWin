@@ -1061,7 +1061,9 @@ def game_waits(hwnd: int) -> bool:
     if not hwnd or not is_window(hwnd) or not is_minimized(hwnd):
         return False
     front = foreground_window()
-    return not front or _pid(front) == os.getpid()
+    # Auch hinter der Alt+Tab-Ansicht und ähnlichen Fenstern von Windows, die keine App sind: Erst wenn wirklich
+    # eine andere App vorn ist, hat man das Spiel verlassen.
+    return not front or _pid(front) == os.getpid() or not _is_task_window(front)
 
 
 def fullscreen_on(monitor: tuple[int, int, int, int]) -> bool:
@@ -1076,12 +1078,9 @@ def fullscreen_on(monitor: tuple[int, int, int, int]) -> bool:
     return False
 
 
-def fullscreen_present(monitor: tuple[int, int, int, int]) -> bool:
-    """Liegt auf diesem Monitor irgendwo ein Vollbild-Fenster, auch verdeckt hinter einem anderen Fenster?
-
-    fullscreen_on sieht nur das oberste. Nimmt sich eine Leiste aber Platz, passt Windows jedes Fenster neu ein,
-    das sich als maximiert meldet, auch ein verdecktes Spiel (Valorant). Es rutschte unter die Topbar."""
-    found = [False]
+def fullscreen_windows(monitor: tuple[int, int, int, int]) -> list[int]:
+    """Alle Vollbild-Fenster auf diesem Monitor, auch verdeckte, dazu ein Spiel, das sich kurz abgelegt hat."""
+    found: list[int] = []
 
     def callback(candidate, _lparam):
         if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
@@ -1089,12 +1088,22 @@ def fullscreen_present(monitor: tuple[int, int, int, int]) -> bool:
         if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
             return True
         if contains_center(window_rect(candidate), monitor) and _fills(candidate, monitor):
-            found[0] = True
-            return False
+            found.append(int(candidate))
         return True
 
     user32.EnumWindows(WNDENUMPROC(callback), 0)
-    return found[0] or game_waits(_last_game.get(monitor, 0))
+    waiting = _last_game.get(monitor, 0)
+    if waiting and waiting not in found and game_waits(waiting):
+        found.append(waiting)
+    return found
+
+
+def fullscreen_present(monitor: tuple[int, int, int, int]) -> bool:
+    """Liegt auf diesem Monitor irgendwo ein Vollbild-Fenster, auch verdeckt hinter einem anderen Fenster?
+
+    fullscreen_on sieht nur das oberste. Nimmt sich eine Leiste aber Platz, passt Windows jedes Fenster neu ein,
+    das sich als maximiert meldet, auch ein verdecktes Spiel (Valorant). Es rutschte unter die Topbar."""
+    return bool(fullscreen_windows(monitor))
 
 
 def desktop_covered(monitor: tuple[int, int, int, int]) -> bool:
@@ -1160,6 +1169,45 @@ def tile_window(hwnd: int, place: str) -> None:
             user32.ShowWindow(hwnd, SW_RESTORE)  # ein maximiertes Fenster lässt sich nicht verschieben
         place_window(hwnd, *tile_rect(area, place))
     activate_window(hwnd)
+
+
+def top_windows(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, int, int, int], tuple[int, bool]]:
+    """Für jeden Monitor das oberste App-Fenster und ob es ihn ganz füllt, in einem einzigen EnumWindows-Durchlauf.
+    Grundlage des Vollbild-Wächters (core/fullscreen.py). Overlays, PopWin selbst, Desktop und Ausschneiden zählen nicht;
+    maximierte Fenster zählen nach ihrer Mitte, sonst verdeckten ihre 8 px Überstand das Spiel auf dem Nachbarmonitor."""
+    pending = list(dict.fromkeys(monitors))
+    result: dict[tuple[int, int, int, int], tuple[int, bool]] = {m: (0, False) for m in pending}
+    fg = user32.GetForegroundWindow()
+    if fg and _is_fullscreen_candidate(fg) and not _is_cloaked(fg) and _counts_for_fullscreen(fg):
+        for m in list(pending):  # das aktive Fenster zuerst: Manche Spiele liegen nicht ganz oben in der Liste
+            if _fills(fg, m):
+                result[m] = (int(fg), True)
+                pending.remove(m)
+    if pending:
+        def callback(candidate, _lparam):  # von oben nach unten
+            if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate):
+                return True
+            if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+                return True
+            rect = window_rect(candidate)
+            for m in [m for m in pending if contains_center(rect, m)]:
+                result[m] = (int(candidate), _fills(candidate, m))
+                pending.remove(m)
+            return bool(pending)
+
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return result
+
+
+def foreground_is_app() -> bool:
+    """Hat eine echte App den Fokus, oder der Desktop? Nein bei Menüs und Leisten von PopWin, der Alt+Tab-Ansicht,
+    Overlays und dem Ausschneiden: Die liegen nur kurz über einem Spiel."""
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    if class_name(hwnd) in ("Progman", "WorkerW"):
+        return True
+    return _is_task_window(hwnd) and not is_overlay(hwnd) and not _is_screen_tool(hwnd)
 
 
 def fullscreen_monitors(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, int, int, int], bool]:
@@ -1681,6 +1729,14 @@ def window_shape(hwnd: int) -> tuple[bool, bool, bool]:
     ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
     dialog = class_name(hwnd) == "#32770" or bool(ex & WS_EX_DLGMODALFRAME)
     return bool(style & WS_THICKFRAME), bool(style & WS_MAXIMIZEBOX), dialog
+
+
+WS_CAPTION = 0xC00000
+
+
+def has_caption(hwnd: int) -> bool:
+    """Hat das Fenster eine Titelleiste? Spiele und Videos im Vollbild haben keine, Apps im Fenster schon."""
+    return (int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE)) & WS_CAPTION) == WS_CAPTION
 
 
 def normal_app_in_front(monitor: tuple[int, int, int, int]) -> bool:
