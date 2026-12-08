@@ -74,7 +74,7 @@ class WindowPlacer(QObject):
         options = self._options()
         if not options.get("enabled", True) or not win_api.is_window(hwnd) or win_api.is_minimized(hwnd):
             return
-        if win_api.is_fullscreen_window(hwnd):
+        if win_api.looks_fullscreen(hwnd):
             return  # Spiele und Videos im Vollbild fasst PopWin nie an
         self._placed[hwnd] = time.monotonic()
         try:
@@ -126,7 +126,7 @@ class WindowPlacer(QObject):
 
     def out_of_bars(self, hwnd: int) -> bool:
         """Holt ein Fenster, das in eine Leiste ragt, an den freien Platz daneben. True, wenn es bewegt wurde."""
-        if win_api.is_maximized(hwnd) or win_api.is_minimized(hwnd) or win_api.is_fullscreen_window(hwnd):
+        if win_api.is_maximized(hwnd) or win_api.is_minimized(hwnd) or win_api.looks_fullscreen(hwnd):
             return False
         monitor = win_api.window_monitor(hwnd)
         work = win_api.work_area_of(monitor) if monitor else None
@@ -191,7 +191,7 @@ class WindowPlacer(QObject):
             return
         if not win_api.is_window(hwnd) or win_api.own_window(hwnd) or win_api.is_minimized(hwnd):
             return
-        if win_api.is_fullscreen_window(hwnd) or self._mode(hwnd) != "full":
+        if win_api.looks_fullscreen(hwnd) or self._mode(hwnd) != "full":
             return  # Dialoge merken nichts: sonst überschreiben sie den Platz des Explorers
         screen = self._screen_of(hwnd)
         if screen is None:

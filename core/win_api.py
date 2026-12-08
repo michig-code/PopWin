@@ -960,6 +960,7 @@ def foreground_on(monitor: tuple[int, int, int, int]) -> bool:
     return bool(hwnd) and contains_center(window_rect(hwnd), monitor)
 
 
+WS_CAPTION = 0xC00000
 FULLSCREEN_SLACK = 4  # so viele Pixel darf ein Vollbild-Fenster am Rand fehlen (Geometry Dash ist 2 px zu schmal)
 
 
@@ -1567,6 +1568,40 @@ def is_fullscreen_window(hwnd: int) -> bool:
     return window_rect(hwnd) == window_monitor(hwnd)
 
 
+def looks_fullscreen(hwnd: int) -> bool:
+    """Für die Fenster-Regeln: Ist das ein Spiel oder Video im Vollbild, das PopWin nie verschieben darf?
+    Großzügiger als is_fullscreen_window: Geometry Dash ist 2 px zu schmal, und ein randloses Spiel, das schon
+    verschoben oder auf den Arbeitsbereich verkleinert wurde, bleibt trotzdem ein Spiel. Vorher hielt „nicht unter die
+    Leisten“ es für ein normales Fenster und schob es unter die Topbar."""
+    if not hwnd or is_desktop_window(hwnd) or _is_screen_tool(hwnd):
+        return False
+    monitor = window_monitor(hwnd)
+    if not monitor:
+        return False
+    return is_fullscreen_rect(window_rect(hwnd), monitor, bool(user32.IsZoomed(hwnd))) or displaced_fullscreen(hwnd, monitor)
+
+
+def is_borderless(hwnd: int) -> bool:
+    """Ohne Titelleiste und ohne Größenrahmen, wie randlose Spiele und Videos. Apps im Fenster haben mindestens eins."""
+    style = int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE))
+    return (style & WS_CAPTION) != WS_CAPTION and not style & WS_THICKFRAME
+
+
+def displaced_fullscreen(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
+    """Ein randloses Spiel, das nur wegen der Leisten nicht genau auf dem Monitor liegt: verschoben, oder von Windows
+    auf den Arbeitsbereich eingepasst. Mindestens so groß wie der Arbeitsbereich, höchstens so groß wie der Monitor."""
+    if not is_borderless(hwnd):
+        return False
+    rect, work = window_rect(hwnd), work_area_of(monitor)
+    s = FULLSCREEN_SLACK
+    inner = (monitor[0] + s, monitor[1] + s, monitor[2] - s, monitor[3] - s)
+    if not work or covers_monitor(rect, inner) or not contains_center(rect, monitor):
+        return False  # liegt schon richtig (auch 2 px zu schmal wie Geometry Dash)
+    width, height = rect[2] - rect[0], rect[3] - rect[1]
+    return (work[2] - work[0] - s <= width <= monitor[2] - monitor[0] + s
+            and work[3] - work[1] - s <= height <= monitor[3] - monitor[1] + s)
+
+
 def foreground_is_fullscreen() -> bool:
     return is_fullscreen_window(user32.GetForegroundWindow() or 0)
 
@@ -1729,9 +1764,6 @@ def window_shape(hwnd: int) -> tuple[bool, bool, bool]:
     ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
     dialog = class_name(hwnd) == "#32770" or bool(ex & WS_EX_DLGMODALFRAME)
     return bool(style & WS_THICKFRAME), bool(style & WS_MAXIMIZEBOX), dialog
-
-
-WS_CAPTION = 0xC00000
 
 
 def has_caption(hwnd: int) -> bool:

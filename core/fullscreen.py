@@ -8,6 +8,8 @@ So hält es auch die Windows-Taskleiste:
 - Hinein geht es sofort. Hinaus auch sofort, wenn eine andere App vorn ist (Alt+Tab, Klick in eine App) oder das Spiel
   zu ist. Füllt das Fenster selbst den Bildschirm bloß nicht mehr, wartet der Wächter LEAVE_S ab: Spiele ändern beim
   Umschalten kurz ihre Größe, und dafür sollen die Leisten nicht aufblitzen.
+- Liegt ein randloses Spiel vorn nicht genau auf dem Monitor, weil es sich am Arbeitsbereich ausgerichtet hat oder
+  verschoben wurde (Geometry Dash unter der Topbar), holt der Wächter es auf den ganzen Bildschirm, höchstens dreimal.
 - Ein Spiel, das sich ablegt, sobald ein PopWin-Menü oder die Alt+Tab-Ansicht den Fokus hat (Geometry Dash), bleibt
   Vollbild, bis wirklich eine App vorn ist.
 
@@ -27,6 +29,7 @@ LEAVE_S = 0.3  # so lange darf ein Vollbild-Fenster kurz kleiner sein, ohne dass
 QUICK_MS = 250  # leichter Blick auf Fokus und Spielfenster
 FULL_S = 2.0  # spätestens dann der volle Durchlauf über alle Fenster
 REFILL_MS = 250  # so lange darf Windows ein Spiel nach dem Platznehmen der Leisten selbst einpassen
+MAX_PUT_BACK = 3  # so oft holt der Wächter ein verschobenes Spiel zurück; wehrt es sich, lässt er es in Ruhe
 
 Monitor = tuple[int, int, int, int]
 
@@ -78,6 +81,7 @@ class FullscreenWatch(QObject):
         super().__init__(parent)
         self._screens: dict[Monitor, Screen] = {}
         self._refill: dict[int, Monitor] = {}  # Spiel -> Monitor, falls Windows es beim Platznehmen verkleinert hat
+        self._put_backs: dict[int, int] = {}  # Spiel -> wie oft schon auf den ganzen Bildschirm zurückgeholt
         self._last_full = 0.0
         self._signature: tuple = ()
         self._quick = QTimer(self, interval=QUICK_MS)
@@ -109,6 +113,7 @@ class FullscreenWatch(QObject):
         """Monitore haben sich geändert: Alles neu, die Leisten fragen gleich wieder."""
         self._screens.clear()
         self._refill.clear()
+        self._put_backs.clear()
         self._signature = ()
 
     def on_foreground(self, hwnd: int) -> None:
@@ -145,6 +150,17 @@ class FullscreenWatch(QObject):
             win_api.fill_monitor(hwnd, monitor)
             self.refresh()
 
+    def _put_back(self, hwnd: int, monitor: Monitor) -> bool:
+        """Ein randloses Spiel vorn, das nicht genau auf dem Monitor liegt, weil es sich am Arbeitsbereich ausgerichtet hat
+        oder Windows es eingepasst hat: zurück auf den ganzen Bildschirm, dann liegt es über Topbar und Taskbar."""
+        if self._put_backs.get(hwnd, 0) >= MAX_PUT_BACK or not win_api.displaced_fullscreen(hwnd, monitor):
+            return False
+        if len(self._put_backs) > 256:
+            self._put_backs.clear()
+        self._put_backs[hwnd] = self._put_backs.get(hwnd, 0) + 1
+        win_api.fill_monitor(hwnd, monitor)
+        return True
+
     def _glance(self) -> None:
         """Der leichte Blick: Hat sich am Fokus oder an einem Spielfenster etwas getan? Nur dann der volle Durchlauf."""
         try:
@@ -171,11 +187,14 @@ class FullscreenWatch(QObject):
         monitors = list(self._screens)
         tops = win_api.top_windows(monitors)
         app_in_front = win_api.foreground_is_app()
+        front = win_api.foreground_window()
         waiting = False
         for monitor in monitors:
             state = self._screens[monitor]
             alive = bool(state.game) and win_api.is_window(state.game)
             top, fills = tops.get(monitor, (0, False))
+            if top and top == front and self._put_back(top, monitor):
+                fills = True
             look = Look(top, fills, app_in_front, alive, alive and win_api.is_minimized(state.game))
             new = step(state, look, now)
             self._screens[monitor] = new

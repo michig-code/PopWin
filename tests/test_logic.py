@@ -4447,6 +4447,60 @@ class FullscreenRules(unittest.TestCase):
         self.assertFalse(watch.is_fullscreen(monitor))
 
 
+    def test_watch_puts_a_displaced_game_back_on_the_whole_screen(self):
+        watch = fullscreen.FullscreenWatch()
+        monitor = (0, 0, 3440, 1440)
+        watch._screens[monitor] = fullscreen.Screen()
+        with unittest.mock.patch.object(win_api, "top_windows", return_value={monitor: (self.GAME, False)}), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=self.GAME), \
+                unittest.mock.patch.object(win_api, "displaced_fullscreen", return_value=True), \
+                unittest.mock.patch.object(win_api, "fill_monitor") as fill:
+            watch.refresh()
+            self.assertTrue(watch.is_fullscreen(monitor))  # gilt gleich als Vollbild, Leisten gehen dahinter
+            for _ in range(5):
+                watch.refresh()
+        self.assertEqual(fill.call_count, fullscreen.MAX_PUT_BACK)  # wehrt sich das Spiel, kein ewiges Hin und Her
+        fill.assert_called_with(self.GAME, monitor)
+
+    def test_only_the_game_in_front_is_put_back(self):
+        watch = fullscreen.FullscreenWatch()
+        monitor = (0, 0, 1920, 1080)
+        watch._screens[monitor] = fullscreen.Screen()
+        with unittest.mock.patch.object(win_api, "top_windows", return_value={monitor: (self.GAME, False)}), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=self.APP), \
+                unittest.mock.patch.object(win_api, "displaced_fullscreen", return_value=True), \
+                unittest.mock.patch.object(win_api, "fill_monitor") as fill:
+            watch.refresh()
+        fill.assert_not_called()
+
+    def test_displaced_fullscreen_spots_a_pushed_down_game(self):
+        monitor, work = (0, 0, 3440, 1440), (0, 40, 3440, 1440)
+        cases = {
+            (0, 0, 3438, 1440): False,  # Geometry Dash, 2 px zu schmal, aber richtig: nichts tun
+            (0, 40, 3438, 1480): True,  # unter die Topbar geschoben
+            (0, 40, 3440, 1440): True,  # auf den Arbeitsbereich eingepasst
+            (200, 200, 1400, 900): False,  # kleines Fenster
+        }
+        for rect, expected in cases.items():
+            with unittest.mock.patch.object(win_api, "is_borderless", return_value=True), \
+                    unittest.mock.patch.object(win_api, "window_rect", return_value=rect), \
+                    unittest.mock.patch.object(win_api, "work_area_of", return_value=work):
+                self.assertEqual(win_api.displaced_fullscreen(1, monitor), expected, rect)
+        with unittest.mock.patch.object(win_api, "is_borderless", return_value=False):
+            self.assertFalse(win_api.displaced_fullscreen(1, monitor))  # App mit Rahmen bleibt, wie sie ist
+
+    def test_window_rules_never_push_a_game_out_of_the_bars(self):
+        from core.window_placer import WindowPlacer
+        ctx = QObject()
+        ctx.config = unittest.mock.Mock()
+        placer = WindowPlacer(ctx)
+        with unittest.mock.patch.object(win_api, "looks_fullscreen", return_value=True), \
+                unittest.mock.patch.object(win_api, "is_maximized", return_value=False), \
+                unittest.mock.patch.object(win_api, "is_minimized", return_value=False), \
+                unittest.mock.patch.object(win_api, "place_window") as place:
+            self.assertFalse(placer.out_of_bars(5))
+        place.assert_not_called()
+
 class LiveTaskbar(unittest.TestCase):
     """Geht ein Programm zu, verschwindet es sofort aus der Taskbar, nicht erst beim nächsten Nachsehen."""
 
@@ -10462,7 +10516,7 @@ class WindowRulesLeaveDialogsAlone(unittest.TestCase):
     def _place(self, shape):
         placer = self._placer({"explorer.exe": {"monitor": "M1", "rect": [0, 0, 1, 1], "maximized": True}})
         with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, is_minimized=lambda h: False,
-                                          is_fullscreen_window=lambda h: False, window_exe=lambda h: "explorer.exe",
+                                          looks_fullscreen=lambda h: False, window_exe=lambda h: "explorer.exe",
                                           window_title=lambda h: "Ordneroptionen", window_shape=lambda h: shape), \
                 unittest.mock.patch.object(placer, "_apply") as apply:
             placer.place(5)
@@ -10477,7 +10531,7 @@ class WindowRulesLeaveDialogsAlone(unittest.TestCase):
     def test_dialogs_are_not_remembered(self):
         placer = self._placer({})
         with unittest.mock.patch.multiple(win_api, is_window=lambda h: True, own_window=lambda h: False,
-                                          is_minimized=lambda h: False, is_fullscreen_window=lambda h: False,
+                                          is_minimized=lambda h: False, looks_fullscreen=lambda h: False,
                                           window_shape=lambda h: (False, False, True)), \
                 unittest.mock.patch.object(placer, "_screen_of") as screen:
             placer._remember(5)
