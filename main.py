@@ -46,6 +46,7 @@ from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E4
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.music_history import MusicHistory  # noqa: E402
+from core.game_library import GameLibrary  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
 from core.profile_manager import ProfileManager  # noqa: E402
 from core import shortcuts  # noqa: E402
@@ -191,6 +192,8 @@ class PopWinApp(QObject):
         self.overload = OverloadWatch()
         self.perf_hint = PerfHint(self)
         self.perf_check = None
+        self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py)
+        self.games_window = None
         self.status.updated.connect(self._watch_load)
         self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
         if self.config.get("diagnostics.freeze_watch", True):
@@ -665,6 +668,15 @@ class PopWinApp(QObject):
             self.perf_check = PerfCheckWindow(self)
         self.perf_check.present()
 
+    def open_games(self) -> None:
+        """Spiele-Bibliothek (ui/games_window.py), eigenes Fenster."""
+        if not self.games.enabled:
+            return
+        from ui.games_window import GamesWindow
+        if self.games_window is None:
+            self.games_window = GamesWindow(self)
+        self.games_window.present()
+
     def open_settings_at(self, page: str) -> None:
         self.settings.open_named(page)
 
@@ -860,6 +872,7 @@ class PopWinApp(QObject):
         self.widgets.shutdown()
         self.extensions.shutdown()
         self.launcher.shutdown()
+        self.games.shutdown()
         self.nova.stop()
         if self.hooks:
             self.hooks.stop()

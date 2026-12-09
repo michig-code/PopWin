@@ -85,6 +85,7 @@ class G:
     ANIMATION = ""
     WALLPAPER = "\uE91B"
     DEV = "\uEC7A"
+    GAME = "\uE7FC"
 
 
 def resettable(editor: QWidget, reset) -> QWidget:
