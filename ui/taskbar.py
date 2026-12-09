@@ -962,6 +962,10 @@ class TaskButton(QPushButton):
         if placer is not None:
             tiles.addSeparator()
             tiles.addAction("Immer hier öffnen", lambda: self._always_here(placer, hwnd))
+        on_top = menu.addAction(i18n.translate("Immer im Vordergrund"))
+        on_top.setCheckable(True)
+        on_top.setChecked(win_api.is_topmost(hwnd))
+        on_top.triggered.connect(lambda checked: win_api.set_topmost(hwnd, checked))
         audio = self._audio()
         if audio is not None:
             muted = audio.muted()

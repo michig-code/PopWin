@@ -20,6 +20,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "tile_bottom_right": ("Fenster: unten rechts", "Fenster"),
     "tile_max": ("Fenster: maximieren", "Fenster"),
     "next_monitor": ("Fenster: auf den nächsten Bildschirm", "Fenster"),
+    "on_top": ("Fenster: immer im Vordergrund an/aus", "Fenster"),
     "live_view": ("Live-Bild des Fensters vorne", "Fenster"),
     "live_view_next_corner": ("Live-Bild in die nächste Ecke", "Fenster"),
     "live_view_next_screen": ("Live-Bild auf den nächsten Bildschirm", "Fenster"),

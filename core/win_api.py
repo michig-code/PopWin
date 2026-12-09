@@ -1253,6 +1253,19 @@ def is_topmost(hwnd: int) -> bool:
     return bool(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
 
 
+def set_topmost(hwnd: int, on: bool) -> None:
+    """„Immer im Vordergrund“: das Fenster bleibt über allen normalen Fenstern, bis es wieder ausgeschaltet wird."""
+    user32.SetWindowPos(hwnd, HWND_TOPMOST if on else HWND_NOTOPMOST, 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+
+
+def toggle_topmost(hwnd: int) -> bool:
+    """Schaltet „Immer im Vordergrund“ um und gibt den neuen Zustand zurück."""
+    on = not is_topmost(hwnd)
+    set_topmost(hwnd, on)
+    return on
+
+
 def terminate_process(pid: int) -> bool:
     """Wie „Task beenden“ im Task-Manager: beendet sofort, ungespeicherte Daten gehen verloren."""
     import psutil

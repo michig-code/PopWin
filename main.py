@@ -514,6 +514,10 @@ class PopWinApp(QObject):
             hwnd = self._target_window()
             if hwnd:
                 self.placer.move_to_next_monitor(hwnd)
+        elif action == "on_top":
+            hwnd = self._target_window()
+            if hwnd:
+                win_api.toggle_topmost(hwnd)
         elif action == "audio_next":
             outputs = system_status.audio_outputs()
             if len(outputs) > 1:

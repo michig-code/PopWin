@@ -2114,5 +2114,6 @@
   "Immer durchklickbar": "常にクリックを透過",
   "Klicks immer an die App im Bild weiterleiten": "常に画面内のアプリへクリックを転送",
   "Normal (wie außerhalb von Spielen)": "通常（ゲーム外と同じ）",
-  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant などのゲームはマウスを捕捉して非表示にします。透過: クリックはライブ画面を通り抜けてゲームに届き、何も動いたり開いたりしません。転送: 画面をクリックすると表示中のアプリのその位置が押され、ゲームはフォーカスを保ちます。全画面のプログラムと、ここで個別設定したプログラムがゲームとして扱われます。"
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant などのゲームはマウスを捕捉して非表示にします。透過: クリックはライブ画面を通り抜けてゲームに届き、何も動いたり開いたりしません。転送: 画面をクリックすると表示中のアプリのその位置が押され、ゲームはフォーカスを保ちます。全画面のプログラムと、ここで個別設定したプログラムがゲームとして扱われます。",
+  "Fenster: immer im Vordergrund an/aus": "ウィンドウ: 常に手前に表示 オン/オフ"
 }

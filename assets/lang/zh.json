@@ -2114,5 +2114,6 @@
   "Immer durchklickbar": "始终点击穿透",
   "Klicks immer an die App im Bild weiterleiten": "始终将点击转发给画面中的应用",
   "Normal (wie außerhalb von Spielen)": "正常（与游戏外相同）",
-  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant 等游戏会捕获并隐藏鼠标。点击穿透：点击会穿过实时画面进入游戏，不会移动或打开任何东西。转发：点击画面会按下所显示应用中的该位置，游戏保持焦点。所有全屏程序以及在此单独设置的程序都算作游戏。"
+  "Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.": "Valorant 等游戏会捕获并隐藏鼠标。点击穿透：点击会穿过实时画面进入游戏，不会移动或打开任何东西。转发：点击画面会按下所显示应用中的该位置，游戏保持焦点。所有全屏程序以及在此单独设置的程序都算作游戏。",
+  "Fenster: immer im Vordergrund an/aus": "窗口：始终置顶 开/关"
 }
