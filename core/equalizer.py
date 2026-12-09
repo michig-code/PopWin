@@ -287,7 +287,8 @@ class EqualizerController(QObject):
                 folder = config_dir()
                 if folder is None:
                     message = "Equalizer APO wurde nicht mehr gefunden."
-                else:
+                elif enabled or (folder / INCLUDE_NAME).exists():
+                    # Nie eingeschaltet: Equalizer APOs Dateien bleiben unberührt
                     apply_files(folder, gains, enabled)
             except PermissionError:
                 message = ("PopWin darf nicht in den Ordner von Equalizer APO schreiben. Starte den Installer von "

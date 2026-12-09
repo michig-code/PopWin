@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import time
 from dataclasses import dataclass
 
@@ -107,12 +108,20 @@ def _read_value(element, uia) -> float | None:
         return None
 
 
+
+def windows_11() -> bool:
+    try:
+        return sys.platform == "win32" and sys.getwindowsversion().build >= 22000
+    except Exception:
+        return False
+
 class TaskProgressWatcher(QThread):
     """Liest im Hintergrund die Fortschrittsbalken der Windows-Taskleiste, nur solange eine Taskbar danach fragt."""
     updated = Signal()
     INTERVAL_MS = 1500
     WANTED_S = 5.0  # so lange nach der letzten Anfrage (Dock.refresh) wird noch gelesen
     RETRY_S = 30.0  # UI Automation kaputt: so lange Pause bis zum nächsten Versuch
+    IDLE_AFTER, IDLE_S = 20, 6.0  # nach 20 leeren Durchläufen (30 s) nur noch alle 6 s nachsehen
     BAR_TYPE = 50012  # UIA_ProgressBarControlTypeId
     BUTTON_TYPES = (50000, 50007)  # Button, ListItem
     PARENT_STEPS = 8
@@ -127,24 +136,32 @@ class TaskProgressWatcher(QThread):
         self._bar_condition = None
 
     def request(self) -> None:
-        """Aus dem UI-Thread: Es gibt Fenster und die Anzeige ist an. Startet den Thread beim ersten Mal."""
+        """Aus dem UI-Thread: Es gibt Fenster und die Anzeige ist an. Startet den Thread beim ersten Mal.
+        Nur Windows 11 zeigt den Fortschritt per UI Automation; unter Windows 10 wird gar nicht erst gelesen."""
         self._requested = time.monotonic()
-        if not self.isRunning() and not self._stop:
+        if not self.isRunning() and not self._stop and windows_11():
             self.start()
 
     def run(self) -> None:
         pause_until = 0.0
+        empty = 0  # Durchläufe ohne Fund hintereinander: dann seltener nachsehen
         try:
             while not self._stop:
                 wanted = time.monotonic() - self._requested < self.WANTED_S
                 if wanted and time.monotonic() >= pause_until:
+                    failed = False
                     try:
                         entries = self._read()
                     except Exception as exc:  # Explorer neu gestartet, COM weg: später neu aufbauen
                         log.info("Fortschritt der Windows-Taskleiste nicht lesbar: %s", exc)
-                        self._release()
-                        entries = []
+                        entries, failed = [], True
+                        del exc  # der Traceback hielte sonst COM-Zeiger bis nach CoUninitialize fest
+                    if failed:
+                        self._release()  # erst nach dem except-Block: alle COM-Zeiger der Frames sind dann weg
                         pause_until = time.monotonic() + self.RETRY_S
+                    empty = 0 if entries else empty + 1
+                    if empty >= self.IDLE_AFTER:
+                        pause_until = max(pause_until, time.monotonic() + self.IDLE_S)
                 elif not wanted:
                     entries = []
                 else:
@@ -241,4 +258,4 @@ class TaskProgressWatcher(QThread):
 
     def stop(self) -> None:
         self._stop = True
-        self.wait(2000)
+        self.wait(5000)

@@ -265,7 +265,11 @@ def _has_value(key, name: str) -> bool:
 
 def gog_game(game_id: str, values: dict) -> Game | None:
     name, folder = str(values.get("gameName") or ""), str(values.get("path") or "")
-    exe = str(values.get("launchCommand") or values.get("exe") or "")
+    # exe zuerst: launchCommand steht bei GOG oft in Anführungszeichen samt Parametern
+    exe = str(values.get("exe") or "").strip().strip('"')
+    if not exe:
+        command = str(values.get("launchCommand") or "").strip()
+        exe = command[1:].split('"', 1)[0] if command.startswith('"') else command.split(" ", 1)[0]
     if not name or not exe:
         return None
     if not os.path.isabs(exe) and folder:

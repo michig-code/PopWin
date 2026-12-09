@@ -185,6 +185,7 @@ class WeatherService(QObject):
         self._last_try = time.time()
         self._location = location
         self._busy = True
+        self._loading_city = city
         if self.state["status"] in ("off", "missing"):
             self._set({**self.state, "status": "loading"})
         language = QLocale().name()[:2] or "de"
@@ -226,6 +227,9 @@ class WeatherService(QObject):
         else:
             self._set({"status": "ok", "place": self._settings().get("place", ""), "forecast": forecast,
                        "time": time.time()})
+        city = (self._settings().get("city") or "").strip()
+        if city.casefold() != getattr(self, "_loading_city", city).casefold():
+            self.refresh(force=True)  # während des Abrufs wurde ein anderer Ort eingegeben
 
     def _set(self, state: dict) -> None:
         if state != self.state:

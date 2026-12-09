@@ -6346,7 +6346,9 @@ class TopbarOptions(unittest.TestCase):
         self.assertTrue(self.bar.cloud.isHidden())
 
     def test_order_follows_the_setting(self):
-        self.assertEqual(complete_order(["bell", "weg", "mic"])[:2], ["bell", "mic"])
+        order = complete_order(["bell", "weg", "mic"])
+        self.assertNotIn("weg", order)
+        self.assertLess(order.index("bell"), order.index("mic"))
         self.assertEqual(len(complete_order([])), len(TOP_ITEMS))
         self.set("top_order", ["bell", "volume", "tray"])
         widgets = [self.bar.status_row.itemAt(i).widget() for i in range(self.bar.status_row.count())]

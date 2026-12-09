@@ -14,6 +14,17 @@ PERIODS = (("today", "Heute"), ("week", "Woche"), ("month", "Monat"))
 MAX_ROWS = 60  # mehr Zeilen braucht keine Liste; hält den Aufbau kurz
 
 
+
+def clear_layout(layout) -> None:
+    """Leert ein Layout samt verschachtelter Zeilen-Layouts; sonst blieben deren Labels sichtbar liegen."""
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget() is not None:
+            item.widget().deleteLater()
+        elif item.layout() is not None:
+            clear_layout(item.layout())
+            item.layout().deleteLater()
+
 class ElidedLabel(QLabel):
     """Einzeiliger Text, der hinten mit „…“ abgekürzt wird, statt das Layout zu weiten."""
 
@@ -145,10 +156,7 @@ class HistoryView(QWidget):
         info = music_history.summary(plays)
         self.stats.setText(stats_line(info))
         self.stats.setVisible(bool(info["plays"]))
-        while self.rows.count():
-            item = self.rows.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
+        clear_layout(self.rows)
         if not plays:
             self.rows.addWidget(self._label(i18n.translate("Noch nichts gehört"), 12, muted=True, elide=False))
         elif self.mode == "stats":

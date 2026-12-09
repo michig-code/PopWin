@@ -157,6 +157,8 @@ class PopWinApp(QObject):
         self.task_preview = TaskPreview(self)
         self.tasks = TaskController(self)
         self.nova = NovaController(self)
+        self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py), vor Suche und Home-Menü
+        self.games_window = None
         self.launcher = SearchLauncher(self)
         self.notifications = NotificationWatcher(self)
         self.task_progress = TaskProgressWatcher(self)  # startet erst, wenn eine Taskbar Fortschritt anzeigen will
@@ -200,8 +202,6 @@ class PopWinApp(QObject):
         self.overload = OverloadWatch()
         self.perf_hint = PerfHint(self)
         self.perf_check = None
-        self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py)
-        self.games_window = None
         self.status.updated.connect(self._watch_load)
         self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
         if self.config.get("diagnostics.freeze_watch", True):
@@ -874,7 +874,6 @@ class PopWinApp(QObject):
         self._closed = True
         self._bar_sync_timer.stop()
         self.fullscreen.stop()
-        self.fps_overlay.shutdown()  # PresentMon beenden, ETW-Sitzung abräumen
         self._window_change_timer.stop()
         self.placer.stop()
         win_api.unwatch(self._window_hook)
@@ -886,6 +885,7 @@ class PopWinApp(QObject):
             self._restore_native_taskbar()
         for bar in self.bars:
             bar.undock()
+        self.fps_overlay.shutdown()  # PresentMon beenden; eine übrige ETW-Sitzung räumt der nächste Start ab
         self.widgets.shutdown()
         self.extensions.shutdown()
         self.launcher.shutdown()

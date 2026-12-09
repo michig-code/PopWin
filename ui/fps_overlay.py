@@ -174,7 +174,7 @@ class FpsOverlay(QObject):
     def shutdown(self) -> None:
         self._refresh.stop()
         self._follow_timer.stop()
-        self.monitor.stop(wait=3.0)
+        self.monitor.stop(wait=1.0)  # kurz: das Beenden von PopWin darf nicht hängen
         if self.window is not None and shiboken6.isValid(self.window):
             self.window.close()
 
