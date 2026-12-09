@@ -479,7 +479,8 @@ class QuietStart(unittest.TestCase):
         ctx.settings.open_page = lambda setup=False: opened.append(setup)
         for name in ("_apply_native_taskbar", "rebuild_bars", "_restart_hooks", "import_windows_pins"):
             setattr(ctx, name, lambda *a: None)
-        for part in (ctx.status, ctx.media, ctx.apps, ctx.notifications, ctx.widgets, ctx.extensions, ctx.nova):
+        for part in (ctx.status, ctx.media, ctx.apps, ctx.notifications, ctx.widgets, ctx.extensions, ctx.nova,
+                     ctx.task_progress):
             part.start = lambda *a: None
         ctx.desktop_groups.sync = lambda: None
         with unittest.mock.patch.object(win_api, "ensure_start_menu_entry"), unittest.mock.patch.object(win_api, "move_autostart_link"), \
@@ -8087,6 +8088,46 @@ class FriendIdeas(unittest.TestCase):
         notices = [self.notice("com.squirrel.Discord.Discord", n) for n in range(12)]
         self.assertEqual(badge_count(notices, "discord.exe", "", "", {}), 12)
         self.assertEqual([badge_text(0), badge_text(3), badge_text(12)], ["", "3", "9+"])
+
+    def test_title_badges_only_take_clear_numbers(self):
+        from core.task_progress import title_badge, titles_badge
+        self.assertEqual([title_badge(t) for t in ("(3) Discord", "(12) WhatsApp", "(99+) Chat | Microsoft Teams",
+                                                    "Inbox (5) - ich@gmail.com - Gmail", "Posteingang (7) - Gmail")],
+                         [3, 12, 99, 5, 7])
+        for title in ("Datei (1).txt - Editor", "Foto (2).png", "(1) Bericht.pdf - Editor", "Neuer Ordner (2)",
+                      "Version (2) - Word", "Discord", "(3)", "", None):
+            self.assertEqual(title_badge(title), 0, title)
+        self.assertEqual(titles_badge(["(3) Discord", "(5) Discord - Server"]), 5)  # Maximum, nicht doppelt gezählt
+        self.assertEqual(titles_badge([]), 0)
+
+    def test_dock_takes_the_larger_of_title_and_notice_badges(self):
+        dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")
+        self.ctx.config.set("taskbar.pinned", [{"name": "Discord", "target": r"C:\Apps\Discord.exe"}])
+        self.ctx.notifications.notices = [self.notice("com.squirrel.Discord.Discord")]
+        window = win_api.WindowInfo(4242, "(3) Discord", r"C:\Apps\Discord.exe", 1)
+        button = lambda: next(b for k, b in dock._buttons.items() if "discord" in k.lower())
+        with unittest.mock.patch.object(dock, "_windows_here", return_value=[window]), \
+                unittest.mock.patch.object(win_api, "foreground_window", return_value=0):
+            dock.refresh(force=True)
+            self.assertEqual((button().badge, button().badge_number), ("3", 3))
+            self.set("task_title_badges", False)
+            dock.refresh(force=True)
+            self.assertEqual(button().badge, "1")
+        dock.close()
+
+    def test_taskbar_progress_matches_buttons(self):
+        from core.task_progress import TaskbarProgress, button_app_id, button_name, progress_for, progress_state
+        self.assertEqual(button_name("Microsoft Edge - 2 running windows"), "Microsoft Edge")
+        self.assertEqual(button_name("Datei-Explorer – 1 ausgeführtes Fenster"), "Datei-Explorer")
+        self.assertEqual(button_name("7-Zip"), "7-Zip")
+        self.assertEqual(button_app_id("Appid: Microsoft.Windows.Explorer"), "Microsoft.Windows.Explorer")
+        self.assertEqual([progress_state("", True), progress_state("", False), progress_state("Angehalten", True),
+                          progress_state("Error", True)], ["normal", "busy", "paused", "error"])
+        entries = [TaskbarProgress("Google Chrome", "Chrome", "normal", 0.4),
+                   TaskbarProgress("Discord", "com.squirrel.Discord.Discord", "error", 0.1)]
+        self.assertEqual(progress_for(entries, "chrome.exe", r"C:\x\chrome.exe", "").value, 0.4)
+        self.assertEqual(progress_for(entries, "discord.exe", "", "").state, "error")
+        self.assertIsNone(progress_for(entries, "steam.exe", "", "Steam"))
 
     def test_dock_shows_and_hides_badges(self):
         dock = Dock(self.ctx, QGuiApplication.primaryScreen(), "bottom")

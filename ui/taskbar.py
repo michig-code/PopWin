@@ -20,6 +20,7 @@ from core.monitor_manager import native_rect
 from core.media_controller import position_now
 from ui.animation import duration_of
 from core.notifications import badge_count, badge_text, hide_ids, notice_labels, notices_of, visible_notices
+from core.task_progress import BUSY, ERROR, PAUSED, progress_for, titles_badge
 from core.replacements import launch, taskbar_slot
 from core.window_tiles import MAXIMIZE, TILES, next_window
 from core.dev import dev_label, is_claude_window, is_dev, make_claude_button
@@ -755,6 +756,8 @@ class TaskButton(QPushButton):
         if self.key in self.dock.selected:
             self._paint_folder_marks()
         counts = self.property("running") and self.dock.task_counts and len(self.windows) > 1
+        if self.progress is not None:
+            self._paint_progress()
         if counts or self.badge:
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -793,6 +796,54 @@ class TaskButton(QPushButton):
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, self.badge)
         painter.setPen(Qt.PenStyle.NoPen)
 
+    # --- Fortschritt aus der Windows-Taskleiste: dünner Balken unter dem Icon ----------
+    PROGRESS_HEIGHT = 3
+    PROGRESS_COLORS = {PAUSED: "#E5B53A", ERROR: BADGE_COLOR}
+    PROGRESS_GREEN = "#3FB950"
+    BUSY_MS, BUSY_PERIOD_S, BUSY_SHARE = 50, 1.4, 0.35
+
+    def set_progress(self, progress: tuple[str, float] | None) -> None:
+        """(Zustand, Wert 0..1) oder None; bei „unbestimmt“ läuft ein Band, sonst steht der Balken."""
+        if progress == self.progress:
+            return
+        self.progress = progress
+        if progress is not None and progress[0] == BUSY:
+            if self._busy_timer is None:
+                self._busy_timer = QTimer(self, interval=self.BUSY_MS)
+                self._busy_timer.timeout.connect(self._busy_step)
+            self._busy_timer.start()
+        elif self._busy_timer is not None:
+            self._busy_timer.stop()
+        self.update()
+
+    def _busy_step(self) -> None:
+        if self.isVisible():
+            self.update()
+
+    def _paint_progress(self) -> None:
+        state, value = self.progress
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        height = self.PROGRESS_HEIGHT
+        inset = max(4.0, (self.width() - max(self.iconSize().width() + 6, 18)) / 2) if not self.text() else 6.0
+        top = min(self.height() - height - 2.0, (self.height() + self.iconSize().height()) / 2 + 1.0)
+        track = QRectF(inset, top, max(0.0, self.width() - 2 * inset), height)
+        back = QColor(128, 128, 128, 90)
+        painter.setBrush(back)
+        painter.drawRoundedRect(track, height / 2, height / 2)
+        painter.setBrush(QColor(self.PROGRESS_COLORS.get(state, self.PROGRESS_GREEN)))
+        if state == BUSY:  # ein Band läuft von links nach rechts durch, wie bei Windows
+            band = track.width() * self.BUSY_SHARE
+            phase = (time.monotonic() % self.BUSY_PERIOD_S) / self.BUSY_PERIOD_S
+            start = track.left() - band + (track.width() + band) * phase
+            painter.setClipRect(track)
+            painter.drawRoundedRect(QRectF(start, top, band, height), height / 2, height / 2)
+        else:
+            fill = QRectF(track.left(), top, max(height, track.width() * max(0.0, min(1.0, value))), height)
+            painter.drawRoundedRect(fill, height / 2, height / 2)
+        painter.end()
+
     def _paint_count(self, painter: QPainter, color: QColor, left: bool = False) -> None:
         box = QRectF(1 if left else self.width() - self.COUNT_SIZE - 1, 1, self.COUNT_SIZE, self.COUNT_SIZE)
         painter.setBrush(color)
@@ -813,6 +864,8 @@ class TaskButton(QPushButton):
         self.name = ""
         self.badge = ""  # Text im roten Punkt, leer = kein Punkt
         self.badge_number = 0  # dieselbe Zahl als Wert, für die Summe am Ordner
+        self.progress: tuple[str, float] | None = None  # Fortschritt aus der Windows-Taskleiste
+        self._busy_timer: QTimer | None = None  # nur bei unbestimmtem Fortschritt
         self.folder_color: QColor | None = None  # gehört zu einem aufgeklappten Ordner
         self.prompt = False  # hier wartet eine Administrator-Abfrage
         self._blink_step = 0
@@ -1342,6 +1395,8 @@ class Dock(BarWindow):
         self.task_indicator = "bar"
         self.task_counts = False
         self.task_badges = True
+        self.task_title_badges = True
+        self.task_progress = True
         self.task_labels = False
 
         self._order: list[str] = list(ctx.config.get("taskbar.order").get(self.screen_id, []))
@@ -1743,6 +1798,8 @@ class Dock(BarWindow):
             self.task_indicator = self.option("task_indicator")
             self.task_counts = self.option("task_counts")
             self.task_badges = self.option("task_badges")
+            self.task_title_badges = self.option("task_title_badges")
+            self.task_progress = self.option("task_progress")
             # Sparsam: seltener nach neuen Fenstern sehen
             self.timer.setInterval(1500 if self.ctx.config.get("performance.level") == "saver" else 700)
             if self.magnifies():
@@ -2498,6 +2555,7 @@ class Dock(BarWindow):
         notices = pending if self.task_badges else []
         labels = notice_labels(pending, self.ctx.apps.apps) if pending and (notices or clear_on_open) else {}
         seen: list[int] = []  # Benachrichtigungen der App im Vordergrund: gelesen
+        progress = self._progress_entries(groups)
         signature = (tuple(groups), self._icon_size(), self._folder_signature(folders))
         structure_changed = force or signature != self._signature
         if structure_changed:
@@ -2511,7 +2569,7 @@ class Dock(BarWindow):
         # statt alle 0,7 s jeden Knopf neu zu stylen und die Leiste neu zu zeichnen.
         state = task_state(groups, foreground, win_api.is_minimized, notices,
                            (self.task_labels, self.task_badges, self.edge, self.theme_name, self.width(), self._side_sizes(),
-                            self._folder_signature(folders)))
+                            self._folder_signature(folders), self.task_title_badges, tuple(progress)))
         if not force and state == self._state:
             return
         self._state = state
@@ -2535,7 +2593,12 @@ class Dock(BarWindow):
                 seen += [n.id for n in notices_of(pending, key, button.target, button.name or button.display_name(), labels)]
             button.badge_number = badge_count(notices, key, button.target, button.name or button.display_name(),
                                               labels) if notices and not (focused and clear_on_open) else 0
+            if self.task_badges and self.task_title_badges and not (focused and clear_on_open):
+                # Maximum statt Summe: Meist meldet dieselbe Nachricht Titel und Benachrichtigung zugleich.
+                button.badge_number = max(button.badge_number, titles_badge(titles))
             button.badge = badge_text(button.badge_number)
+            found = progress_for(progress, key, button.target, button.name or button.display_name()) if titles else None
+            button.set_progress((found.state, found.value) if found else None)
             button.update()
         self._sum_folders()
         if seen:  # App geöffnet: ihre Benachrichtigungen gelten als gelesen (auch in Topbar und Panel)
@@ -2550,6 +2613,18 @@ class Dock(BarWindow):
             live = {(w.hwnd, w.pid) for w in self.ctx.windows()}
             for key in [k for k in _window_icon_cache if k not in live]:
                 _window_icon_cache.pop(key, None)
+
+    def _progress_entries(self, groups: dict) -> list:
+        """Fortschritte aus der Windows-Taskleiste; fragt den Hintergrund-Leser nur an, solange Fenster offen sind."""
+        watcher = getattr(self.ctx, "task_progress", None)
+        if watcher is None or not getattr(self.ctx, "_started", False) or not self.task_progress \
+                or not any(g["windows"] for g in groups.values()):
+            return []
+        try:
+            watcher.request()
+        except Exception:  # die Leiste darf daran nie scheitern
+            return []
+        return list(watcher.entries)
 
     # --- Ordner ------------------------------------------------------------------------
     def folders(self) -> list[dict]:

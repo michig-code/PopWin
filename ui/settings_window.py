@@ -1661,6 +1661,8 @@ class SettingsWindow(NativeWindow):
         check("task_labels", "App-Namen neben den Icons")
         check("task_counts", "Anzahl offener Fenster am Icon")
         check("task_badges", "Rote Zahl für neue Mitteilungen am Icon")
+        check("task_title_badges", "Rote Zahl auch aus dem Fenstertitel, z. B. „(3) Discord“")
+        check("task_progress", "Fortschritt am Icon (aus der Windows-Taskleiste, nur Windows 11)")
 
         position_form = self._option_group(hosts["position"], selected, "Position, Größe und Verhalten")
         check, combo, spin = self._monitor_controls(position_form, selected.key)

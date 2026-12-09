@@ -76,6 +76,7 @@ from ui.context_menu import ContextMenu  # noqa: E402
 from ui.desktop_groups import DesktopGroups  # noqa: E402
 from ui.search_launcher import SearchLauncher  # noqa: E402
 from core.notifications import NotificationWatcher  # noqa: E402
+from core.task_progress import TaskProgressWatcher  # noqa: E402
 from extensions import ExtensionManager  # noqa: E402
 from ui.notification_panel import NotificationPanel  # noqa: E402
 from ui.calendar_panel import CalendarPanel  # noqa: E402
@@ -155,6 +156,7 @@ class PopWinApp(QObject):
         self.nova = NovaController(self)
         self.launcher = SearchLauncher(self)
         self.notifications = NotificationWatcher(self)
+        self.task_progress = TaskProgressWatcher(self)  # startet erst, wenn eine Taskbar Fortschritt anzeigen will
         self.notification_panel = NotificationPanel(self)
         self.calendar = CalendarPanel(self)
         self.nova_panel = NovaPanel(self)
@@ -882,6 +884,7 @@ class PopWinApp(QObject):
         self.status.stop()
         self.media.stop()
         self.notifications.stop()
+        self.task_progress.stop()
         self.apps.wait(1000)
         self.config.flush()
 
