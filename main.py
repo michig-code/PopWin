@@ -45,6 +45,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E402
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
+from core.music_history import MusicHistory  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
 from core.profile_manager import ProfileManager  # noqa: E402
 from core import shortcuts  # noqa: E402
@@ -137,6 +138,8 @@ class PopWinApp(QObject):
         self.config.set("mode", win_api.system_mode(), notify=False)
         self.media.updated.connect(self._remember_media)
         self.media.updated.connect(self.lyrics.follow)
+        self.music_history = MusicHistory(lambda: self.config.get("music_history.enabled"))
+        self.media.updated.connect(self.music_history.follow)
         self.status.updated.connect(self._follow_system_mode)
 
         # Dateisuche und Zwischenablage-Verlauf der Suche; beide bleiben leer, solange ihre Einstellung aus ist.
@@ -830,6 +833,7 @@ class PopWinApp(QObject):
         QApplication.quit()
 
     def shutdown(self) -> None:
+        self.music_history.flush()  # der laufende Song zählt mit, wenn er lang genug lief
         if getattr(self, "live", None) is not None:
             self.live.close_all()  # geparkte Fenster zurück, bevor PopWin geht
         logging.getLogger().removeHandler(self.diagnostics.handler)

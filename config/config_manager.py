@@ -105,6 +105,7 @@ DEFAULTS: dict[str, Any] = {
     "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
+    "music_history": {"enabled": True},  # Musik-Verlauf (core/music_history.py), bleibt auf dem PC
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
