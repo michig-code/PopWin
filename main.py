@@ -137,6 +137,8 @@ class PopWinApp(QObject):
         # Gleich danach, nicht mittendrin: Der Wächter meldet sich auch, während die Leisten ihn gerade fragen.
         self.fullscreen.changed.connect(lambda _monitor, _on: QTimer.singleShot(0, self._sync_bars))
         self.fullscreen.game_focused.connect(self._game_focused_on)
+        from ui.fps_overlay import FpsOverlay
+        self.fps_overlay = FpsOverlay(self)  # FPS- und Leistungs-Overlay über Spielen
 
         self.config.set("mode", win_api.system_mode(), notify=False)
         self.media.updated.connect(self._remember_media)
@@ -272,6 +274,7 @@ class PopWinApp(QObject):
         self.extensions.start()
         ForegroundWatch.get().changed.connect(self.fullscreen.on_foreground)
         self.fullscreen.start()
+        self.fps_overlay.start()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
         QTimer.singleShot(UPDATE_DELAY_MS, self.updates.check)  # auch nach "PopWin neu starten"
@@ -546,6 +549,7 @@ class PopWinApp(QObject):
                 "widgets": lambda: self.widgets.set_visible(not self.config.get("widgets_visible")),
                 "quiet": lambda: quick_settings.set_do_not_disturb(not quick_settings.do_not_disturb()),
                 "profile_next": lambda: getattr(self, "profiles", None) and self.profiles.next_profile(),
+                "fps_overlay": self.fps_overlay.toggle,
                 "play_pause": self.media.play_pause, "media_next": self.media.next, "media_previous": self.media.previous,
                 "volume_up": lambda: win_api.send_internal_keys(0xAF), "volume_down": lambda: win_api.send_internal_keys(0xAE),
                 "desktop_next": lambda: win_api.switch_virtual_desktop(1),
@@ -863,6 +867,7 @@ class PopWinApp(QObject):
         self._closed = True
         self._bar_sync_timer.stop()
         self.fullscreen.stop()
+        self.fps_overlay.shutdown()  # PresentMon beenden, ETW-Sitzung abräumen
         self._window_change_timer.stop()
         self.placer.stop()
         win_api.unwatch(self._window_hook)

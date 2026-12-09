@@ -282,6 +282,25 @@ def stage_private_dev(dist: Path) -> Path:
     return stage
 
 
+def stage_presentmon(dist: Path) -> Path:
+    """Intels PresentMon (MIT) für das FPS-Overlay: feste Version von der offiziellen Release-Seite, per SHA-256 geprüft,
+    samt Lizenztext. Zwischengespeichert in build/, damit nicht jeder Build neu lädt; geprüft wird trotzdem jedes Mal."""
+    sys.path.insert(0, str(ROOT))
+    from core import fps_monitor
+    if not fps_monitor.PRESENTMON_SHA256:
+        raise SystemExit("PresentMon: keine SHA-256-Prüfsumme in core/fps_monitor.py hinterlegt.")
+    cache = ROOT / "build" / f"presentmon-{fps_monitor.PRESENTMON_VERSION}"
+    try:
+        fps_monitor.download_presentmon(cache, timeout=120)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"PresentMon ließ sich nicht laden oder prüfen: {exc}") from exc
+    stage = dist / "_stage" / "presentmon"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in (fps_monitor.EXE_NAME, fps_monitor.LICENSE_NAME):
+        shutil.copy2(cache / name, stage / name)
+    return stage
+
+
 def build_app(dist: Path, private: bool = False) -> Path:
     """Erstellt das PopWin-App-Bundle im temporären Dist-Ordner."""
     arguments = [
@@ -296,6 +315,8 @@ def build_app(dist: Path, private: bool = False) -> Path:
         f"{ROOT / 'themes'};themes",
         "--add-data",
         f"{ROOT / 'CHANGELOG.md'};.",  # für „Was ist neu“ nach einem Update
+        "--add-data",
+        f"{stage_presentmon(dist)};presentmon",  # FPS-Overlay, siehe core/fps_monitor.py
     ]
     if private:
         stage = stage_private_dev(dist)
@@ -512,6 +533,7 @@ def check_bundle(folder: Path) -> None:
     )
     _check_required_files(bundled_assets, REQUIRED_ASSETS, "Bundle-Asset")
     _check_required_files(bundled_assets, REQUIRED_APP_ICONS, "Bundle-App-Icon")
+    _check_required_files(_bundled_dir(folder, "presentmon"), ("PresentMon.exe", "LICENSE.txt"), "Bundle-PresentMon")
 
 
 def zip_folder(folder: Path, target: Path, prefix: str = "", extra: dict[str, str] | None = None) -> None:

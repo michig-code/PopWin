@@ -119,6 +119,12 @@ DEFAULTS: dict[str, Any] = {
     # Spiele-Bibliothek (core/game_library.py): manual = von Hand hinzugefügte {"name","exe"}, hidden = ausgeblendete Kennungen,
     # stats = Kennung -> {"last_played","launches","seconds"} (Spielzeit folgt später), sort: "name" oder "recent"
     "game_library": {"enabled": True, "manual": [], "hidden": [], "stats": {}, "sort": "name"},
+    # FPS- und Leistungs-Overlay (ui/fps_overlay.py, Messung core/fps_monitor.py): when "game" | "always",
+    # corner top_left | top_right | bottom_left | bottom_right, size in %, opacity des Hintergrunds in %;
+    # asked = beim Einschalten schon nach PresentMon/Freigabe gefragt, granted = Freigabe erteilt (wirkt nach Neuanmeldung)
+    "fps_overlay": {"enabled": False, "when": "game", "corner": "top_left", "size": 100, "opacity": 70,
+                    "values": {"fps": True, "low": True, "frametime": True, "cpu": True, "gpu": True, "ram": True},
+                    "asked": False, "granted": False},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",
