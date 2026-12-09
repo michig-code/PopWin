@@ -47,6 +47,7 @@ from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.music_history import MusicHistory  # noqa: E402
 from core.game_library import GameLibrary  # noqa: E402
+from core.equalizer import EqualizerController  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
 from core.profile_manager import ProfileManager  # noqa: E402
 from core import shortcuts  # noqa: E402
@@ -141,6 +142,8 @@ class PopWinApp(QObject):
         self.media.updated.connect(self.lyrics.follow)
         self.music_history = MusicHistory(lambda: self.config.get("music_history.enabled"))
         self.media.updated.connect(self.music_history.follow)
+        self.equalizer = EqualizerController(self)
+        QTimer.singleShot(4000, self.equalizer.start)  # Abgleich der Datei erst nach dem Start
         self.status.updated.connect(self._follow_system_mode)
 
         # Dateisuche und Zwischenablage-Verlauf der Suche; beide bleiben leer, solange ihre Einstellung aus ist.
