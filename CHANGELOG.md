@@ -1,5 +1,16 @@
 ﻿# Änderungen
 
+## 4.8.0
+
+- **Spiele-Bibliothek:** Alle Spiele von Steam, Epic und GOG in einem eigenen Fenster mit Covern, Suche und „zuletzt gespielt“. Start über das Home-Menü oder die Suche, eigene Spiele lassen sich hinzufügen.
+- **FPS-Overlay:** Zeigt FPS, 1 % Low, Frametime, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft. Gemessen wird mit Intels PresentMon, das PopWin auf Wunsch lädt und einmal freigibt.
+- **Equalizer:** Stelle den Klang für den ganzen PC mit 10 Bändern und Presets ein, auch direkt in den Schnelleinstellungen. Dafür nutzt PopWin Equalizer APO und hilft beim Installieren.
+- **Musik-Verlauf:** PopWin merkt sich, welche Songs du gehört hast, mit Statistik für heute, die Woche und den Monat in der Player-Karte und als Widget.
+- **Topbar-Module:** Verschiebe Symbole frei zwischen links, Mitte und rechts. Neu dazu: CPU, RAM, Wetter mit Vorhersage und ein eigener Text.
+- **Immer im Vordergrund:** Halte ein Fenster per Rechtsklick auf den Task oder per Tastenkürzel über allen anderen.
+- **Mehr Zahlen an den Icons:** Ungelesene Nachrichten aus dem Fenstertitel wie „(3) Discord“ erscheinen als rote Zahl, und unter Windows 11 zeigt der Task den Fortschritt von Downloads und Kopiervorgängen.
+- **Neue Funktionen selbst wählen:** Nach einem Update fragt PopWin bei großen neuen Funktionen, ob du sie nutzen möchtest.
+
 ## 4.7.0
 
 - **Live-Bild:** Lass eine App als kleines, frei skalierbares Video oder Fenster weiterlaufen – sogar über Vollbild-Spielen und wenn die App minimiert ist, damit du nichts verpasst.

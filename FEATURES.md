@@ -39,6 +39,14 @@
 59. **Paket importieren für alle:** signierte .popwinpkg-Pakete, Vorschau, Rückfrage bei eigenen Änderungen, Rückgängig, Overlay in der EXE.
 60. **Nova-Chatverlauf:** Das Plus behält den alten Chat, Tab „Verlauf“ zum Weiterführen, Umbenennen, Anheften und Löschen; lange Chats fasst Nova zusammen.
 61. **Songtexte:** zeitgenaue Lyrics von LRCLIB im Medien-Widget (je nach Größe), eigenes Widget „Songtext“ und in der Player-Karte; Apple-Music-Stil, Klick springt zur Zeile.
+62. **Immer im Vordergrund** per Rechtsklick auf den Task und Tastenkürzel.
+63. **Badges aus dem Fenstertitel** und **Fortschritt im Task** (Windows 11, aus der Windows-Taskleiste).
+64. **Topbar-Module:** links, Mitte, rechts frei verschieben; CPU, RAM, Wetter (Open-Meteo), eigener Text.
+65. **Equalizer** über Equalizer APO: 10 Bänder, Presets, Schnellzugang, Installation auf Wunsch.
+66. **Musik-Verlauf** in der Player-Karte und als Widget.
+67. **Spiele-Bibliothek:** Steam, Epic, GOG und eigene Spiele, Start über Home-Menü und Suche.
+68. **FPS- und Leistungs-Overlay** mit PresentMon.
+69. **Neue Funktionen nach Updates einzeln wählen.**
 
 ## Ideen für später
 
