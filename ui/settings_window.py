@@ -2408,6 +2408,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Platzhaltertext", self._line("launcher.placeholder"))
         form.addRow(self._check("launcher.show_icons", "Icons anzeigen"))
         form.addRow(self._check("launcher.show_commands", "Systembefehle wie bei Win + R anzeigen"))
+        form.addRow(self._check("game_library.enabled", "Spiele-Bibliothek (Home-Menü und Suche, Neustart von PopWin nötig)"))
         preview = QPushButton("Vorschau öffnen", objectName="Secondary")
         preview.clicked.connect(self.ctx.show_launcher)
         form.addRow(preview)

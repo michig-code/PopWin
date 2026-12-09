@@ -11230,6 +11230,52 @@ class OverloadHint(unittest.TestCase):
         window.close()
 
 
+class GameLibraryTests(unittest.TestCase):
+    ACF = '''"AppState"
+{
+\t"appid"\t\t"620"
+\t"name"\t\t"Portal 2"
+\t"StateFlags"\t\t"4"
+\t"installdir"\t\t"Portal 2"
+}'''
+
+    def test_vdf_und_steam(self):
+        from core import game_library as gl
+        game = gl.parse_steam_manifest(self.ACF, Path("D:/lib/steamapps"))
+        self.assertEqual((game.id, game.name, game.launch), ("steam:620", "Portal 2", "steam://rungameid/620"))
+        self.assertIsNone(gl.parse_steam_manifest(self.ACF.replace("620", "228980"), Path("x")))
+        self.assertIsNone(gl.parse_steam_manifest(self.ACF.replace('"4"', '"1026"'), Path("x")))
+        vdf = gl.parse_vdf('"libraryfolders" { "0" { "path" "C:\\\\Steam" } "1" "E:\\\\Alt" }')
+        dirs = gl.steam_library_dirs(vdf, Path("C:/Steam"))
+        self.assertEqual(len(dirs), 3)
+
+    def test_steam_cover_layouts(self):
+        from core import game_library as gl
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "appcache" / "librarycache"
+            (cache / "7" / "abc").mkdir(parents=True)
+            (cache / "7" / "abc" / "library_600x900.jpg").write_bytes(b"x")
+            (cache / "5_library_600x900.jpg").write_bytes(b"x")
+            self.assertTrue(gl.steam_cover(Path(tmp), "7").endswith("library_600x900.jpg"))
+            self.assertTrue(gl.steam_cover(Path(tmp), "5").endswith("5_library_600x900.jpg"))
+            self.assertEqual(gl.steam_cover(Path(tmp), "9"), "")
+
+    def test_epic_gog_manuell_sortierung(self):
+        from core import game_library as gl
+        epic = gl.parse_epic_item(json.dumps({"AppName": "Fortnite", "DisplayName": "Fortnite", "CatalogNamespace": "fn",
+                                              "CatalogItemId": "c1", "AppCategories": ["public", "games"]}))
+        self.assertEqual(epic.launch, "com.epicgames.launcher://apps/fn%3Ac1%3AFortnite?action=launch&silent=true")
+        self.assertIsNone(gl.parse_epic_item(json.dumps({"AppName": "a", "DisplayName": "A", "AppCategories": ["applications"]})))
+        gog = gl.gog_game("1", {"gameName": "Witcher", "path": "C:\\\\GOG\\\\W", "exe": "w.exe"})
+        games = gl.merge_games([gog, epic], [{"name": "Zelda", "exe": "C:\\\\x\\\\Zelda.exe"}])
+        self.assertEqual([g.name for g in games], ["Fortnite", "Witcher", "Zelda"])
+        stats = gl.record_start({}, "gog:1", 100.0)
+        self.assertEqual(stats["gog:1"]["launches"], 1)
+        self.assertEqual(stats["gog:1"]["seconds"], 0)
+        self.assertEqual(gl.sort_games(games, "recent", stats)[0].name, "Witcher")
+        self.assertEqual(gl.visible(games, {"gog:1"}, "o")[0].name, "Fortnite")
+
+
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
         loader = unittest.defaultTestLoader

@@ -266,6 +266,10 @@ class SearchLauncher(ThemedWindow):
         if mode:
             label = "Hellen Modus aktivieren" if mode == "light" else "Dunklen Modus aktivieren"
             results.append(Result(label, lambda: self.ctx.set_dark_mode(mode)))
+        games = getattr(self.ctx, "games", None)
+        if games is not None:
+            results += [Result(i18n.translate("{} (Spiel)").replace("{}", g.name), lambda g=g: games.start(g), glyph=G.GAME)
+                        for g in games.search(query)]
         if wants_studio(query):
             results.append(Result("PowerShell Studio", lambda: self.ctx.open_app("studio"), STUDIO_ICON))
         results += [Result(a.name, lambda t=a.target, n=a.name: self._run_app(n, t), a.target, app_name=a.name)  # [Antigravity]

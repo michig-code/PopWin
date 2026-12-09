@@ -114,6 +114,9 @@ DEFAULTS: dict[str, Any] = {
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte
     # game_mode: Leisten ruhen hinter Vollbild-Spielen
     "performance": {"level": "balanced", "game_mode": True, "overload_hint": True},
+    # Spiele-Bibliothek (core/game_library.py): manual = von Hand hinzugefügte {"name","exe"}, hidden = ausgeblendete Kennungen,
+    # stats = Kennung -> {"last_played","launches","seconds"} (Spielzeit folgt später), sort: "name" oder "recent"
+    "game_library": {"enabled": True, "manual": [], "hidden": [], "stats": {}, "sort": "name"},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",

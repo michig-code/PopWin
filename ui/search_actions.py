@@ -61,6 +61,8 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
         (("sperren", "lock"), "PC sperren", win_api.lock_workstation),
         (("screenshot", "bildschirmfoto"), "Screenshot aufnehmen", lambda: win_api.send_keys(0x5B, 0x10, 0x53)),
     ]
+    if getattr(getattr(ctx, "games", None), "enabled", False):
+        entries.append((("spiele", "spiel", "games", "game", "bibliothek"), "Spiele-Bibliothek öffnen", ctx.open_games))
     if ctx.has_feature("bluetooth"):
         entries.append((("bluetooth",), "Bluetooth ausschalten" if bluetooth else "Bluetooth einschalten",
                         lambda: ctx.status.set_bluetooth(not bluetooth)))
