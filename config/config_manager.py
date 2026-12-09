@@ -315,6 +315,8 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "task_labels": False,
     "task_counts": False,
     "task_badges": True,  # roter Punkt mit der Zahl offener Benachrichtigungen am App-Icon
+    "task_title_badges": True,  # dazu die Zahl aus dem Fenstertitel, z. B. „(3) Discord“ (core/task_progress.py)
+    "task_progress": True,  # Fortschrittsbalken am Icon, gelesen aus der Windows-Taskleiste (nur Windows 11)
     "icon_size": 26,
     "icon_spacing": 3,
     "dock_height": 0,  # 0 = Höhe des Themes
