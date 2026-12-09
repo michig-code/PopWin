@@ -109,7 +109,8 @@ from core import updater
 from ui.update_dialog import UpdateDialog
 from ui.dock_tools import tools_wanted
 from config.config_manager import migrate_clock
-from ui.topbar import TOP_ITEMS, TopBar, complete_order, format_center, format_clock
+from ui.topbar import (MIDDLE, TOP_ITEMS, TopBar, center_layout, complete_order, format_center, format_clock, store_zones,
+                       top_zones)
 
 import chess
 
@@ -1223,6 +1224,7 @@ class Pins(unittest.TestCase):
             workspaces = QHBoxLayout()
             _workspace_signature = None
             option = staticmethod(lambda field: True)
+            _chips_ready = staticmethod(lambda shown: None)
 
         bar = Chips()
         TopBar._update_workspaces(bar, (1, 0))
@@ -6348,7 +6350,36 @@ class TopbarOptions(unittest.TestCase):
         self.assertEqual(len(complete_order([])), len(TOP_ITEMS))
         self.set("top_order", ["bell", "volume", "tray"])
         widgets = [self.bar.status_row.itemAt(i).widget() for i in range(self.bar.status_row.count())]
-        self.assertEqual(widgets[:3], [self.bar.bell, self.bar.bell_count, self.bar.volume])
+        wanted = (self.bar.bell, self.bar.volume, self.bar.chevron)
+        self.assertEqual([widget for widget in widgets if widget in wanted], list(wanted))
+
+    def test_modules_move_between_zones(self):
+        # alte Profile ohne Bereiche: alles bleibt rechts in gleicher Reihenfolge, Benutzer und Arbeitsflächen links
+        old = {"top_order": ["bell", "volume", "tray"]}
+        zones = top_zones(old)
+        self.assertEqual(zones["left"], ["user", "workspaces"])
+        self.assertEqual(zones["center"], [MIDDLE])
+        self.assertEqual([key for key in zones["right"] if key in old["top_order"]], old["top_order"])
+        self.set("show_cpu", True)
+        self.set("top_center", ["cpu", MIDDLE])
+        self.assertNotIn(self.bar.cpu, [self.bar.status_row.itemAt(i).widget() for i in range(self.bar.status_row.count())])
+        self.assertEqual(self.bar.cpu.text(), f"CPU {round(self.ctx.status.state['cpu'])}%")
+        zones = top_zones(self.ctx.config.monitor(None))
+        zones["right"].remove("bell")
+        zones["left"].insert(0, "bell")
+        self.assertTrue(store_zones(self.ctx.config, None, zones))
+        self.assertEqual(self.ctx.config.monitor(None)["top_left"][0], "bell")
+        self.assertEqual(self.bar.left_row.itemAt(0).widget(), self.bar.bell)
+        self.assertFalse(store_zones(self.ctx.config, None, zones))  # nichts geändert, nichts gespeichert
+
+    def test_center_stays_in_the_middle_and_never_overlaps(self):
+        positions, width = center_layout(2000, 100, 1800, [50, 100, 30], 1)
+        self.assertEqual(positions[1] + width // 2, 1000)  # die Uhr genau in der Mitte
+        positions, width = center_layout(400, 150, 250, [50, 100, 30], 1)
+        self.assertEqual((positions[0], positions[2]), (None, None))  # kein Platz: Module fallen weg
+        self.assertLessEqual(positions[1] + width, 250 - 8)
+        positions, _width = center_layout(2000, 900, 1800, [50, 100, 30], 1)
+        self.assertGreaterEqual(positions[0], 908)  # rückt zur Seite statt den Bereich links zu überdecken
 
     def test_center_shows_seconds_when_wanted(self):
         now = QDateTime(QDate(2026, 11, 1), QTime(18, 0, 7))
@@ -6820,9 +6851,10 @@ class ClockPlace(unittest.TestCase):
         self.assertEqual(editor.count(), len(TOP_ITEMS))
         editor.item(0).setCheckState(Qt.CheckState.Unchecked)
         self.assertFalse(self.ctx.config.monitor(key)["show_tray"])
+        last = editor.item(editor.count() - 1).data(Qt.ItemDataRole.UserRole)
         editor.insertItem(0, editor.takeItem(editor.count() - 1))
         editor._store_order()
-        self.assertEqual(self.ctx.config.monitor(key)["top_order"][0], "bell")
+        self.assertEqual(self.ctx.config.monitor(key)["top_order"][0], last)
 
 
 class TaskbarOptions(unittest.TestCase):
@@ -8965,18 +8997,60 @@ class BarDesignerTests(unittest.TestCase):
         self.assertTrue(self.ctx.config.monitor(self.key)["show_start"])  # Ziehen schaltet nichts aus
 
     def test_topbar_designer_writes_order_and_visibility(self):
+        from PySide6.QtGui import QMouseEvent
         designer = self.ctx.settings._top_designer(self.key)
-        designer.resize(900, 100)
-        first = designer.items[0].key
-        x = self.center_of(designer, first)
-        designer.mousePressEvent(self.mouse(QEvent.Type.MouseButtonPress, x))
-        for step in range(1, 40):
-            designer.mouseMoveEvent(self.mouse(QEvent.Type.MouseMove, x + step * 25))
-        designer.mouseReleaseEvent(self.mouse(QEvent.Type.MouseButtonRelease, x + 39 * 25, Qt.MouseButton.NoButton))
-        order = self.ctx.config.monitor(self.key)["top_order"]
-        self.assertNotEqual(order[0], first)
-        self.assertEqual(sorted(order), sorted(set(order)))  # nichts doppelt
+        designer.resize(900, 220)
+        first = designer.zones["right"][0].key
+        corner = designer._shown[first]
+        start = QPointF(corner.x() + 10, corner.y() + 20)
+        target = QPointF(100, designer.row_rect("left").center().y())
+        mouse = lambda kind, point, buttons=Qt.MouseButton.LeftButton: QMouseEvent(  # noqa: E731
+            kind, point, point, Qt.MouseButton.LeftButton if kind != QEvent.Type.MouseMove else Qt.MouseButton.NoButton,
+            buttons, Qt.KeyboardModifier.NoModifier)
+        designer.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, start))
+        for step in range(1, 30):
+            designer.mouseMoveEvent(mouse(QEvent.Type.MouseMove, start + (target - start) * (step / 29)))
+        designer.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, target, Qt.MouseButton.NoButton))
+        state = self.ctx.config.monitor(self.key)
+        self.assertIn(first, state["top_left"])  # in eine andere Reihe gezogen
+        self.assertNotIn(first, state["top_order"])
+        everything = state["top_left"] + state["top_center"] + state["top_order"]
+        self.assertEqual(sorted(everything), sorted(set(everything)))  # nichts doppelt
 
+
+
+class TopbarWeather(unittest.TestCase):
+    """Wetter-Modul: Open-Meteo wird nie wirklich gefragt, die Antworten sind nachgebaut."""
+
+    @staticmethod
+    def opener(data):
+        class Answer(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+        return lambda request, timeout=0: Answer(json.dumps(data).encode("utf-8"))
+
+    def test_place_and_forecast_are_read(self):
+        from core import weather
+        found = weather.find_place("Berlin", "de", self.opener(
+            {"results": [{"name": "Berlin", "latitude": 52.52, "longitude": 13.41, "country": "Deutschland"}]}))
+        self.assertEqual(found, {"place": "Berlin, Deutschland", "latitude": 52.52, "longitude": 13.41})
+        self.assertIsNone(weather.find_place("Gibtsnicht", "de", self.opener({"generationtime_ms": 0.2})))
+        forecast = weather.fetch_forecast(52.52, 13.41, self.opener(
+            {"current": {"temperature_2m": -0.6, "weather_code": 0, "is_day": 0},
+             "daily": {"time": ["2026-12-09"], "weather_code": [71], "temperature_2m_max": [2.0], "temperature_2m_min": [-3.0]}}))
+        self.assertEqual(weather.format_temp(forecast["temp"]), "-1°")
+        self.assertEqual(weather.describe(forecast["code"], forecast["day"])[0], "☾")  # klare Nacht
+        self.assertEqual(forecast["days"][0], ("2026-12-09", 71, 2.0, -3.0))
+
+    def test_fetch_at_most_every_half_hour(self):
+        from core import weather
+        self.assertTrue(weather.due(0, 1000, False))
+        self.assertFalse(weather.due(1000, 1000 + 29 * 60, False))
+        self.assertTrue(weather.due(1000, 1000 + 30 * 60, False))
+        self.assertTrue(weather.due(1000, 1001, True))  # neuer Ort: sofort
 
 @DEV_SKIP
 class DevMenuHelpers(unittest.TestCase):
@@ -9167,9 +9241,9 @@ class TopbarAndAudioExtras(unittest.TestCase):
         top._top_grab = QPoint(0, 0)
         far_left = top.root.mapToGlobal(QPoint(-400, 5))
         top._drag_top(top.bell, far_left)
-        self.assertEqual(top._arranged[0], "bell")
+        self.assertEqual(top._zones["left"][0], "bell")  # ganz links: in den Bereich links
         top._finish_top(top.bell)
-        self.assertEqual(self.ctx.config.monitor(self.key)["top_order"][0], "bell")
+        self.assertEqual(self.ctx.config.monitor(self.key)["top_left"][0], "bell")
         self.assertEqual(top._top_drag, "")
         self.assertTrue(top.bell.property("topDrag"))
         top.close()
