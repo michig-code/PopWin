@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "場所を検索中 …",
   "Gefunden: {}": "見つかりました: {}",
   "Hierher ziehen": "ここにドラッグ",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "クリック: オン/オフ  ·  ドラッグ: 順序と場所"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "クリック: オン/オフ  ·  ドラッグ: 順序と場所",
+  "Übernehmen": "適用",
+  "NEUE FUNKTIONEN": "新機能",
+  "Was möchtest du nutzen?": "どれを使いますか？",
+  "Du kannst alles später in den Einstellungen ändern.": "あとで設定からいつでも変更できます。",
+  "FPS-Overlay in Spielen": "ゲーム内FPSオーバーレイ",
+  "Spiele-Bibliothek": "ゲームライブラリ",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "PC全体の音をプリセット付きで調整します。Equalizer APO が必要で、PopWin がインストールを手伝います。",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "ゲーム中、FPS・CPU・GPU・RAM を画面の隅に表示します。",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Steam・Epic・GOG のゲームを1つのウィンドウに。ホームメニューと検索から起動できます。",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "聴いた曲を記録し、プレーヤーカードとウィジェットで統計を表示します。"
 }

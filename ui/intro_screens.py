@@ -666,8 +666,17 @@ class SetupWizard(IntroWindow):
 
 # --- Was ist neu ------------------------------------------------------------------------------
 class WhatsNew(IntroWindow):
-    def __init__(self, ctx, sections: list[tuple[str, list[str]]]):
+    def __init__(self, ctx, sections: list[tuple[str, list[str]]], features: list | None = None):
         super().__init__(ctx, size=(760, 600))
+        self._features = list(features or [])
+        self._switches: dict[str, QCheckBox] = {}
+        if sections:
+            self._news_page(sections)
+        if self._features:
+            self._feature_page()
+        self.go(0)
+
+    def _news_page(self, sections: list[tuple[str, list[str]]]) -> None:
         from ui import base
         page = QWidget()
         box = QVBoxLayout(page)
@@ -708,8 +717,43 @@ class WhatsNew(IntroWindow):
             list_box.addWidget(panel)
         list_box.addStretch(1)
         box.addWidget(scroll, 1)
-        close = QPushButton("Los geht's", objectName="IntroPrimary")
-        close.clicked.connect(self.done)
+        close = QPushButton("Weiter" if self._features else "Los geht's", objectName="IntroPrimary")
+        close.clicked.connect(lambda: self.go(1) if self._features else self.done())
         box.addWidget(_row(close))
         self.add_page(page)
-        self.go(0)
+
+    def _feature_page(self) -> None:
+        """Große neue Funktionen mit je einem Schalter; der Haken zeigt, wie sie gerade eingestellt sind."""
+        from ui import base
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(48, 34, 48, 26)
+        box.setSpacing(10)
+        box.addWidget(HeroIcon(base.G.QUICK, 76), 0, Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(_label("NEUE FUNKTIONEN", "IntroBadge"))
+        box.addWidget(_label("Was möchtest du nutzen?", "IntroTitle"))
+        box.addWidget(_label("Du kannst alles später in den Einstellungen ändern.", "IntroLead"))
+        panel = QWidget(objectName="IntroPanel")
+        panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        inner = QVBoxLayout(panel)
+        inner.setContentsMargins(18, 14, 18, 14)
+        inner.setSpacing(4)
+        for feature in self._features:
+            switch = QCheckBox(feature.title)
+            switch.setChecked(bool(self.ctx.config.get(feature.path)))
+            self._switches[feature.path] = switch
+            inner.addWidget(switch)
+            note = _label(feature.text, "IntroSmall", center=False)
+            note.setContentsMargins(30, 0, 0, 8)
+            inner.addWidget(note)
+        box.addWidget(panel)
+        box.addStretch(1)
+        done = QPushButton("Übernehmen", objectName="IntroPrimary")
+        done.clicked.connect(self._apply_features)
+        box.addWidget(_row(done))
+        self.add_page(page)
+
+    def _apply_features(self) -> None:
+        from core import new_features
+        new_features.apply(self.ctx.config, {path: box.isChecked() for path, box in self._switches.items()})
+        self.done()

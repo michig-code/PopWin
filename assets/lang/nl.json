@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "Locatie wordt gezocht …",
   "Gefunden: {}": "Gevonden: {}",
   "Hierher ziehen": "Hierheen slepen",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Klik: aan/uit  ·  Slepen: volgorde en gebied"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Klik: aan/uit  ·  Slepen: volgorde en gebied",
+  "Übernehmen": "Toepassen",
+  "NEUE FUNKTIONEN": "NIEUWE FUNCTIES",
+  "Was möchtest du nutzen?": "Wat wil je gebruiken?",
+  "Du kannst alles später in den Einstellungen ändern.": "Je kunt alles later in de instellingen wijzigen.",
+  "FPS-Overlay in Spielen": "FPS-overlay in games",
+  "Spiele-Bibliothek": "Gamebibliotheek",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "Stel het geluid van de hele pc in, met presets. Vereist Equalizer APO, PopWin helpt bij de installatie.",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "Toont FPS, CPU, GPU en RAM in een hoek zolang een game draait.",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Al je games van Steam, Epic en GOG in één venster, starten via het startmenu en zoeken.",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "Onthoudt welke nummers je hebt geluisterd, met statistieken in de spelerkaart en als widget."
 }

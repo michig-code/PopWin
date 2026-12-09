@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "Looking up location …",
   "Gefunden: {}": "Found: {}",
   "Hierher ziehen": "Drag here",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Click: on/off  ·  Drag: order and area"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Click: on/off  ·  Drag: order and area",
+  "Übernehmen": "Apply",
+  "NEUE FUNKTIONEN": "NEW FEATURES",
+  "Was möchtest du nutzen?": "What would you like to use?",
+  "Du kannst alles später in den Einstellungen ändern.": "You can change everything later in the settings.",
+  "FPS-Overlay in Spielen": "FPS overlay in games",
+  "Spiele-Bibliothek": "Game library",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "Adjust the sound for the whole PC, with presets. Needs Equalizer APO, PopWin helps you install it.",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "Shows FPS, CPU, GPU and RAM in a corner while a game is running.",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "All your Steam, Epic and GOG games in one window, launched from the Home menu and search.",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "Remembers which songs you listened to, with stats in the player card and as a widget."
 }

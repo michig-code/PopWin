@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "Wyszukiwanie miejsca …",
   "Gefunden: {}": "Znaleziono: {}",
   "Hierher ziehen": "Przeciągnij tutaj",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Klik: wł./wył.  ·  Przeciągnij: kolejność i obszar"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Klik: wł./wył.  ·  Przeciągnij: kolejność i obszar",
+  "Übernehmen": "Zastosuj",
+  "NEUE FUNKTIONEN": "NOWE FUNKCJE",
+  "Was möchtest du nutzen?": "Z czego chcesz korzystać?",
+  "Du kannst alles später in den Einstellungen ändern.": "Wszystko możesz później zmienić w ustawieniach.",
+  "FPS-Overlay in Spielen": "Nakładka FPS w grach",
+  "Spiele-Bibliothek": "Biblioteka gier",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "Dostosuj dźwięk całego komputera, z presetami. Wymaga Equalizer APO, PopWin pomoże go zainstalować.",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "Pokazuje FPS, CPU, GPU i RAM w rogu, gdy działa gra.",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Wszystkie gry ze Steam, Epic i GOG w jednym oknie, uruchamiane z menu Home i wyszukiwania.",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "Zapamiętuje słuchane utwory, ze statystykami w karcie odtwarzacza i jako widżet."
 }

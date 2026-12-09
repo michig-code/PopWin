@@ -275,7 +275,7 @@ DEFAULTS: dict[str, Any] = {
         "models": "gemini-3.5-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite",
     },
     "shell": {"hide_native_taskbar": True, "saved_taskbar_state": None},
-    "updates": {"auto_check": True, "skipped": "", "seen": ""},  # seen: Version, deren „Was ist neu“ schon lief
+    "updates": {"auto_check": True, "skipped": "", "seen": "", "features_seen": []},  # seen: Version, deren „Was ist neu“ schon lief; features_seen: core/new_features.py
     "app_usage": {},  # [Antigravity: App-Nutzungshäufigkeit für Such-Ranking]
 }
 

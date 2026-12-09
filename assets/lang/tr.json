@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "Konum aranıyor …",
   "Gefunden: {}": "Bulundu: {}",
   "Hierher ziehen": "Buraya sürükleyin",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Tıkla: aç/kapat  ·  Sürükle: sıra ve alan"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Tıkla: aç/kapat  ·  Sürükle: sıra ve alan",
+  "Übernehmen": "Uygula",
+  "NEUE FUNKTIONEN": "YENİ ÖZELLİKLER",
+  "Was möchtest du nutzen?": "Neleri kullanmak istersin?",
+  "Du kannst alles später in den Einstellungen ändern.": "Her şeyi daha sonra ayarlardan değiştirebilirsin.",
+  "FPS-Overlay in Spielen": "Oyunlarda FPS katmanı",
+  "Spiele-Bibliothek": "Oyun kütüphanesi",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "Tüm bilgisayarın sesini hazır ayarlarla düzenle. Equalizer APO gerekir, PopWin kurulumda yardım eder.",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "Bir oyun çalışırken köşede FPS, CPU, GPU ve RAM gösterir.",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Steam, Epic ve GOG oyunlarının hepsi tek pencerede, Ana menü ve aramadan başlat.",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "Dinlediğin şarkıları hatırlar; oynatıcı kartında ve widget olarak istatistik gösterir."
 }

@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "Buscando ubicación …",
   "Gefunden: {}": "Encontrado: {}",
   "Hierher ziehen": "Arrastra aquí",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Clic: activar/desactivar  ·  Arrastrar: orden y zona"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "Clic: activar/desactivar  ·  Arrastrar: orden y zona",
+  "Übernehmen": "Aplicar",
+  "NEUE FUNKTIONEN": "NUEVAS FUNCIONES",
+  "Was möchtest du nutzen?": "¿Qué quieres usar?",
+  "Du kannst alles später in den Einstellungen ändern.": "Puedes cambiarlo todo más tarde en los ajustes.",
+  "FPS-Overlay in Spielen": "Overlay de FPS en juegos",
+  "Spiele-Bibliothek": "Biblioteca de juegos",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "Ajusta el sonido de todo el PC, con presets. Necesita Equalizer APO; PopWin te ayuda a instalarlo.",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "Muestra FPS, CPU, GPU y RAM en una esquina mientras juegas.",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Todos tus juegos de Steam, Epic y GOG en una ventana, desde el menú Inicio y la búsqueda.",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "Recuerda qué canciones escuchaste, con estadísticas en la tarjeta del reproductor y como widget."
 }

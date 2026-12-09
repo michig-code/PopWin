@@ -46,6 +46,7 @@ from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E4
 from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.music_history import MusicHistory  # noqa: E402
+from core import new_features  # noqa: E402
 from core.game_library import GameLibrary  # noqa: E402
 from core.equalizer import EqualizerController  # noqa: E402
 from core.window_placer import WindowPlacer  # noqa: E402
@@ -281,6 +282,7 @@ class PopWinApp(QObject):
         if self.config.get("first_run"):
             self.config.set("first_run", False, notify=False)
             self.config.set("updates.seen", VERSION, notify=False)
+            new_features.mark_seen(self.config, new_features.BIG_FEATURES)  # neue Installation: nichts nachfragen
             QTimer.singleShot(600, self.show_setup)
         else:
             QTimer.singleShot(1500, self.show_whats_new)
@@ -299,17 +301,22 @@ class PopWinApp(QObject):
         """Nach einem Update einmal die Neuerungen in kurzen Stichpunkten; `force` zeigt die neueste Version erneut."""
         from ui.intro_screens import WhatsNew, changelog_sections, sections_since
         seen = self.config.get("updates.seen", "")
-        if seen == VERSION and not force:
+        # Große neue Funktionen fragt PopWin einmal ab, auch wenn sie mit einem Paket ohne neue Versionsnummer kamen
+        features = new_features.pending(self.config.get(new_features.SEEN_KEY))
+        if seen == VERSION and not force and not features:
             return False
         self.config.set("updates.seen", VERSION, notify=False)
-        try:
-            text = (paths.ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
-        except OSError:
+        new_features.mark_seen(self.config, features)
+        sections = []
+        if seen != VERSION or force:
+            try:
+                text = (paths.ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
+            except OSError:
+                text = ""
+            sections = sections_since(changelog_sections(text), "" if force else seen)
+        if not sections and not features:
             return False
-        sections = sections_since(changelog_sections(text), "" if force else seen)
-        if not sections:
-            return False
-        self._news = WhatsNew(self, sections)
+        self._news = WhatsNew(self, sections, features)
         self._news.present()
         return True
 

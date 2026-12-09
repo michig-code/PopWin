@@ -2265,5 +2265,15 @@
   "Ort wird gesucht …": "正在查找位置 …",
   "Gefunden: {}": "已找到：{}",
   "Hierher ziehen": "拖到这里",
-  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "点击：开/关  ·  拖动：顺序和区域"
+  "Klick: an/aus  ·  Ziehen: Reihenfolge und Bereich": "点击：开/关  ·  拖动：顺序和区域",
+  "Übernehmen": "应用",
+  "NEUE FUNKTIONEN": "新功能",
+  "Was möchtest du nutzen?": "你想使用哪些功能？",
+  "Du kannst alles später in den Einstellungen ändern.": "以后可以在设置中随时更改。",
+  "FPS-Overlay in Spielen": "游戏内 FPS 叠加层",
+  "Spiele-Bibliothek": "游戏库",
+  "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren.": "为整台电脑调节声音，带预设。需要 Equalizer APO，PopWin 会帮你安装。",
+  "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft.": "游戏运行时在角落显示 FPS、CPU、GPU 和内存。",
+  "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche.": "Steam、Epic 和 GOG 的所有游戏集中在一个窗口，可从主菜单和搜索启动。",
+  "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget.": "记录你听过的歌曲，在播放器卡片和小组件中显示统计。"
 }
