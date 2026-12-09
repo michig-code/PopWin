@@ -11230,6 +11230,71 @@ class OverloadHint(unittest.TestCase):
         window.close()
 
 
+class FpsOverlayLogic(unittest.TestCase):
+    """FPS-Overlay: CSV von PresentMon lesen und FPS, 1 % Low und Frametime rechnen (core/fps_monitor.py)."""
+
+    def test_fps_frametime_and_low(self):
+        from core import fps_monitor
+        times = [10.0] * 99 + [50.0]
+        self.assertAlmostEqual(fps_monitor.fps_of(times), 96.0)  # letzte Sekunde: 95 x 10 ms + 50 ms
+        self.assertAlmostEqual(fps_monitor.frametime_of([20.0] * 100), 20.0)
+        self.assertAlmostEqual(fps_monitor.one_percent_low(times), 20.0)  # langsamstes Hundertstel: der eine 50-ms-Frame
+        self.assertIsNone(fps_monitor.fps_of([]))
+        self.assertIsNone(fps_monitor.one_percent_low([]))
+        self.assertEqual(fps_monitor.recent([600.0, 600.0, 600.0], 1000.0), [600.0, 600.0])
+
+    def test_csv_v1_and_v2(self):
+        from core import fps_monitor
+        v1 = fps_monitor.parse_header("Application,ProcessID,SwapChainAddress,Runtime,msBetweenPresents\n")
+        v2 = fps_monitor.parse_header("Application,ProcessID,SwapChainAddress,PresentRuntime,MsBetweenPresents")
+        self.assertIsNotNone(v1)
+        self.assertEqual(v1["msbetweenpresents"], v2["msbetweenpresents"])
+        self.assertIsNone(fps_monitor.parse_header("warning: PresentMon requires elevated privilege"))
+        self.assertEqual(fps_monitor.parse_row("game.exe,42,0x1A,DXGI,6.94\n", v1), ("0x1A", 6.94))
+        self.assertIsNone(fps_monitor.parse_row("game.exe,42,0x1A,DXGI,NA", v1))
+        self.assertIsNone(fps_monitor.parse_row("game.exe,42,0x1A,DXGI,9000", v1))  # Pause, kein Frame
+        self.assertIsNone(fps_monitor.parse_row("my,game.exe,42,0x1A,DXGI,6.94", v1))
+
+    def test_main_swapchain_wins(self):
+        from core import fps_monitor
+        frames = [("0x1", 10.0)] * 200 + [("0x2", 500.0)] * 5
+        self.assertEqual(fps_monitor.main_chain(frames), "0x1")
+        self.assertAlmostEqual(fps_monitor.summary(frames)["fps"], 100.0)
+
+    def test_command_cleans_up_sessions(self):
+        from core import fps_monitor
+        args = fps_monitor.command("PresentMon.exe", 1234)
+        for flag in ("--output_stdout", "--stop_existing_session", "--terminate_on_proc_exit", "--v1_metrics"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("--process_id") + 1], "1234")
+        self.assertEqual(args[args.index("--session_name") + 1], fps_monitor.SESSION)
+        self.assertTrue(fps_monitor.rights_problem(["error: failed to start trace session: access denied."]))
+        self.assertFalse(fps_monitor.rights_problem(["warning: PresentMon requires elevated privilege"]))
+        self.assertEqual(len(fps_monitor.PRESENTMON_SHA256), 64)
+        self.assertEqual(fps_monitor.grant_arguments("Leistungsprotokollbenutzer", "PC\\Michi"),
+                         'localgroup "Leistungsprotokollbenutzer" "PC\\Michi" /add')
+
+    def test_monitor_without_presentmon(self):
+        from core import fps_monitor
+        monitor = fps_monitor.FpsMonitor(finder=lambda: None)
+        monitor.start(4321)
+        monitor._thread.join(5)
+        self.assertEqual(monitor.snapshot()["state"], "missing")
+        self.assertIsNone(monitor.snapshot()["fps"])
+        monitor.stop()
+
+    def test_overlay_rows(self):
+        from ui.fps_overlay import format_values
+        rows = format_values({"fps": 143.6, "low": 88.2, "frametime": 6.96, "cpu": 12, "gpu": None, "ram": 55.5,
+                              "state": "running"}, {})
+        self.assertEqual(rows, [("FPS", "144"), ("1 % Low", "88"), ("Frametime", "7,0 ms"), ("CPU", "12 %"),
+                                ("GPU", "–"), ("RAM", "56 %")])
+        rows = format_values({"cpu": 1, "gpu": 2, "ram": 3, "state": "no_rights"}, {"ram": False})
+        self.assertEqual(rows[0][0], "FPS: Freigabe fehlt")
+        self.assertEqual([name for name, _value in rows[1:]], ["CPU", "GPU"])
+        self.assertIn("fps_overlay", __import__("core.shortcuts", fromlist=["ACTIONS"]).ACTIONS)
+        self.assertFalse(DEFAULTS["fps_overlay"]["enabled"])
+
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
         loader = unittest.defaultTestLoader

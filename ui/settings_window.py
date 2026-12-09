@@ -687,6 +687,7 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL, "Seite, Breite und Gruppierung")
         tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
         tabs.addTab(self._performance_page(), "Performance", G.CPU, "Leistungsstufe, Spielmodus, Windows entlasten")
+        tabs.addTab(self._fps_overlay_page(), "Spiel-Overlay", G.GPU, "FPS, 1 % Low, CPU, GPU und RAM über dem Spiel")
         tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK, "Alle Kürzel an einem Ort, auch für Suche und Nova")
         tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln")
         tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS, "Wo neue Fenster aufgehen")
@@ -2045,6 +2046,28 @@ class SettingsWindow(NativeWindow):
             QMessageBox.warning(self, "PopWin", f"{i18n.translate('Export nicht möglich')}: {exc}")
             return
         win_api.shell_open("explorer.exe", f'/select,"{target}"')
+
+    def _fps_overlay_page(self) -> Page:
+        from ui.fps_overlay import CORNERS, VALUES, WHEN, PresentMonPanel
+        page = Page()
+        form = page.group("FPS- und Leistungs-Overlay", full=True)
+        form.addRow(self._check("fps_overlay.enabled", "Overlay einschalten"))
+        form.addRow("Zeigen", self._combo("fps_overlay.when", WHEN))
+        form.addRow("Ecke", self._combo("fps_overlay.corner", CORNERS))
+        form.addRow("Größe", self._spin("fps_overlay.size", 60, 250, " %"))
+        form.addRow("Deckkraft des Hintergrunds", self._spin("fps_overlay.opacity", 0, 100, " %"))
+        page.note("Das Overlay nimmt nie den Fokus und lässt Klicks durch, das Spiel bleibt im Vollbild. Ein- und "
+                  "ausschalten geht auch per Tastenkürzel: unter Tastenkürzel „FPS-Overlay an/aus“ belegen.")
+        form = page.group("Werte")
+        for key, label in VALUES.items():
+            form.addRow(self._check(f"fps_overlay.values.{key}", label))
+        page.note("Temperaturen zeigt das Overlay nicht, dafür hat PopWin keine Quelle.")
+        form = page.group("FPS-Messung (PresentMon)")
+        form.addRow(PresentMonPanel(self.ctx))
+        page.note("Die FPS misst Intels kostenloses PresentMon (MIT-Lizenz), PopWin liefert es mit. Windows erlaubt "
+                  "das Messen nur Administratoren und der Gruppe „Leistungsprotokollbenutzer“. „Einmal freigeben“ nimmt "
+                  "dein Konto dort auf. Ohne Freigabe zeigt das Overlay alle Werte außer den FPS.")
+        return page
 
     def _performance_page(self) -> Page:
         page = Page()

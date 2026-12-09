@@ -114,6 +114,12 @@ DEFAULTS: dict[str, Any] = {
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte
     # game_mode: Leisten ruhen hinter Vollbild-Spielen
     "performance": {"level": "balanced", "game_mode": True, "overload_hint": True},
+    # FPS- und Leistungs-Overlay (ui/fps_overlay.py, Messung core/fps_monitor.py): when "game" | "always",
+    # corner top_left | top_right | bottom_left | bottom_right, size in %, opacity des Hintergrunds in %;
+    # asked = beim Einschalten schon nach PresentMon/Freigabe gefragt, granted = Freigabe erteilt (wirkt nach Neuanmeldung)
+    "fps_overlay": {"enabled": False, "when": "game", "corner": "top_left", "size": 100, "opacity": 70,
+                    "values": {"fps": True, "low": True, "frametime": True, "cpu": True, "gpu": True, "ram": True},
+                    "asked": False, "granted": False},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",
