@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from PySide6.QtCore import QObject, Signal
+
 from core.paths import DATA_DIR
 
 DATABASE = DATA_DIR / "music_history.db"
@@ -126,6 +128,16 @@ def week_start(now: datetime) -> float:
     return day_start(monday)
 
 
+def month_start(now: datetime) -> float:
+    return day_start(now.replace(day=1))
+
+
+def period_start(period: str, now: datetime | None = None) -> float:
+    """Beginn von „today“, „week“ oder „month“ (Monat = seit dem Ersten)."""
+    now = now or datetime.now()
+    return {"week": week_start, "month": month_start}.get(period, day_start)(now)
+
+
 def summary(plays: list[Play], top: int = 5) -> dict:
     """Minuten, Anzahl, meistgehörte Songs und Künstler (nach Anzahl, bei Gleichstand nach Minuten)."""
     songs: Counter = Counter()
@@ -148,11 +160,13 @@ def summary(plays: list[Play], top: int = 5) -> dict:
     }
 
 
-class MusicHistory:
+class MusicHistory(QObject):
     """Hängt an MediaController.updated und speichert fertige Plays. Fehler beim Schreiben schlucken wir:
-    der Verlauf ist ein Extra und darf den Player nie stören."""
+    der Verlauf ist ein Extra und darf den Player nie stören. `saved` meldet, dass sich der Verlauf geändert hat."""
+    saved = Signal()
 
     def __init__(self, enabled=lambda: True, path: Path = DATABASE):
+        super().__init__()
         self._enabled = enabled
         self._path = path
         self._tracker = PlayTracker()
@@ -176,4 +190,13 @@ class MusicHistory:
         try:
             save(play, self._path)
         except Exception:
-            pass
+            return
+        self.saved.emit()
+
+    def clear(self) -> None:
+        """Löscht den ganzen Verlauf und meldet es den offenen Ansichten."""
+        try:
+            clear(self._path)
+        except Exception:
+            return
+        self.saved.emit()

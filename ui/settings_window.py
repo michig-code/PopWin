@@ -1006,6 +1006,11 @@ class SettingsWindow(NativeWindow):
         finally:
             widget.blockSignals(False)
 
+    def _clear_music_history(self) -> None:
+        if QMessageBox.question(self, "PopWin", "Den ganzen Musik-Verlauf löschen? Das lässt sich nicht rückgängig machen.") \
+                == QMessageBox.StandardButton.Yes:
+            self.ctx.music_history.clear()
+
     def _check(self, path: str, label: str) -> QCheckBox:
         box = QCheckBox(label)
         box.setChecked(bool(self.ctx.config.get(path)))
@@ -2248,6 +2253,14 @@ class SettingsWindow(NativeWindow):
         player.note("Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. "
                     "An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. "
                     "Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.")
+        form = player.group("Musik-Verlauf")
+        form.addRow(self._check("music_history.enabled", "Musik-Verlauf aufzeichnen"))
+        wipe = QPushButton("Verlauf löschen", objectName="Secondary")
+        wipe.clicked.connect(self._clear_music_history)
+        form.addRow(wipe)
+        player.note("PopWin merkt sich Songs, die mindestens 30 Sekunden liefen (Titel, Künstler, Uhrzeit), und zeigt sie "
+                    "in der Player-Karte (Uhr-Knopf) und im Widget „Musik-Verlauf“. Alles bleibt auf diesem PC; "
+                    "Einträge älter als 400 Tage räumt PopWin selbst weg.")
         form = live.group("Live-Bild")
         form.addRow("Ecken", self._combo("live_view.corners", {
             "round": "Rund", "small": "Leicht rund", "square": "Eckig"}))

@@ -55,6 +55,7 @@ CLOSE_CURVE.setOvershoot(0.9)
 FALLBACK_ACCENT = "#4FB9C6"
 REPEAT_GLYPHS = {0: "", 1: "", 2: ""}  # RepeatAll, RepeatOne, RepeatAll
 SHUFFLE_GLYPH, PLUS_GLYPH, DEVICE_GLYPH = "", "", ""
+HISTORY_GLYPH = "\uE81C"  # Uhr mit Rückpfeil (Segoe Fluent Icons „History“)
 
 
 # --- Reine Hilfen ------------------------------------------------------------------
@@ -533,6 +534,42 @@ class CardButton(QPushButton):
             self.style().polish(self)
 
 
+# --- Verlauf in der Karte ------------------------------------------------------------
+class HistoryOverlay(QWidget):
+    """Deckt die Karte ab und zeigt den Musik-Verlauf; „Zurück“ bringt den Player wieder, wie beim Songtext."""
+    closed = Signal()
+
+    def __init__(self, ctx, card: QWidget):
+        super().__init__(card)
+        from ui.music_history_view import HistoryView
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 12, 18, 14)
+        layout.setSpacing(6)
+        back = CardButton(G.PREV, i18n.translate("Zurück"), self, 30)
+        back.clicked.connect(self.closed)
+        title = QLabel(i18n.translate("Verlauf"), self)
+        title.setStyleSheet("color: #FFFFFF; font-size: 15px; font-weight: 600;")
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.addWidget(back)
+        head.addWidget(title, 1)
+        layout.addLayout(head)
+        self.view = HistoryView(ctx, dark=True, parent=self)
+        layout.addWidget(self.view, 1)
+        self.hide()
+
+    def reload(self) -> None:
+        self.view.set_period(self.view.period)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(14, 16, 22, 235))
+        painter.drawRoundedRect(QRectF(self.rect()), CARD_RADIUS, CARD_RADIUS)
+        painter.end()
+
+
 # --- Karte eines Players -----------------------------------------------------------
 class PlayerCard(QWidget):
     """Eine App, die gerade Musik oder Video spielt, in der gewählten Variante."""
@@ -569,16 +606,22 @@ class PlayerCard(QWidget):
         self.device.setStyleSheet("color: rgba(255, 255, 255, 0.85); font-size: 12px; font-weight: 600;")
         self.device_button = CardButton(DEVICE_GLYPH, i18n.translate("Ausgabegerät wählen"), self, 30)
         self.device_button.clicked.connect(self._device_menu)
+        self.history = None
+        self.history_button = CardButton(HISTORY_GLYPH, i18n.translate("Verlauf"), self, 30)
+        self.history_button.clicked.connect(self._open_history)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.addWidget(self.device, 1)
+        top.addWidget(self.history_button)
         top.addWidget(self.device_button)
+        show_history = bool(self.ctx.config.get("music_history.enabled")) and not compact and not self.mini
+        self.history_button.setVisible(show_history)
         show_device = bool(options.get("device", True)) and not compact and not self.mini
         self.device.setVisible(show_device)
         if show_device:
             device_name().changed.connect(self._show_device)
         self.device_button.setVisible(show_device)
-        if show_device:
+        if show_device or show_history:
             outer.addLayout(top)
 
         self.cover = QLabel(self)
@@ -725,6 +768,25 @@ class PlayerCard(QWidget):
         self._lyrics_placed = True
         self.lyrics.setVisible(self.lyrics.available)
 
+    def _open_history(self) -> None:
+        """Legt die Verlaufsansicht über die Karte; gelesen wird erst jetzt, nicht beim Aufbau der Karte."""
+        if self.history is None:
+            self.history = HistoryOverlay(self.ctx, self)
+            self.history.closed.connect(self._close_history)
+        self.history.setGeometry(self.rect())
+        self.history.reload()
+        self.history.show()
+        self.history.raise_()
+
+    def _close_history(self) -> None:
+        if self.history is not None:
+            self.history.hide()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if getattr(self, "history", None) is not None:
+            self.history.setGeometry(self.rect())
+
     def _show_device(self, name: str) -> None:
         """Nur den gemerkten Namen zeigen; gelesen wird im Hintergrund (AudioDeviceName), nie beim Öffnen."""
         self.device.setText(name or i18n.translate("Dieser PC"))
@@ -783,6 +845,8 @@ class PlayerCard(QWidget):
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self._ticker.stop()
+        if self.history is not None:
+            self.history.hide()  # beim nächsten Öffnen steht wieder der Player da
 
     def mouseReleaseEvent(self, event) -> None:
         if self.mini and event.button() == Qt.MouseButton.LeftButton:
@@ -1069,7 +1133,7 @@ class PlayerPopup(PopupPanel):
         anchor = getattr(self, "_anchor", None)
         edge = getattr(anchor.window(), "edge", "bottom") if anchor is not None else "bottom"
         shape = (variant, edge, tuple(session.get("app") for session in ordered), tuple(sorted(options.items())),
-                 bool(self.ctx.config.get("lyrics.card", True)))
+                 bool(self.ctx.config.get("lyrics.card", True)), bool(self.ctx.config.get("music_history.enabled")))
         if shape != self._stack_key:
             self._stack_key = shape
             for card in self.cards:

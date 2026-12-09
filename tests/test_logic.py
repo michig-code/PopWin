@@ -11230,6 +11230,26 @@ class OverloadHint(unittest.TestCase):
         window.close()
 
 
+class MusicHistoryViewTests(unittest.TestCase):
+    def test_period_start_und_signal(self):
+        import tempfile
+        from datetime import datetime
+        from pathlib import Path
+        from core import music_history as mh
+        now = datetime(2026, 12, 9, 15, 30)  # ein Mittwoch
+        self.assertEqual(datetime.fromtimestamp(mh.period_start("today", now)), datetime(2026, 12, 9))
+        self.assertEqual(datetime.fromtimestamp(mh.period_start("week", now)), datetime(2026, 12, 7))
+        self.assertEqual(datetime.fromtimestamp(mh.period_start("month", now)), datetime(2026, 12, 1))
+        path = Path(tempfile.mkdtemp()) / "m.db"
+        history = mh.MusicHistory(path=path)
+        saved = []
+        history.saved.connect(lambda: saved.append(1))
+        history._store(mh.Play(1000.0, "Titel", "Künstler", "app", 120.0))
+        self.assertEqual(len(saved), 1)
+        history.clear()
+        self.assertEqual((len(saved), mh.load(0, path)), (2, []))
+
+
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
         loader = unittest.defaultTestLoader
