@@ -1233,21 +1233,46 @@ class SettingsWindow(NativeWindow):
         layout.add_full(box)
 
     def _top_designer(self, key: str) -> QWidget:
-        from ui.bar_designer import BarDesigner, Item
-        from ui.topbar import TOP_ITEMS, TOP_NEEDS, complete_order
+        """Module der Topbar in drei Reihen (links, Mitte, rechts): Klick an/aus, Ziehen auch zwischen den Reihen."""
+        from ui.bar_designer import Item, ZoneDesigner
+        from ui.topbar import MIDDLE, MIDDLE_LABEL, TOP_ITEMS, TOP_NEEDS, store_zones, top_zones
         state = self.ctx.config.monitor(key)
-        order = complete_order(state["top_order"])
-        items = [Item(name, TOP_ITEMS[name][1], TOP_ITEMS[name][2], bool(state[TOP_ITEMS[name][0]])) for name in order
-                 if name not in TOP_NEEDS or self.ctx.has_feature(TOP_NEEDS[name])]
-        designer = BarDesigner(items, self.ctx.theme.mode == "dark")
+
+        def available(name: str) -> bool:
+            return name == MIDDLE or name not in TOP_NEEDS or self.ctx.has_feature(TOP_NEEDS[name])
+
+        def item(name: str) -> Item:
+            if name == MIDDLE:
+                return Item(MIDDLE, MIDDLE_LABEL[0], MIDDLE_LABEL[1], True, fixed=True)
+            return Item(name, TOP_ITEMS[name][1], TOP_ITEMS[name][2], bool(state[TOP_ITEMS[name][0]]))
+        zones = {zone: [item(name) for name in names if available(name)] for zone, names in top_zones(state).items()}
+        designer = ZoneDesigner(zones, self.ctx.theme.mode == "dark")
         designer.toggled.connect(lambda name, on: self.ctx.config.set_monitor(key, TOP_ITEMS[name][0], on))
 
-        def store(keys: list[str]) -> None:
-            old = complete_order(self.ctx.config.monitor(key)["top_order"])
-            self.ctx.config.set_monitor(key, "top_order", keys + [name for name in old if name not in keys])
-        designer.reordered.connect(store)
+        def store(keys: dict) -> None:
+            # was dieser PC nicht hat, steht nicht zur Wahl, behält aber seinen Bereich
+            old = top_zones(self.ctx.config.monitor(key))
+            shown = {name for names in keys.values() for name in names}
+            store_zones(self.ctx.config, key, {zone: keys[zone] + [name for name in old[zone] if name not in shown]
+                                               for zone in old})
+        designer.rearranged.connect(store)
         self.top_designer = designer
         return designer
+
+    def _top_modules(self, layout: ColumnLayout, selected: MonitorEntry) -> None:
+        """An- und Ausschalter der neuen Module mit ihren Eingaben: eigener Text (je Bildschirm) und Ort fürs Wetter."""
+        form = self._option_group(layout, selected, "Module")
+        check, _combo, _spin = self._monitor_controls(form, selected.key)
+        check("show_cpu", "CPU-Auslastung anzeigen")
+        check("show_ram", "RAM-Auslastung anzeigen")
+        check("show_top_text", "Eigenen Text anzeigen")
+        text = QLineEdit(self.ctx.config.monitor(selected.key)["top_text"], placeholderText="z. B. ein Name oder eine Notiz")
+        text.setMaxLength(80)
+        text.editingFinished.connect(lambda: self.ctx.config.set_monitor(selected.key, "top_text", text.text().strip()))
+        form.addRow("Eigener Text", text)
+        check("show_weather", "Wetter anzeigen")
+        form.addRow("Ort fürs Wetter", self._line("weather.city"))
+        form.addRow(WeatherPlaceNote(self.ctx))
 
     def _dock_designer(self, key: str) -> QWidget:
         from ui.bar_designer import BarDesigner, Item
@@ -1304,7 +1329,7 @@ class SettingsWindow(NativeWindow):
         icons, middle, quick = Page(), Page(), Page()
         self._topbar_hosts = self.topbar_monitors = MonitorHosts(
             {"top": self.topbar_page.top_layout(), "icons": self._host(icons), "middle": self._host(middle)})
-        tabs.addTab(icons, "Symbole rechts", G.DISPLAY, "Welche Symbole rechts stehen und in welcher Reihenfolge")
+        tabs.addTab(icons, "Module", G.DISPLAY, "Was links, in der Mitte und rechts steht, CPU, RAM, Wetter, eigener Text")
         tabs.addTab(middle, "Links und Mitte", G.WINDOWS, "Benutzername, Arbeitsflächen, Mitte, Höhe, Ausblenden")
         self._hardware_group(quick)
         form = quick.group("Schnelleinstellungen", full=True)
@@ -1323,7 +1348,8 @@ class SettingsWindow(NativeWindow):
             return
         self._topbar_monitor = selected.key
         self._screen_group(hosts["top"], selected, "topbar")
-        self._designer_group(hosts["icons"], selected, "Symbole rechts", self._top_designer(selected.key))
+        self._designer_group(hosts["icons"], selected, "Module der Topbar", self._top_designer(selected.key))
+        self._top_modules(hosts["icons"], selected)
         middle = self._option_group(hosts["middle"], selected, "Links und Mitte")
         check, combo, spin = self._monitor_controls(middle, selected.key)
         check("show_user", "Benutzername anzeigen")
@@ -3089,3 +3115,27 @@ class SettingsWindow(NativeWindow):
             self.key_status.setText("Key gespeichert." if key else "Key gelöscht.")
         else:
             self.key_status.setText("Der Key konnte nicht gespeichert werden.")
+
+
+class WeatherPlaceNote(QLabel):
+    """Zeigt unter dem Eingabefeld, welchen Ort Open-Meteo zum eingegebenen Namen gefunden hat."""
+
+    def __init__(self, ctx):
+        super().__init__(objectName="Muted", wordWrap=True)
+        from core import weather
+        self.ctx = ctx
+        service = weather.service(ctx)
+        service.changed.connect(self.refresh)  # Methode eines QObjects: Qt trennt das beim Löschen der Seite selbst
+        self.refresh(service.state)
+
+    def refresh(self, state: dict | None = None) -> None:
+        config = self.ctx.config
+        place, city = config.get("weather.place") or "", config.get("weather.city") or ""
+        if not city:
+            self.setText("Stadtname eingeben, zum Beispiel Berlin. Das Wetter kommt von Open-Meteo, ohne Konto.")
+        elif (state or {}).get("status") == "missing":
+            self.setText("Diesen Ort gibt es bei Open-Meteo nicht.")
+        elif place and (config.get("weather.found_for") or "").casefold() == city.casefold():
+            self.setText(f"Gefunden: {place}")
+        else:
+            self.setText("Ort wird gesucht …")

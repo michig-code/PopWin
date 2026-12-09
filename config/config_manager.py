@@ -106,6 +106,9 @@ DEFAULTS: dict[str, Any] = {
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
     "music_history": {"enabled": True},  # Musik-Verlauf (core/music_history.py), bleibt auf dem PC
+    # Wetter in der Topbar (core/weather.py, Open-Meteo): city = eingegebener Ort; place, latitude, longitude und
+    # found_for merkt PopWin nach der Ortssuche, damit nur einmal gesucht wird
+    "weather": {"city": "", "place": "", "latitude": None, "longitude": None, "found_for": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
@@ -292,6 +295,15 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "show_language": True,  # Sprachanzeige wie „DEU“, nur wenn mehr als ein Tastatur-Layout da ist
     "show_project": True,  # Knopf „Bildschirm projizieren“ (Win+P)
     "show_snip": True,  # Knopf fürs Ausschneide-Tool
+    # Module der Topbar: was in top_left oder top_center steht, sitzt links bzw. in der Mitte ("middle" = Uhr oder
+    # Fenstertitel der Mitte), alles andere rechts in der Reihenfolge von top_order (ui/topbar.py, top_zones)
+    "top_left": ["user", "workspaces"],
+    "top_center": ["middle"],
+    "show_cpu": False,
+    "show_ram": False,
+    "show_weather": False,
+    "show_top_text": False,
+    "top_text": "",  # eigener Text als Modul
     "top_order": ["tray", "cloud", "mic", "lang", "network", "bluetooth", "battery", "volume", "project", "snip",
                   "quick", "nova", "bell"],
     "topbar_height": 0,  # 0 = Höhe des Themes

@@ -1,4 +1,4 @@
-"""Pop!_OS-Topbar: Benutzer und Workspaces, Mitte, Status-Icons und Uhr."""
+"""Pop!_OS-Topbar: Module links, in der Mitte und rechts (frei verteilbar) und die Uhr."""
 from __future__ import annotations
 
 import getpass
@@ -6,11 +6,13 @@ import os
 import subprocess
 import time
 
-from PySide6.QtCore import QDateTime, QEasingCurve, QEvent, QLocale, QPoint, QPropertyAnimation, Qt, QTimer
+from PySide6.QtCore import QDate, QDateTime, QEasingCurve, QEvent, QLocale, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
-from core import hardware, system_status, win_api
+from core import hardware, system_status, weather, win_api
+from core.i18n import translate
 from core.net_stats import NameLoader
 from core.monitor_manager import native_point, native_rect
 from core.notifications import visible_notices
@@ -46,6 +48,9 @@ def format_center(now: QDateTime, seconds: bool, style: str = "both") -> str:
 
 KEYBOARD_GLYPH = ""
 SNIP_GLYPH = ""  # Schere
+USER_GLYPH = "\uE77B"  # Kontakt
+WORKSPACES_GLYPH = "\uE7C4"  # Aufgabenansicht
+WEATHER_GLYPH = "\u2600"  # Sonne
 
 
 def language_label(short: str, layouts: int) -> str:
@@ -53,7 +58,7 @@ def language_label(short: str, layouts: int) -> str:
     return short if short and layouts > 1 else ""
 
 
-# Symbole rechts in der Topbar: Kennung -> (Einstellung fürs Anzeigen, Name, Zeichen)
+# Module der Topbar: Kennung -> (Einstellung fürs Anzeigen, Name, Zeichen)
 TOP_ITEMS = {
     "tray": ("show_tray", "Versteckte Symbole", G.CHEVRON_UP),
     "cloud": ("show_cloud", "Cloud-Synchronisierung", G.CLOUD),
@@ -68,7 +73,17 @@ TOP_ITEMS = {
     "quick": ("show_quick", "Schnelleinstellungen", G.QUICK),
     "nova": ("show_nova", "Nova", G.NOVA),
     "bell": ("show_notifications", "Benachrichtigungen", G.BELL),
+    # Ab 4.8 lassen sich auch diese frei auf die drei Bereiche verteilen; ab Werk stehen Benutzer und Arbeitsflächen links
+    "user": ("show_user", "Benutzername", USER_GLYPH),
+    "workspaces": ("show_workspaces", "Arbeitsflächen", WORKSPACES_GLYPH),
+    "cpu": ("show_cpu", "CPU-Auslastung", G.CPU),
+    "ram": ("show_ram", "RAM-Auslastung", G.MEMORY),
+    "weather": ("show_weather", "Wetter", WEATHER_GLYPH),
+    "text": ("show_top_text", "Eigener Text", G.NOTE),
 }
+ZONES = ("left", "center", "right")
+MIDDLE = "middle"  # Platzhalter für Uhr oder Fenstertitel der Mitte; bleibt immer in der Mitte
+MIDDLE_LABEL = ("Uhr oder Fenstertitel", G.CLOCK)
 
 
 # Diese Symbole gibt es nur, wenn der PC das Passende hat
@@ -89,10 +104,95 @@ def complete_order(order: list[str]) -> list[str]:
     return known
 
 
+def _unique(keys) -> list[str]:
+    seen: list[str] = []
+    for key in keys:
+        if key not in seen:
+            seen.append(key)
+    return seen
+
+
+def top_zones(profile: dict) -> dict[str, list[str]]:
+    """Welche Module links, in der Mitte und rechts stehen. Jedes Modul steht in genau einem Bereich; was weder in
+    top_left noch in top_center steht, landet rechts in der Reihenfolge von top_order. Alte Profile ohne die beiden
+    Listen behalten so ihre Symbole rechts in gleicher Reihenfolge."""
+    left = _unique(key for key in profile.get("top_left", ["user", "workspaces"]) or [] if key in TOP_ITEMS)
+    center = _unique(key for key in profile.get("top_center", [MIDDLE]) or []
+                     if key == MIDDLE or (key in TOP_ITEMS and key not in left))
+    if MIDDLE not in center:
+        center.insert(0, MIDDLE)
+    right = [key for key in complete_order(profile.get("top_order") or []) if key not in left and key not in center]
+    return {"left": left, "center": center, "right": right}
+
+
+def zone_fields(zones: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Die Profil-Felder zu einer Aufteilung (Umkehrung von top_zones)."""
+    return {"top_left": list(zones["left"]), "top_center": list(zones["center"]), "top_order": list(zones["right"])}
+
+
+def store_zones(config, key: str | None, zones: dict[str, list[str]]) -> bool:
+    """Speichert eine Aufteilung ins Profil. Nur die letzte Änderung meldet sich: Die Leisten sollen keinen halben
+    Zwischenstand einsortieren, in dem ein Modul kurz an einem alten Platz auftaucht."""
+    current = zone_fields(top_zones(config.monitor(key)))
+    changes = [(field, value) for field, value in zone_fields(zones).items() if value != current[field]]
+    if not changes:
+        return False
+    blocked = config.blockSignals(True)
+    try:
+        for field, value in changes[:-1]:
+            config.set_monitor(key, field, value)
+    finally:
+        config.blockSignals(blocked)
+    config.set_monitor(key, *changes[-1])
+    return True
+
+
+def center_layout(total: int, left_end: int, right_start: int, widths: list[int], middle: int,
+                  spacing: int = 4, margin: int = 8) -> tuple[list[int | None], int]:
+    """Plätze (x) der Module in der Mitte und die Breite, die die Uhr bzw. der Titel (Index `middle`) bekommt.
+
+    Die Uhr steht genau in der Bildschirmmitte, solange links und rechts Platz ist; sonst rückt die Gruppe zur Seite.
+    Reicht der Platz zwischen den Bereichen links und rechts gar nicht, wird erst der Titel schmaler, dann fallen Module
+    von außen weg (None). So überlappt nichts, auch nicht auf kleinen Bildschirmen."""
+    room_left, room_right = left_end + margin, right_start - margin
+    room = max(0, room_right - room_left)
+    kept = [index for index, width in enumerate(widths) if width > 0 or index == middle]
+
+    def span(indices) -> int:
+        shown = [widths[index] for index in indices if widths[index] > 0]
+        return sum(shown) + spacing * max(0, len(shown) - 1)
+
+    mid_width = widths[middle]
+    while span(kept) > room and any(index != middle for index in kept):
+        modules = [index for index in kept if index != middle]
+        # das Modul am weitesten von der Uhr weg zuerst, bei Gleichstand das rechte
+        far = max(modules, key=lambda index: (abs(index - middle), index))
+        kept.remove(far)
+    if span(kept) > room:
+        mid_width = room
+    sizes = {index: (mid_width if index == middle else widths[index]) for index in kept}
+    before = [index for index in kept if index < middle and sizes[index] > 0]
+    after = [index for index in kept if index > middle and sizes[index] > 0]
+    before_width = sum(sizes[index] + spacing for index in before)
+    group = sum(sizes[index] for index in kept if sizes[index] > 0) + spacing * max(0, len([i for i in kept if sizes[i] > 0]) - 1)
+    # ohne Uhr und Titel steht die ganze Gruppe mittig, sonst die Uhr selbst
+    start = total // 2 - mid_width // 2 - before_width if mid_width > 0 else total // 2 - group // 2
+    start = max(room_left, min(start, room_right - group))
+    positions: list[int | None] = [None] * len(widths)
+    x = start
+    for index in kept:
+        positions[index] = x
+        if sizes[index] > 0:
+            x += sizes[index] + spacing
+    return positions, mid_width
+
+
 OUTPUT_ROWS = 7
 TOP_GLIDE_MS = 170
+CENTER_CATCH = 24  # so weit neben der Mitte zählt ein gezogenes Modul noch zur Mitte
+TEXT_MAX = 240  # breiter wird der eigene Text nicht, der Rest wird mit … gekürzt
 # Rechtsklick öffnet bei diesen Symbolen dasselbe wie ein Linksklick (Bluetooth hat ein eigenes Rechtsklick-Ziel)
-RIGHT_CLICK_OPENS = ("tray", "cloud", "mic", "network", "battery", "volume", "project", "quick", "nova", "bell")
+RIGHT_CLICK_OPENS = ("tray", "cloud", "mic", "network", "battery", "volume", "project", "quick", "nova", "bell", "weather")
 
 
 class MicPopup(PopupPanel):
@@ -273,6 +373,62 @@ def _wifi_ssid() -> str:
     return ""
 
 
+class WeatherPopup(PopupPanel):
+    """Kleine Vorhersage für die nächsten Tage, aufgeklappt am Wetter-Modul der Topbar."""
+
+    def __init__(self, ctx, theme_name: str):
+        super().__init__(ctx, theme_name)
+        self.setFixedWidth(280)
+        self.title = QLabel(objectName="PanelTitle")
+        self.now = QLabel(objectName="MediaTitle")
+        self.detail = QLabel(objectName="Muted")
+        self.detail.setWordWrap(True)
+        self.days = QVBoxLayout()
+        self.days.setSpacing(4)
+        button = QPushButton("Ort ändern", objectName="Secondary")
+        button.clicked.connect(lambda: (self.close(), ctx.open_settings_at("Topbar")))
+        self.body.addWidget(self.title)
+        self.body.addWidget(self.now)
+        self.body.addWidget(self.detail)
+        self.body.addLayout(self.days)
+        self.body.addWidget(button)
+
+    def refresh(self, state: dict) -> None:
+        forecast = state.get("forecast")
+        self.title.setText(state.get("place") or "Wetter")
+        while self.days.count():
+            row = self.days.takeAt(0)
+            layout = row.layout()
+            while layout is not None and layout.count():
+                widget = layout.takeAt(0).widget()
+                if widget is not None:
+                    widget.deleteLater()
+        if not forecast:
+            self.now.setText("")
+            self.now.setVisible(False)
+            self.detail.setText({"off": "Lege in den Einstellungen einen Ort fest.", "loading": "Wetter wird geladen …",
+                                 "missing": "Diesen Ort gibt es bei Open-Meteo nicht."}.get(state.get("status"),
+                                                                                         "Das Wetter ist gerade nicht abrufbar."))
+            return
+        symbol, text = weather.describe(forecast["code"], forecast["day"])
+        self.now.setVisible(True)
+        self.now.setText(f"{symbol}  {weather.format_temp(forecast['temp'])}")
+        stamp = QDateTime.fromSecsSinceEpoch(int(state.get("time") or 0)).toString("HH:mm")
+        self.detail.setText(f"{text} · Stand {stamp}")
+        for index, (date, code, high, low) in enumerate(forecast["days"]):
+            row = QHBoxLayout()
+            day = QDate.fromString(date, "yyyy-MM-dd")
+            name = QLabel("Heute" if index == 0 else QLocale().toString(day, "dddd"), objectName="MenuRowLabel")
+            icon = QLabel(weather.describe(code)[0])
+            icon.setToolTip(weather.describe(code)[1])
+            temps = QLabel(f"{weather.format_temp(high)} / {weather.format_temp(low)}", objectName="Muted")
+            temps.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(name, 1)
+            row.addWidget(icon)
+            row.addWidget(temps)
+            self.days.addLayout(row)
+
+
 class VolumeButton(IconButton):
     """Mausrad regelt die Lautstärke direkt, ohne das Popup zu öffnen."""
 
@@ -317,16 +473,21 @@ class TopBar(BarWindow):
         self.user.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.user.setToolTip("Benutzer")
         self.user.clicked.connect(self._user_clicked)
-        self.workspaces = QHBoxLayout()
+        self.workspace_box = QWidget(self.root)
+        self.workspaces = QHBoxLayout(self.workspace_box)
+        self.workspaces.setContentsMargins(0, 0, 0, 0)
         self.workspaces.setSpacing(2)
-        row.addWidget(self.user)
-        row.addLayout(self.workspaces)
+        self.left_row = QHBoxLayout()  # Bereich links; die Module darin stellt _arrange_items hinein
+        self.left_row.setSpacing(2)
+        row.addLayout(self.left_row)
         row.addStretch(1)
 
         # Liegt über der Leiste statt in der Zeile: Sonst schieben die Symbole rechts den Text aus der Mitte.
         self.center = QLabel(self.root, objectName="CenterLabel")
         self.center.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._center_full = ""  # ungekürzter Text der Mitte; _place_center kürzt, wenn der Platz nicht reicht
+        self._center_span = (0, 0)
         OpensCalendar(ctx, self.center)  # steht die Uhr in der Mitte, öffnet ein Klick darauf den Kalender
 
         self.chevron = IconButton(G.CHEVRON_UP, "Versteckte Symbole")
@@ -374,14 +535,23 @@ class TopBar(BarWindow):
         self.bell = IconButton(G.BELL, "Benachrichtigungen")
         self.bell.clicked.connect(lambda: ctx.notification_panel.open_on(self.bar_screen))
         self.bell_count = QLabel(objectName="ClockDate")
+        # Module mit Text: CPU, RAM, Wetter und eigener Text
+        self.cpu = self._module_button("CPU-Auslastung", lambda: win_api.shell_open("taskmgr.exe"))
+        self.ram = self._module_button("RAM-Auslastung", lambda: win_api.shell_open("taskmgr.exe"))
+        self.weather = self._module_button("Wetter", self._show_weather)
+        self.custom_text = self._module_button("", None)
+        self._weather_popup: WeatherPopup | None = None
+        self._weather_service: weather.WeatherService | None = None
         self.status_row = QHBoxLayout()
         self.status_row.setSpacing(2)
         row.addLayout(self.status_row)
         self._items = {"tray": [self.chevron], "cloud": [self.cloud], "mic": [self.mic], "lang": [self.lang], "network": [self.network],
                        "bluetooth": [self.bluetooth], "battery": [self.battery, self.battery_level], "volume": [self.volume],
                        "project": [self.project], "snip": [self.snip],
-                       "quick": [self.focus_time, self.quick], "nova": [self.nova], "bell": [self.bell, self.bell_count]}
-        self._arranged: list[str] = []
+                       "quick": [self.focus_time, self.quick], "nova": [self.nova], "bell": [self.bell, self.bell_count],
+                       "user": [self.user], "workspaces": [self.workspace_box], "cpu": [self.cpu], "ram": [self.ram],
+                       "weather": [self.weather], "text": [self.custom_text], MIDDLE: [self.center]}
+        self._zones: dict[str, list[str]] = {}
         self._layout = (self.bar_size(), self.auto_hides())
         # Ohne Eltern wäre jedes Icon kurz ein eigenes kleines Fenster, sobald es vor dem Einsortieren sichtbar wird
         for widgets in self._items.values():
@@ -417,7 +587,7 @@ class TopBar(BarWindow):
 
     def set_theme_name(self, name: str) -> None:
         self._volume_popup = self._network_popup = self._quick_popup = self._window_popup = None  # entstehen neu
-        self._account_popup = self._mic_popup = None
+        self._account_popup = self._mic_popup = self._weather_popup = None
         super().set_theme_name(name)
 
     def on_meta_changed(self, meta: dict) -> None:
@@ -450,31 +620,51 @@ class TopBar(BarWindow):
         self.time_label.setVisible(self.option("clock_style") != "date")
         self.date_label.setVisible(self.option("clock_style") != "time")
 
-    def _arrange_items(self, order: list[str] | None = None, animate: bool = False) -> None:
-        order = complete_order(order if order is not None else self.option("top_order"))
-        if order == self._arranged:
+    def _arrange_items(self, zones: dict[str, list[str]] | None = None, animate: bool = False) -> None:
+        """Verteilt die Module auf links, Mitte und rechts. Links und rechts ordnen Layouts, die Mitte _place_center."""
+        zones = zones if zones is not None else top_zones(self.ctx.config.monitor(self.screen_id))
+        if zones == self._zones:
             return
-        before = {widget: widget.pos() for widgets in self._items.values() for widget in widgets if widget.isVisible()}
-        self._arranged = order
-        for item in order:
-            for widget in self._items[item]:
-                self.status_row.removeWidget(widget)
-                self.status_row.addWidget(widget)
-                if isinstance(widget, QAbstractButton) and widget.property("topDrag") is None:
-                    widget.setProperty("topDrag", True)
-                    widget.installEventFilter(self)  # mit der Maus verschiebbar, wie die Knöpfe der Taskbar
+        # was mangels Platz aus dem Bild geschoben war, soll nicht von dort hereinfliegen
+        before = {widget: widget.pos() for widgets in self._items.values() for widget in widgets
+                  if widget.isVisible() and widget.x() > -5000}
+        self._zones = zones
+        rows = {"left": self.left_row, "right": self.status_row}
+        for zone in ZONES:
+            for item in zones[zone]:
+                for widget in self._items[item]:
+                    # alle Module sind Kinder der Leiste: Umziehen in einen anderen Bereich hängt nichts um,
+                    # so bleibt beim Ziehen die Maus am Modul
+                    self.left_row.removeWidget(widget)
+                    self.status_row.removeWidget(widget)
+                    if zone in rows:
+                        rows[zone].addWidget(widget)
+                    if isinstance(widget, QAbstractButton) and widget.property("topDrag") is None:
+                        widget.setProperty("topDrag", True)
+                        widget.installEventFilter(self)  # mit der Maus verschiebbar, wie die Knöpfe der Taskbar
+        self.root.layout().activate()
+        self._place_center()
         if animate and duration_of(self.ctx.config):
-            self.root.layout().activate()
             held = self._items[self._top_drag][0] if self._top_drag else None
             for widget, old in before.items():
                 if widget is not held:
                     self._top_glide(widget, old)
 
-    # --- Symbole oben umstellen ---------------------------------------------------------------------
+    @property
+    def _arranged(self) -> list[str]:
+        """Die Symbole rechts in ihrer Reihenfolge (wie vor 4.8)."""
+        return self._zones.get("right", [])
+
+    # --- Module umstellen ---------------------------------------------------------------------------
     def _item_key(self, widget) -> str:
         if not isinstance(widget, QAbstractButton):
             return ""
+        if widget.parentWidget() is self.workspace_box:
+            return "workspaces"  # an jedem Arbeitsflächen-Knopf lässt sich die ganze Gruppe ziehen
         return next((key for key, widgets in self._items.items() if widget in widgets), "")
+
+    def _mover(self, key: str, watched: QWidget) -> QWidget:
+        return self.workspace_box if key == "workspaces" else watched
 
     def _top_glide(self, widget: QWidget, start: QPoint) -> None:
         end = widget.pos()
@@ -505,49 +695,201 @@ class TopBar(BarWindow):
             self._top_press = (key, event.globalPosition().toPoint())
         elif kind == QEvent.Type.MouseMove and self._top_press and self._top_press[0] == key:
             point = event.globalPosition().toPoint()
+            mover = self._mover(key, watched)
             if not self._top_drag and (point - self._top_press[1]).manhattanLength() >= QApplication.startDragDistance():
                 self._top_drag = key
-                self._top_grab = point - watched.mapToGlobal(QPoint(0, 0))
-                watched.raise_()
+                self._top_grab = point - mover.mapToGlobal(QPoint(0, 0))
+                mover.raise_()
                 watched.setDown(False)
             if self._top_drag:
-                self._drag_top(watched, point)
+                self._drag_top(mover, point)
                 return True
         elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             dragged = self._top_drag
             self._top_press = None
             if dragged:
-                self._finish_top(watched)
+                self._finish_top(self._mover(key, watched))
                 return True  # kein Klick nach dem Ziehen
         return super().eventFilter(watched, event)
+
+    def _zone_at(self, x: int) -> str:
+        """Bereich unter der Maus (x global): nahe der Mitte die Mitte, sonst die nähere Hälfte."""
+        local = self.root.mapFromGlobal(QPoint(x, 0)).x()
+        left, right = self._center_span
+        if left - CENTER_CATCH <= local <= right + CENTER_CATCH:
+            return "center"
+        return "left" if local < self.root.width() / 2 else "right"
 
     def _drag_top(self, widget: QWidget, point: QPoint) -> None:
         local = widget.parentWidget().mapFromGlobal(point - self._top_grab)
         widget.move(local.x(), widget.y())
         mine = widget.mapToGlobal(widget.rect().center()).x()
+        zone = self._zone_at(mine)
         centers = []
-        for key in self._arranged:
+        for key in self._zones.get(zone, []):
             if key == self._top_drag:
                 continue
-            shown = [w for w in self._items[key] if w.isVisible()]
+            shown = [w for w in self._items[key] if w.isVisible() and (key != MIDDLE or w.text())]
             if shown:
                 centers.append((key, shown[0].mapToGlobal(shown[0].rect().center()).x()))
         place = sum(mine > x for _key, x in centers)
         anchor = centers[place - 1][0] if place > 0 else None
-        order = [key for key in self._arranged if key != self._top_drag]
-        order.insert(order.index(anchor) + 1 if anchor else 0, self._top_drag)
-        if order != self._arranged:
+        zones = {name: [key for key in keys if key != self._top_drag] for name, keys in self._zones.items()}
+        zones[zone].insert(zones[zone].index(anchor) + 1 if anchor else 0, self._top_drag)
+        if zones != self._zones:
             held = widget.pos()
-            self._arrange_items(order, animate=True)
+            self._arrange_items(zones, animate=True)
             widget.move(held)  # bleibt unter der Maus, die anderen machen Platz
 
     def _finish_top(self, widget: QWidget) -> None:
         start = widget.pos()
         self._top_drag = ""
         self.root.layout().activate()
+        self._place_center()
         self._top_glide(widget, start)
-        if self._arranged != complete_order(self.option("top_order")):
-            self.ctx.config.set_monitor(self.screen_id, "top_order", list(self._arranged))
+        store_zones(self.ctx.config, self.screen_id, self._zones)
+
+    def _module_button(self, tip: str, clicked) -> QPushButton:
+        """Modul mit Text statt Symbol, im Stil der Sprachanzeige."""
+        button = QPushButton("", self.root, objectName="UserLabel")
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        if tip:
+            button.setToolTip(tip)
+        if clicked:
+            button.clicked.connect(clicked)
+        button.hide()
+        return button
+
+    def _side_edges(self) -> tuple[int, int]:
+        """Wo der Bereich links endet und der rechts (samt Uhr) beginnt."""
+        width = self.root.width()
+        if self.root.layout().geometry().width() != width:
+            return 0, width  # noch nie ausgelegt (Leiste nicht sichtbar): dann zählt die ganze Breite
+        held = self._items[self._top_drag][0] if self._top_drag else None
+        left_end, right_start = 0, width
+        for zone in ("left", "right"):
+            for key in self._zones.get(zone, []):
+                for widget in self._items[key]:
+                    if widget.isHidden() or widget is held:
+                        continue
+                    if zone == "left":
+                        left_end = max(left_end, widget.geometry().right())
+                    else:
+                        right_start = min(right_start, widget.x())
+        if not self.clock.isHidden():
+            right_start = min(right_start, self.clock.x())
+        return left_end, right_start
+
+    def _place_center(self) -> None:
+        """Mitte: Uhr oder Titel genau in der Bildschirmmitte, die Module der Mitte davor und dahinter."""
+        if self._center_full and self.center.text() != self._center_full:
+            self.center.setText(self._center_full)
+        held = self._items[self._top_drag][0] if self._top_drag else None
+        widgets = [widget for key in self._zones.get("center", [MIDDLE]) for widget in self._items[key]]
+        middle = widgets.index(self.center)
+        widths = []
+        for widget in widgets:
+            if widget is self.center:
+                widths.append(widget.sizeHint().width() if widget.text() else 0)
+            else:
+                widths.append(0 if widget.isHidden() or widget is held else widget.sizeHint().width())
+        left_end, right_start = self._side_edges()
+        positions, label_width = center_layout(self.root.width(), left_end, right_start, widths, middle)
+        height = self.root.height()
+        if label_width < widths[middle]:
+            source = self._center_full or self.center.text()
+            self.center.setText(self.center.fontMetrics().elidedText(source, Qt.TextElideMode.ElideRight, label_width))
+        span = []
+        for widget, x, width in zip(widgets, positions, widths):
+            if widget is held:
+                continue
+            if widget is self.center:
+                widget.setGeometry(x if x is not None else 0, 0, label_width, height)
+            elif x is None:
+                widget.move(-10000, widget.y())  # kein Platz: aus dem Bild, statt etwas zu überdecken
+                continue
+            elif width:
+                size = widget.sizeHint()
+                size_h = min(size.height(), height)
+                widget.setGeometry(x, (height - size_h) // 2, width, size_h)
+            if x is not None and (width or widget is self.center):
+                span.append((x, x + (label_width if widget is self.center else width)))
+        if span and any(right > left for left, right in span):
+            self._center_span = (min(left for left, _ in span), max(right for _, right in span))
+        else:
+            self._center_span = (self.root.width() // 2 - 40, self.root.width() // 2 + 40)
+
+    def shows_weather(self) -> bool:
+        return bool(self.option("show_weather"))
+
+    def _apply_modules(self) -> None:
+        """Sichtbarkeit und Inhalt der Text-Module (CPU, RAM, Wetter, eigener Text)."""
+        self.cpu.setVisible(self.option("show_cpu"))
+        self.ram.setVisible(self.option("show_ram"))
+        text = (self.option("top_text") or "").strip()
+        self.custom_text.setVisible(self.option("show_top_text") and bool(text))
+        shown = self.custom_text.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, TEXT_MAX)
+        if self.custom_text.text() != shown:
+            self.custom_text.setText(shown)
+        self.custom_text.setToolTip(text if shown != text else "")
+        self.weather.setVisible(self.shows_weather())
+        if self.shows_weather():
+            if self._weather_service is None:
+                self._weather_service = weather.service(self.ctx)
+                self._weather_service.changed.connect(self._update_weather)
+            self._weather_service.start()
+            self._update_weather(self._weather_service.state)
+        self._update_load(self._state)
+
+    def _update_load(self, state: dict) -> None:
+        """CPU und RAM aus der Statusabfrage, die ohnehin jede Sekunde läuft; kein eigener Takt."""
+        for button, value, name in ((self.cpu, state.get("cpu"), "CPU"), (self.ram, state.get("ram"), "RAM")):
+            if button.isHidden() or value is None:
+                continue
+            text = f"{name} {round(value)}%"
+            if button.text() != text:
+                button.setText(text)
+                # wächst nur: sonst wackeln die Nachbarn, wenn die Zahl mal ein-, mal zweistellig ist
+                button.setMinimumWidth(max(button.minimumWidth(), button.sizeHint().width()))
+        if not self.ram.isHidden() and state.get("ram_total"):
+            used, total = state.get("ram_used", 0) / 2 ** 30, state["ram_total"] / 2 ** 30
+            self.ram.setToolTip(f"Arbeitsspeicher: {used:.1f} von {total:.1f} GB belegt")
+        if not self.cpu.isHidden() and state.get("cpu") is not None:
+            self.cpu.setToolTip(f"Prozessor: {round(state['cpu'])} % ausgelastet")
+
+    def _update_weather(self, state: dict) -> None:
+        if not isValid(self):
+            return
+        forecast = state.get("forecast")
+        status = state.get("status")
+        if forecast:
+            symbol, text = weather.describe(forecast["code"], forecast["day"])
+            label = f"{symbol} {weather.format_temp(forecast['temp'])}"
+            tip = f"{state.get('place') or translate('Wetter')}: {translate(text)}"  # Ortsname bleibt, wie er ist
+        elif status == "off":
+            label, tip = "Wetter", "Ort für das Wetter in den Einstellungen festlegen"
+        elif status == "loading":
+            label, tip = "…", "Wetter wird geladen"
+        elif status == "missing":
+            label, tip = "Ort?", "Ort nicht gefunden"
+        else:
+            label, tip = "–", "Das Wetter ist gerade nicht abrufbar."
+        if self.weather.text() != label:
+            self.weather.setText(label)
+        self.weather.setToolTip(tip)
+        if self._weather_popup is not None and self._weather_popup.isVisible():
+            self._weather_popup.refresh(state)
+        self._place_center()
+
+    def _show_weather(self) -> None:
+        service = self._weather_service
+        if service is None or service.state.get("status") == "off":
+            self.ctx.open_settings_at("Topbar")
+            return
+        if self._weather_popup is None:
+            self._weather_popup = WeatherPopup(self.ctx, self.theme_name)
+        self._weather_popup.toggle_at(self.weather, lambda: self._weather_popup.refresh(service.state))
 
     def _show_cloud(self) -> None:
         running = bool(self._state.get("cloud"))
@@ -585,6 +927,7 @@ class TopBar(BarWindow):
             self.snip.setVisible(self.option("show_snip"))
             self._update_language()
             self._apply_items()
+            self._apply_modules()
             self._show_cloud()
             self._arrange_items()
             self._arrange_clock()
@@ -642,19 +985,17 @@ class TopBar(BarWindow):
         if self.center.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) == clock_here:
             self.center.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not clock_here)
         if clock_here:
-            self.center.setText(format_center(QDateTime.currentDateTime(), self.option("clock_seconds"), self.option("clock_style")))
+            text = format_center(QDateTime.currentDateTime(), self.option("clock_seconds"), self.option("clock_style"))
         elif mode == "title":
             # Nur dort, wo das Fenster liegt: Der Titel gehört nicht auf die anderen Bildschirme.
             here = win_api.foreground_on(native_rect(self.bar_screen))
             title = win_api.foreground_title() if here else ""
-            self.center.setText(self.center.fontMetrics().elidedText(title, Qt.TextElideMode.ElideMiddle, 520))
+            text = self.center.fontMetrics().elidedText(title, Qt.TextElideMode.ElideMiddle, 520)
         else:
-            self.center.clear()
+            text = ""
+        self._center_full = text
+        self.center.setText(text)
         self._place_center()
-
-    def _place_center(self) -> None:
-        width = self.center.sizeHint().width()
-        self.center.setGeometry((self.root.width() - width) // 2, 0, width, self.root.height())
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -662,6 +1003,7 @@ class TopBar(BarWindow):
 
     def update_status(self, state: dict) -> None:
         self._state = state
+        self._update_load(state)
         users = state["mic"]
         set_prop(self.mic, "active", bool(users))
         set_prop(self.mic, "off", not users)
@@ -699,6 +1041,7 @@ class TopBar(BarWindow):
         while self.workspaces.count():
             self.workspaces.takeAt(0).widget().deleteLater()
         count, current = desktops
+        self._chips_ready(visible and count >= 2)
         if not visible or count < 2:  # bei nur einem Desktop gibt es nichts zu wechseln
             return
         for index in range(count):
@@ -707,7 +1050,14 @@ class TopBar(BarWindow):
             chip.setProperty("current", index == current)
             chip.setToolTip(f"Arbeitsfläche {index + 1}")
             chip.clicked.connect(lambda _=False, i=index: win_api.switch_virtual_desktop(i - current))
+            chip.installEventFilter(self)  # an den Knöpfen lässt sich die Gruppe verschieben
             self.workspaces.addWidget(chip)
+
+    def _chips_ready(self, shown: bool) -> None:
+        """Ohne Knöpfe nimmt die Gruppe keinen Platz ein; die Mitte rückt nach."""
+        if self.workspace_box.isHidden() == shown:
+            self.workspace_box.setVisible(shown)
+            QTimer.singleShot(0, self._place_center)
 
     def _user_clicked(self) -> None:
         """Oben links: Benutzer-Bereich (Standard) oder wie früher gleich die offenen Fenster."""
