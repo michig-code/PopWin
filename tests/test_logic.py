@@ -11230,6 +11230,49 @@ class OverloadHint(unittest.TestCase):
         window.close()
 
 
+class EqualizerFiles(unittest.TestCase):
+    def test_render_preamp_and_bands(self):
+        from core import equalizer
+        text = equalizer.render([6, 5, 4, 2, 0, 0, 0, 0, 0, -3])
+        self.assertIn("Preamp: -6 dB", text)
+        self.assertIn("GraphicEQ: 32 6; 64 5; 125 4; 250 2; 500 0;", text)
+        self.assertTrue(text.rstrip().endswith("16000 -3"))
+        flat = equalizer.render([6] * 10, enabled=False)
+        self.assertIn("Preamp: 0 dB", flat)
+        self.assertNotIn(" 6;", flat)
+
+    def test_gains_are_cleaned(self):
+        from core import equalizer
+        self.assertEqual(equalizer.clean_gains([99, -99, "x", None, 1.26]) + [], [12, -12, 0, 0, 1.5, 0, 0, 0, 0, 0])
+        self.assertEqual(equalizer.auto_preamp([-3] * 10), 0)
+
+    def test_include_added_once_and_rest_kept(self):
+        from core import equalizer
+        original = b"Preamp: -2 dB\r\nChannel: L"
+        first = equalizer.with_include(original)
+        self.assertTrue(first.startswith(original))
+        self.assertTrue(first.endswith(b"Include: popwin.txt\r\n"))
+        self.assertIsNone(equalizer.with_include(first))
+
+    def test_apply_files(self):
+        from core import equalizer
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "config.txt").write_text("Preamp: -1 dB\n")
+            equalizer.apply_files(folder, equalizer.PRESETS["Bass"], True)
+            equalizer.apply_files(folder, equalizer.PRESETS["Bass"], True)
+            self.assertEqual((folder / "config.txt").read_text().count("Include: popwin.txt"), 1)
+            self.assertIn("Preamp: -6 dB", (folder / "popwin.txt").read_text())
+
+    def test_installer_check(self):
+        from core import equalizer
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "x.exe"
+            fake.write_bytes(b"nicht der Installer")
+            self.assertFalse(equalizer.verify_installer(fake))
+        self.assertEqual(len(equalizer.INSTALLER_SHA256), 64)
+
+
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
         loader = unittest.defaultTestLoader
