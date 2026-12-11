@@ -17,8 +17,6 @@ class Feature:
 
 
 BIG_FEATURES: tuple[Feature, ...] = (
-    Feature("4.8-equalizer", "equalizer.enabled", "Equalizer",
-            "Klang für den ganzen PC einstellen, mit Presets. Braucht Equalizer APO, PopWin hilft beim Installieren."),
     Feature("4.8-fps-overlay", "fps_overlay.enabled", "FPS-Overlay in Spielen",
             "Zeigt FPS, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft."),
     Feature("4.8-games", "game_library.enabled", "Spiele-Bibliothek",

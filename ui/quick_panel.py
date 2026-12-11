@@ -9,7 +9,6 @@ from core import quick_settings as qs
 from core import i18n, win_api
 from core.brightness import BrightnessWorker
 from ui.audio_outputs import AudioDevices
-from ui.equalizer_page import QuickEqualizer
 from ui.base import G, IconButton, PopupPanel, glyph_icon
 
 FOCUS_MINUTES = (15, 25, 45, 60)
@@ -86,10 +85,6 @@ class QuickPanel(PopupPanel):
         self.outputs.failed.connect(self.outputs_title.setText)
         self.body.addWidget(self.outputs_title)
         self.body.addWidget(self.outputs)
-        self.equalizer = QuickEqualizer(ctx)
-        self.body.addWidget(self.equalizer)
-        ctx.equalizer.status_changed.connect(self.equalizer.refresh)
-        ctx.config.changed.connect(lambda key: key.startswith("equalizer.") and self.equalizer.refresh())
 
         self.focus_title = QLabel("Fokus-Timer", objectName="PanelTitle")
         self.focus_hint = QLabel("Stellt Benachrichtigungen für die gewählte Zeit stumm.", objectName="Muted")
@@ -145,7 +140,6 @@ class QuickPanel(PopupPanel):
     def show_at(self, anchor) -> None:
         self.outputs_title.setText("Audiogeräte")
         self.outputs.refresh()
-        self.equalizer.refresh()
         if self.ctx.config.get("brightness.enabled", True):
             self._brightness.read()  # kommt nach wenigen hundert Millisekunden, das Fenster wächst dann mit
         else:

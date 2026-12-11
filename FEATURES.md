@@ -42,11 +42,10 @@
 62. **Immer im Vordergrund** per Rechtsklick auf den Task und Tastenkürzel.
 63. **Badges aus dem Fenstertitel** und **Fortschritt im Task** (Windows 11, aus der Windows-Taskleiste).
 64. **Topbar-Module:** links, Mitte, rechts frei verschieben; CPU, RAM, Wetter (Open-Meteo), eigener Text.
-65. **Equalizer** über Equalizer APO: 10 Bänder, Presets, Schnellzugang, Installation auf Wunsch.
-66. **Musik-Verlauf** in der Player-Karte und als Widget.
-67. **Spiele-Bibliothek:** Steam, Epic, GOG und eigene Spiele, Start über Home-Menü und Suche.
-68. **FPS- und Leistungs-Overlay** mit PresentMon.
-69. **Neue Funktionen nach Updates einzeln wählen.**
+65. **Musik-Verlauf** in der Player-Karte und als Widget.
+66. **Spiele-Bibliothek:** Steam, Epic, GOG und eigene Spiele, Start über Home-Menü und Suche.
+67. **FPS- und Leistungs-Overlay** mit PresentMon.
+68. **Neue Funktionen nach Updates einzeln wählen.**
 
 ## Ideen für später
 

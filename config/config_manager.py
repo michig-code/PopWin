@@ -105,8 +105,6 @@ DEFAULTS: dict[str, Any] = {
     "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
     # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
     "calendar": {"enabled": True, "appointments": True, "state": ""},
-    # Equalizer über Equalizer APO (core/equalizer.py): gains = 10 Bänder 32 Hz bis 16 kHz in dB, custom = eigene Presets
-    "equalizer": {"enabled": False, "preset": "Flach", "gains": [0.0] * 10, "custom": {}},
     "music_history": {"enabled": True},  # Musik-Verlauf (core/music_history.py), bleibt auf dem PC
     # Wetter in der Topbar (core/weather.py, Open-Meteo): city = eingegebener Ort; place, latitude, longitude und
     # found_for merkt PopWin nach der Ortssuche, damit nur einmal gesucht wird

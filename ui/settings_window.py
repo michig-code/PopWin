@@ -30,7 +30,6 @@ from core.theme_manager import NOVA_CLASSICS, THEME_DIR
 from ui.theme_page import ThemePage
 from ui.shortcut_page import ShortcutPage
 from ui.profile_page import ProfilePage
-from ui.equalizer_page import EqualizerPage
 from extensions import USER_FOLDER
 from ui import desktop_groups
 from ui.animation import animation_duration
@@ -150,8 +149,6 @@ PAGE_ALIASES: dict[str, str] = {
     "audio": "Audio",
     "ton": "Audio",
     "lautstärke": "Audio",
-    "equalizer": "Equalizer",
-    "klang": "Equalizer",
     "benachrichtigungen": "Benachrichtigungen",
     "notifications": "Benachrichtigungen",
     "notificaciones": "Benachrichtigungen",
@@ -687,7 +684,6 @@ class SettingsWindow(NativeWindow):
         tabs.addSection("System", G.CPU)
         tabs.addTab(self._display_page(), "Anzeige", G.DISPLAY, "Größe der Oberfläche von PopWin")
         tabs.addTab(self._audio_page(), "Audio", G.VOLUME, "Ausgabegerät und Lautstärke pro App")
-        tabs.addTab(self._equalizer_page(), "Equalizer", G.VOLUME, "Systemweiter Klang mit Equalizer APO, Presets")
         tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL, "Seite, Breite und Gruppierung")
         tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
         tabs.addTab(self._performance_page(), "Performance", G.CPU, "Leistungsstufe, Spielmodus, Windows entlasten")
@@ -1423,11 +1419,6 @@ class SettingsWindow(NativeWindow):
     def _profiles_page(self) -> Page:
         page = Page()
         self.profile_page = ProfilePage(self.ctx, page, self._check)
-        return page
-
-    def _equalizer_page(self) -> Page:
-        page = Page()
-        self.equalizer_page = EqualizerPage(self.ctx, page, self._check)
         return page
 
     def _shortcuts_page(self) -> Page:

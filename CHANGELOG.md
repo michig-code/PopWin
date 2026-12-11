@@ -4,7 +4,6 @@
 
 - **Spiele-Bibliothek:** Alle Spiele von Steam, Epic und GOG in einem eigenen Fenster mit Covern, Suche und „zuletzt gespielt“. Start über das Home-Menü oder die Suche, eigene Spiele lassen sich hinzufügen.
 - **FPS-Overlay:** Zeigt FPS, 1 % Low, Frametime, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft. Gemessen wird mit Intels PresentMon, das PopWin auf Wunsch lädt und einmal freigibt.
-- **Equalizer:** Stelle den Klang für den ganzen PC mit 10 Bändern und Presets ein, auch direkt in den Schnelleinstellungen. Dafür nutzt PopWin Equalizer APO und hilft beim Installieren.
 - **Musik-Verlauf:** PopWin merkt sich, welche Songs du gehört hast, mit Statistik für heute, die Woche und den Monat in der Player-Karte und als Widget.
 - **Topbar-Module:** Verschiebe Symbole frei zwischen links, Mitte und rechts. Neu dazu: CPU, RAM, Wetter mit Vorhersage und ein eigener Text.
 - **Immer im Vordergrund:** Halte ein Fenster per Rechtsklick auf den Task oder per Tastenkürzel über allen anderen.
