@@ -1,4 +1,7 @@
-"""Gemini im Hintergrund: Modell-Kette, Aktionsplanung, Fehleranalyse, Transkription."""
+"""KI im Hintergrund: Modell-Kette, Aktionsplanung, Fehleranalyse, Transkription.
+
+Ohne `provider` (oder mit Gemini) läuft alles über google-genai wie bisher; mit einem anderen Anbieter aus
+core/ai_providers.py gehen Text-Anfragen dorthin. Die Transkription bleibt bei Gemini."""
 from __future__ import annotations
 
 import json
@@ -34,8 +37,14 @@ _SKIP_MARKERS = ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "404", "NOT_
                  "DEADLINE_EXCEEDED", "500", "INTERNAL")
 
 
+def _other(provider) -> bool:
+    return provider is not None and provider.api != "gemini"
+
+
 def should_try_next(exc: Exception) -> bool:
     """Ausgeschöpft oder nicht erreichbar: Das nächste Modell der Kette kann helfen, ein falscher Key nicht."""
+    if hasattr(exc, "try_next"):
+        return bool(exc.try_next)
     text = str(exc)
     return any(marker in text for marker in _SKIP_MARKERS)
 
@@ -69,6 +78,15 @@ def normalize_tasks(data: dict) -> list[dict]:
 
 def friendly_error(exc: Exception) -> str:
     text = str(exc)
+    name = getattr(exc, "provider", "")
+    if name:  # ein anderer Anbieter als Gemini
+        if getattr(exc, "bad_key", False):
+            return f"Der {name} API-Key ist ungültig. Prüfe ihn unter Einstellungen → KI & Modelle."
+        if getattr(exc, "try_next", False):
+            return f"Kein Modell von {name} ist gerade erreichbar. Prüfe die Modelle unter Einstellungen → KI & Modelle."
+        if getattr(exc, "plain", False):  # schon ein Satz für den Host, etwa eine Ablehnung
+            return text
+        return f"{name} hat nicht geantwortet: {text[:160]}"
     if "API_KEY_INVALID" in text or "API key not valid" in text:
         return "Der Gemini API-Key ist ungültig. Prüfe ihn unter Einstellungen → Setup."
     if should_try_next(exc):
@@ -82,8 +100,11 @@ def client_for(api_key: str):
     return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
 
 
-def generate(api_key: str, models: list[str], contents, system: str) -> tuple[str, str]:
+def generate(api_key: str, models: list[str], contents, system: str, provider=None) -> tuple[str, str]:
     """Probiert die Kette der Reihe nach und gibt (Text, Modell) des ersten Erfolgs zurück."""
+    if _other(provider):
+        from core import ai_providers
+        return ai_providers.generate(provider, api_key, models, str(contents), system)
     from google.genai import types
     client = client_for(api_key)
     last: Exception | None = None
@@ -107,14 +128,26 @@ class GeminiWorker(QThread):
     done = Signal(int)
     model_used = Signal(int, str)
 
-    def __init__(self, request_id: int, api_key: str, models: list[str], prompt: str, parent=None):
+    def __init__(self, request_id: int, api_key: str, models: list[str], prompt: str, parent=None, provider=None):
         super().__init__(parent)
         self.request_id = request_id
         self.api_key = api_key
         self.models = models
         self.prompt = prompt
+        self.provider = provider
 
     def run(self) -> None:
+        if _other(self.provider):
+            from core import ai_providers
+            try:
+                ai_providers.generate(self.provider, self.api_key, self.models, self.prompt, SYSTEM_PROMPT,
+                                      on_text=lambda text: self.chunk.emit(self.request_id, text),
+                                      on_model=lambda model: self.model_used.emit(self.request_id, model))
+                self.done.emit(self.request_id)
+            except Exception as exc:
+                log.warning("%s-Fehler: %s", self.provider.name, str(exc)[:160])
+                self.failed.emit(self.request_id, friendly_error(exc))
+            return
         from google.genai import types
         client = client_for(self.api_key)
         last: Exception | None = None
@@ -145,17 +178,19 @@ class PlanWorker(QThread):
     planned = Signal(int, dict, str)
     failed = Signal(int, str)
 
-    def __init__(self, request_id: int, api_key: str, models: list[str], prompt: str, catalog: str, parent=None):
+    def __init__(self, request_id: int, api_key: str, models: list[str], prompt: str, catalog: str, parent=None,
+                 provider=None):
         super().__init__(parent)
         self.request_id = request_id
         self.api_key = api_key
         self.models = models
         self.prompt = prompt
         self.catalog = catalog
+        self.provider = provider
 
     def run(self) -> None:
         try:
-            text, model = generate(self.api_key, self.models, self.prompt, PLAN_PROMPT + self.catalog)
+            text, model = generate(self.api_key, self.models, self.prompt, PLAN_PROMPT + self.catalog, self.provider)
             data = parse_json(text)
             self.planned.emit(self.request_id, {"answer": str(data.get("antwort") or ("" if data else text)),
                                                 "tasks": normalize_tasks(data)}, model)

@@ -12,6 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
+from core.ai_providers import default_models as _ai_models
 from core.paths import DATA_DIR
 
 log = logging.getLogger(__name__)
@@ -271,6 +272,11 @@ DEFAULTS: dict[str, Any] = {
         "allow_screen": True,
         "allow_input": False,
         "models": "gemini-3.5-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite",
+    },
+    "ai": {  # welcher KI-Anbieter Suche und Nova antwortet (core/ai_providers.py); die Keys liegen im Anmeldespeicher
+        "search_provider": "gemini",
+        "nova_provider": "gemini",
+        "models": _ai_models(),  # Anbieter -> {"search": Kette, "nova": Kette}; Gemini nutzt launcher.search_models und nova.models
     },
     "shell": {"hide_native_taskbar": True, "saved_taskbar_state": None},
     "updates": {"auto_check": True, "skipped": "", "seen": "", "features_seen": []},  # seen: Version, deren „Was ist neu“ schon lief; features_seen: core/new_features.py

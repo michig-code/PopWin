@@ -1,8 +1,9 @@
 """Steuerung des nativ in PopWin integrierten Nova-Chats.
 
 Nova läuft direkt im selben Prozess als nativer PySide6-Bestandteil von PopWin
-und benötigt außer dem Gemini-API-Key keine externen Laufzeitkomponenten;
-fehlt der Key, weist der Chat direkt darauf hin.
+und benötigt außer dem API-Key des gewählten Anbieters (Gemini, OpenAI, Claude … siehe core/ai_providers.py)
+keine externen Laufzeitkomponenten; fehlt der Key, weist der Chat direkt darauf hin. Stimme, Gemini Live und das
+Schachbrett-Lesen laufen immer über Gemini.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from datetime import datetime
 import shiboken6
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
-from core import ai_actions, nova_brain, nova_tools
+from core import ai_actions, ai_providers, nova_brain, nova_tools
 from core.nova_artifacts import ArtifactStore
 from core.nova_watch import ArtifactWatcher
 from core.gemini_client import client_for, friendly_error, should_try_next
@@ -42,15 +43,16 @@ class Summarizer(QThread):
     done = Signal(str, int, str)
 
     def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None,
-                 system: str = ""):
+                 system: str = "", provider=None):
         super().__init__(parent)
         self.key, self.models, self.prompt, self.chat_id, self.end = key, models, prompt, chat_id, end
         self.system = system  # leer: zusammenfassen; sonst etwa: Titel für den Chat ausdenken
+        self.provider = provider
 
     def run(self) -> None:
         try:
             from core.gemini_client import generate
-            text, _model = generate(self.key, self.models, self.prompt, self.system or SUMMARY_PROMPT)
+            text, _model = generate(self.key, self.models, self.prompt, self.system or SUMMARY_PROMPT, self.provider)
         except Exception as exc:  # ohne Zusammenfassung kürzt Nova wie bisher einfach von vorn
             log.info("Chat nicht zusammengefasst: %s", exc)
             text = ""
@@ -127,6 +129,7 @@ class NovaTurn(QThread):
         self.nova = nova
         self.key = key
         self.contents = contents
+        self.provider = nova.provider()
         self.cancelled = False
         self.discarded = False  # der Chat wurde geleert, nichts davon soll mehr erscheinen
         self.answer = ""
@@ -151,16 +154,21 @@ class NovaTurn(QThread):
             log.warning("Nova: %s", str(exc)[:200])
             self.failed.emit(friendly_error(exc))
 
-    def _settings(self):
-        from google.genai import types
+    def _system(self) -> str:
         nova = self.nova
         allowed = nova.ctx.config.get("nova")
-        return types.GenerateContentConfig(
-            system_instruction=nova_brain.system_prompt(nova.memory.as_prompt() if allowed["allow_memory"] else "", datetime.now(),
-                                                        nova.artifacts.as_prompt(), nova_brain.active_persona(allowed)),
-            tools=nova_tools.declarations(allowed))
+        return nova_brain.system_prompt(nova.memory.as_prompt() if allowed["allow_memory"] else "", datetime.now(),
+                                        nova.artifacts.as_prompt(), nova_brain.active_persona(allowed))
+
+    def _settings(self):
+        from google.genai import types
+        return types.GenerateContentConfig(system_instruction=self._system(),
+                                           tools=nova_tools.declarations(self.nova.ctx.config.get("nova")))
 
     def _converse(self) -> None:
+        if self.provider.api != "gemini":
+            self._converse_other()
+            return
         from google.genai import types
         client = client_for(self.key)
         settings = self._settings()
@@ -180,6 +188,52 @@ class NovaTurn(QThread):
             if self.cancelled:
                 return
         self.failed.emit("Das waren zu viele Schritte auf einmal. Ich habe hier angehalten.")
+
+    def _converse_other(self) -> None:
+        """Dasselbe Gespräch mit OpenAI, Claude, Grok und Co.: Der Verlauf bleibt im Gemini-Format, die Anfrage
+        übersetzt ai_providers.ChatSession."""
+        from google.genai import types
+        session = ai_providers.ChatSession(self.provider, self.key, self._system(),
+                                           nova_tools.declarations(self.nova.ctx.config.get("nova")), self.contents)
+        models = self.nova.models()
+        for _step in range(MAX_STEPS):
+            reply, models = self._answer_other(session, models)
+            if self.cancelled:
+                return
+            if not reply.text and not reply.calls:
+                self.failed.emit("Darauf kam keine Antwort. Versuch es bitte noch einmal.")
+                return
+            parts = [types.Part(text=reply.text)] if reply.text else []
+            parts += [types.Part(function_call=types.FunctionCall(id=call.id, name=call.name, args=call.args))
+                      for call in reply.calls]
+            self.contents.append(types.Content(role="model", parts=parts))
+            session.add_reply(reply)
+            if not reply.calls:
+                return
+            results = [part for call in reply.calls for part in self._use_tool(call)]
+            self.contents.append(types.Content(role="user", parts=results))
+            session.add_results(results)
+            if self.cancelled:
+                return
+        self.failed.emit("Das waren zu viele Schritte auf einmal. Ich habe hier angehalten.")
+
+    def _answer_other(self, session, models: list[str]):
+        last: Exception | None = None
+        for index, model in enumerate(models):
+            started = []
+
+            def show(chunk: str) -> None:
+                started.append(True)
+                self.answer += chunk
+                self.text.emit(chunk)
+            try:
+                return session.ask(model, show, lambda: self.cancelled), models[index:]
+            except Exception as exc:
+                last = exc
+                log.info("Nova: %s-Modell %s fällt aus: %s", self.provider.name, model, str(exc)[:160])
+                if started or not should_try_next(exc):
+                    break
+        raise last or RuntimeError("Keine Modelle eingestellt")
 
     def _answer(self, client, settings, models: list[str]) -> tuple[list, list[str]]:
         """Liefert die Antwort und die Kette ab dem Modell, das geantwortet hat: Es bleibt für den Rest der Nachricht."""
@@ -225,6 +279,9 @@ class NovaTurn(QThread):
     def _use_tool(self, call) -> list:
         from google.genai import types
         name, arguments = call.name, dict(call.args or {})
+        if "_invalid" in arguments:  # die Argumente kamen kaputt an: nichts ausführen, Nova soll es neu versuchen
+            return [types.Part(function_response=types.FunctionResponse(
+                id=call.id, name=name, response={"ok": False, "result": arguments["_invalid"]}))]
         toolbox = self.nova.toolbox
         settings = self.nova.ctx.config.get("nova")
         tool = nova_tools.BY_NAME.get(name)
@@ -442,15 +499,27 @@ class NovaController(QObject):
     def toggle(self) -> None:
         self.ctx.nova_panel.toggle()
 
-    def api_key(self) -> str:
-        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden."""
+    def provider(self) -> ai_providers.Provider:
+        """Wer Nova antwortet: Gemini oder ein anderer Anbieter aus den Einstellungen (KI & Modelle)."""
+        return ai_providers.chosen(self.ctx.config, "nova")
+
+    def gemini_key(self) -> str:
+        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden. Stimme und Schach brauchen ihn."""
         return self.ctx.config.api_key(NOVA_KEY) or self.ctx.config.api_key()
 
+    def api_key(self) -> str:
+        provider = self.provider()
+        return self.gemini_key() if provider.api == "gemini" else ai_providers.key_for(self.ctx.config, provider)
+
     def save_key(self, key: str) -> bool:
-        return self.ctx.config.set_api_key(key.strip(), NOVA_KEY)
+        provider = self.provider()
+        return self.ctx.config.set_api_key(key.strip(), NOVA_KEY if provider.api == "gemini" else provider.key_user)
 
     def models(self) -> list[str]:
-        return [model.strip() for model in self.ctx.config.get("nova.models").split(",") if model.strip()]
+        return ai_providers.models_for(self.ctx.config, self.provider(), "nova")
+
+    def gemini_models(self) -> list[str]:
+        return ai_providers.models_for(self.ctx.config, ai_providers.provider(ai_providers.GEMINI), "nova")
 
     def _on_main(self, function):
         holder: list = []
@@ -509,8 +578,8 @@ class NovaController(QObject):
             return
         turn = NovaTurn(self, key, contents)
         self._silence()
-        if self.ctx.config.get("nova.speak"):
-            self.speech = LiveSpeech(key, self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
+        if self.ctx.config.get("nova.speak") and self.gemini_key():  # vorgelesen wird immer mit Gemini
+            self.speech = LiveSpeech(self.gemini_key(), self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
             self.speech.finished.connect(self.speech.deleteLater)
             turn.text.connect(self.speech.feed)
             self.speech.start()
@@ -518,7 +587,7 @@ class NovaController(QObject):
 
     def live_wanted(self) -> bool:
         settings = self.ctx.config.get("nova")
-        return bool(settings["speak"]) and settings["speak_engine"] == "live"
+        return bool(settings["speak"]) and settings["speak_engine"] == "live" and self.provider().api == "gemini"
 
     def _begin(self, turn: NovaTurn) -> None:
         turn.text.connect(self.text)
@@ -541,7 +610,10 @@ class NovaController(QObject):
             return
         if self.busy:
             return
-        key = self.api_key()
+        key = self.gemini_key()
+        if not key and self.provider().api != "gemini":
+            self.failed.emit("Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.")
+            return
         if not key:
             self.ctx.nova_panel.ask_for_key("")
             return
@@ -603,7 +675,7 @@ class NovaController(QObject):
         lines = [f"{'Host' if m['role'] == 'user' else 'Nova'}: {m['text']}" for m in chat["messages"][start:end]]
         before = chat.get("summary", "")
         prompt = (f"Bisherige Zusammenfassung:\n{before}\n\n" if before else "") + "Neue Nachrichten:\n" + "\n".join(lines)
-        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self)
+        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self, provider=self.provider())
         worker.done.connect(self._summarized)
         worker.finished.connect(worker.deleteLater)
         worker.start()
@@ -617,7 +689,8 @@ class NovaController(QObject):
             return
         speaker = self.persona()["name"]
         lines = [f"{'Host' if m['role'] == 'user' else speaker}: {m['text'][:600]}" for m in chat["messages"][:4]]
-        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT)
+        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT,
+                                          self.provider())
         worker.done.connect(self._named)
         worker.finished.connect(worker.deleteLater)
         worker.start()

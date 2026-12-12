@@ -1715,7 +1715,7 @@ class Nova(unittest.TestCase):
         for number in range(40):
             nova.log.add("user" if number % 2 == 0 else "nova", str(number))
         seen = []
-        fake = lambda key, models, prompt, system: seen.append(prompt) or ("Zusammenfassung", "m")
+        fake = lambda key, models, prompt, system, provider=None: seen.append(prompt) or ("Zusammenfassung", "m")
         with unittest.mock.patch("core.gemini_client.generate", fake), \
                 unittest.mock.patch.object(nova, "api_key", lambda: "key"):
             nova._summarize_later()
@@ -11522,6 +11522,139 @@ class FpsOverlayLogic(unittest.TestCase):
         self.assertEqual([name for name, _value in rows[1:]], ["CPU", "GPU"])
         self.assertIn("fps_overlay", __import__("core.shortcuts", fromlist=["ACTIONS"]).ACTIONS)
         self.assertFalse(DEFAULTS["fps_overlay"]["enabled"])
+
+
+class AiProviderTests(unittest.TestCase):
+    """Weitere KI-Anbieter (core/ai_providers.py): Verlauf übersetzen, Streams lesen, Fehler einordnen."""
+
+    @staticmethod
+    def _history():
+        from google.genai import types
+        return [
+            types.Content(role="user", parts=[types.Part(text="Wie spät ist es?")]),
+            types.Content(role="model", parts=[types.Part(text="Ich schaue nach."), types.Part(
+                function_call=types.FunctionCall(name="look_at_screen", args={}))]),
+            types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(
+                name="look_at_screen", response={"ok": True, "result": "Foto"})),
+                types.Part.from_bytes(data=b"\xff\xd8jpeg", mime_type="image/jpeg")]),
+            types.Content(role="model", parts=[types.Part(text="Es ist 12 Uhr.")]),
+        ]
+
+    @staticmethod
+    def _fake(lines):
+        class Response:
+            def __enter__(self):
+                return iter(line.encode() for line in lines)
+
+            def __exit__(self, *args):
+                return False
+        return lambda *args, **kwargs: Response()
+
+    def test_anthropic_history_pairs_tool_calls(self):
+        from core import ai_providers
+        messages = ai_providers.to_anthropic(self._history())
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant", "user", "assistant"])
+        call = messages[1]["content"][1]
+        result = messages[2]["content"][0]
+        self.assertEqual(call["type"], "tool_use")
+        self.assertEqual(result["type"], "tool_result")
+        self.assertEqual(result["tool_use_id"], call["id"])
+        self.assertEqual(messages[2]["content"][1]["type"], "image")
+
+    def test_chat_and_responses_history(self):
+        from core import ai_providers
+        openrouter, perplexity = ai_providers.provider("openrouter"), ai_providers.provider("perplexity")
+        chat = ai_providers.to_chat(self._history(), "System", openrouter)
+        self.assertEqual([m["role"] for m in chat], ["system", "user", "assistant", "tool", "user", "assistant"])
+        self.assertEqual(chat[3]["tool_call_id"], chat[2]["tool_calls"][0]["id"])
+        plain = ai_providers.to_chat(self._history(), "System", perplexity)  # ohne Werkzeuge: nur Text, abwechselnd
+        self.assertEqual([m["role"] for m in plain], ["system", "user", "assistant"])
+        self.assertIn("Es ist 12 Uhr.", plain[-1]["content"])
+        items = ai_providers.to_responses(self._history())
+        kinds = [item.get("type") or item["role"] for item in items]
+        self.assertEqual(kinds, ["user", "assistant", "function_call", "function_call_output", "user", "assistant"])
+        self.assertEqual(items[3]["call_id"], items[2]["call_id"])
+
+    def test_tool_schema_lowercase(self):
+        from core import ai_providers
+        specs = ai_providers.tool_specs([{"function_declarations": [{"name": "t", "description": "d", "parameters": {
+            "type": "OBJECT", "properties": {"x": {"type": "STRING"}}, "required": ["x"]}}, {"name": "u", "description": ""}]}])
+        self.assertEqual(specs[0]["parameters"]["properties"]["x"]["type"], "string")
+        self.assertEqual(specs[1]["parameters"], {"type": "object", "properties": {}})
+
+    def test_anthropic_stream_text_and_tool(self):
+        from core import ai_providers
+        lines = [
+            "event: content_block_start", 'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}', "",
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hallo"}}', "",
+            'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"list_windows","input":{}}}', "",
+            'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"a\\": "}}', "",
+            'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"1}"}}', "",
+            'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}', "",
+        ]
+        seen = []
+        with unittest.mock.patch.object(ai_providers, "_post", self._fake(lines)):
+            reply = ai_providers.stream_anthropic(ai_providers.provider("anthropic"), "k", "claude-opus-5-5", "S", [], [],
+                                                  seen.append, lambda: False)
+        self.assertEqual(reply.text, "Hallo")
+        self.assertEqual(seen, ["Hallo"])
+        self.assertEqual((reply.calls[0].id, reply.calls[0].name, reply.calls[0].args), ("toolu_1", "list_windows", {"a": 1}))
+        self.assertEqual(reply.native[0]["content"][1]["input"], {"a": 1})
+
+    def test_chat_and_responses_streams(self):
+        from core import ai_providers
+        chat = ['data: {"choices":[{"delta":{"content":"Hi"}}]}', "",
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"list_windows","arguments":"{"}}]}}]}', "",
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}', "",
+                "data: [DONE]", ""]
+        with unittest.mock.patch.object(ai_providers, "_post", self._fake(chat)):
+            reply = ai_providers.stream_chat(ai_providers.provider("mistral"), "k", "m", [], [], lambda _t: None, lambda: False)
+        self.assertEqual((reply.text, reply.calls[0].id, reply.calls[0].args), ("Hi", "c1", {}))
+        responses = ['event: response.output_text.delta', 'data: {"type":"response.output_text.delta","delta":"Moin"}', "",
+                     'data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"f1","name":"x","arguments":"{\\"q\\":2}"}}', "",
+                     'data: {"type":"response.completed"}', ""]
+        with unittest.mock.patch.object(ai_providers, "_post", self._fake(responses)):
+            reply = ai_providers.stream_responses(ai_providers.provider("openai"), "k", "m", "S", [], [], lambda _t: None,
+                                                  lambda: False)
+        self.assertEqual((reply.text, reply.calls[0].args), ("Moin", {"q": 2}))
+        self.assertEqual(reply.native[0], {"role": "assistant", "content": "Moin"})
+
+    def test_errors_and_model_chain(self):
+        from core import ai_providers
+        from core.gemini_client import friendly_error, should_try_next
+        p = ai_providers.provider("openai")
+        bad = ai_providers._http_error(p, 401, '{"error": {"message": "Incorrect API key"}}')
+        self.assertTrue(bad.bad_key)
+        self.assertFalse(should_try_next(bad))
+        self.assertIn("API-Key ist ungültig", friendly_error(bad))
+        self.assertTrue(should_try_next(ai_providers._http_error(p, 404, '{"error": {"message": "model not found"}}')))
+        tried = []
+
+        def one_shot(_p, _key, model, *_args):
+            tried.append(model)
+            if model == "weg":
+                raise ai_providers._http_error(p, 404, "{}")
+            return "ok"
+        with unittest.mock.patch.object(ai_providers, "_one_shot", one_shot):
+            self.assertEqual(ai_providers.generate(p, "k", ["weg", "da"], "Frage", "S"), ("ok", "da"))
+        self.assertEqual(tried, ["weg", "da"])
+
+    def test_settings_choose_provider_and_models(self):
+        from core import ai_providers
+        values = {"ai.search_provider": "anthropic", "ai.models.anthropic.search": "claude-haiku-5-5, x",
+                  "launcher.search_models": "gemini-a,gemini-b"}
+
+        class Config:
+            def get(self, path, default=None):
+                return values.get(path, default)
+
+            def api_key(self, user):
+                return {"anthropic_api_key": "sk"}.get(user, "")
+        provider, key, models = ai_providers.search_setup(Config())
+        self.assertEqual((provider.name, key, models), ("Claude", "sk", ["claude-haiku-5-5", "x"]))
+        values["ai.search_provider"] = "unbekannt"
+        self.assertEqual(ai_providers.search_setup(Config())[2], ["gemini-a", "gemini-b"])
+
 
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe

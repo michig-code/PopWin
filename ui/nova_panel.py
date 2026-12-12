@@ -169,7 +169,7 @@ class NovaPanel(PopupPanel):
         self._reserved = False
         self._render_timer = QTimer(self, singleShot=True, interval=RENDER_MS)
         self._render_timer.timeout.connect(self._render)
-        self.voice = VoiceInput(ctx, self.nova.api_key, self._listen_options)
+        self.voice = VoiceInput(ctx, self.nova.gemini_key, self._listen_options)  # Diktat läuft immer über Gemini
         self._voice_timer = QTimer(self, interval=150)
         self._voice_timer.timeout.connect(self.voice.check_limit)
         self.heard: ChatText | None = None  # was Nova im Gespräch gerade vom Host hört
@@ -313,7 +313,8 @@ class NovaPanel(PopupPanel):
         box = QVBoxLayout(card)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(6)
-        box.addWidget(plain_label("Mir fehlt noch ein Gemini API-Key", "MediaTitle"))
+        self.key_title = plain_label("Mir fehlt noch ein Gemini API-Key", "MediaTitle")
+        box.addWidget(self.key_title)
         self.key_hint = plain_label("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher.", "Muted")
         box.addWidget(self.key_hint)
         self.key_field = QLineEdit()
@@ -325,7 +326,7 @@ class NovaPanel(PopupPanel):
         save = QPushButton("Speichern", objectName="Primary")
         save.clicked.connect(self._save_key)
         fetch = QPushButton("Key holen", objectName="Secondary")
-        fetch.clicked.connect(lambda: win_api.shell_open(KEY_PAGE))
+        fetch.clicked.connect(lambda: win_api.shell_open(self.nova.provider().key_page or KEY_PAGE))
         row.addWidget(save)
         row.addWidget(fetch)
         row.addStretch(1)
@@ -466,7 +467,10 @@ class NovaPanel(PopupPanel):
         self.apply_theme()
         if not self._loaded or self._built_width != settings["width"] or self._built_look != self.look():
             self._rebuild()
-        self.key_card.setVisible(not self.nova.api_key())
+        missing = not self.nova.api_key()
+        if missing:
+            self._name_key_card()
+        self.key_card.setVisible(missing)
         self.orb.set_animated(self._orb_animated())
         self.show()
         self.spawn.setGeometry(self.rect())
@@ -679,7 +683,7 @@ class NovaPanel(PopupPanel):
         if self.voice.recording or not self.nova.live_wanted():
             self.voice.toggle()
             return
-        if not self.nova.api_key():
+        if not self.nova.gemini_key():
             self.ask_for_key("")
             return
         self.nova.talk()
@@ -731,16 +735,23 @@ class NovaPanel(PopupPanel):
     def ask_for_key(self, text: str) -> None:
         """Die Nachricht bleibt im Feld und geht raus, sobald der Key da ist."""
         self.composer.setPlainText(text)
-        self.key_hint.setText("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher.")
+        self._name_key_card()
         self.key_card.show()
         self.key_field.setFocus()
+
+    def _name_key_card(self) -> None:
+        """Die Karte nennt den Anbieter, der Nova gerade antwortet (Einstellungen → KI & Modelle)."""
+        provider = self.nova.provider()
+        self.key_title.setText(f"Mir fehlt noch ein {provider.name} API-Key")
+        self.key_hint.setText("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher." if provider.api == "gemini"
+                              else "Er bleibt auf diesem PC im Windows-Anmeldespeicher.")
 
     def _save_key(self) -> None:
         key = self.key_field.text().strip()
         if not key:
             return
         if not self.nova.save_key(key):
-            self.key_hint.setText("Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → Setup ein.")
+            self.key_hint.setText("Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.")
             return
         self.key_field.clear()
         self.key_card.hide()

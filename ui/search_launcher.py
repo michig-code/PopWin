@@ -1,4 +1,4 @@
-"""Werbefreier Launcher: lokale Apps, Systemaktionen, Win+R-Befehle, optional Gemini."""
+"""Werbefreier Launcher: lokale Apps, Systemaktionen, Win+R-Befehle, optional KI (Gemini, OpenAI, Claude …)."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from core import i18n, win_api
 from core import quick_answers
 from core.ai_actions import settings_catalog
+from core import ai_providers
 from core.gemini_client import GeminiWorker, PlanWorker
 from core.replacements import launch
 from core.paths import ROOT
@@ -407,17 +408,19 @@ class SearchLauncher(ThemedWindow):
             self.input.setText(text)
             self.input.setFocus()
 
-    # --- Gemini -------------------------------------------------------------
+    # --- KI -----------------------------------------------------------------
+    def _no_key(self, provider) -> None:
+        self._show_answer(f"Kein {provider.name} API-Key hinterlegt. Trage ihn unter Einstellungen → KI & Modelle ein.")
+
     def plan(self, prompt: str) -> None:
         """Lässt die KI Aktionen vorschlagen; ausgeführt wird erst nach Bestätigung."""
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
-            self._show_answer("Kein Gemini API-Key hinterlegt. Trage ihn unter Einstellungen → Setup ein.")
+            self._no_key(provider)
             return
         self._clear_answer()
         self._show_answer("Denke nach …")
-        worker = PlanWorker(self._request_id, key, self.ctx.config.models("search"), prompt,
-                            settings_catalog(self.ctx), self)
+        worker = PlanWorker(self._request_id, key, models, prompt, settings_catalog(self.ctx), self, provider)
         worker.planned.connect(self._on_plan)
         worker.failed.connect(self._on_failed)
         worker.finished.connect(lambda w=worker: (self._workers.discard(w), w.deleteLater()))
@@ -435,7 +438,7 @@ class SearchLauncher(ThemedWindow):
             self._show_answer(plan["answer"] or "Dazu habe ich keine passende Aktion gefunden.")
 
     def _show_model(self, model: str) -> None:
-        first = (self.ctx.config.models("search") or [""])[0]
+        first = (ai_providers.search_setup(self.ctx.config)[2] or [""])[0]
         self.model_label.setText(f"Antwort von {model}" + ("" if model == first else " (Ersatzmodell)"))
         self.model_label.setVisible(bool(model))
         self._fit_height()
@@ -458,13 +461,13 @@ class SearchLauncher(ThemedWindow):
             self.dismiss()
             self.ctx.nova.ask(prompt)
             return
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
-            self._show_answer("Kein Gemini API-Key hinterlegt. Trage ihn unter Einstellungen → Setup ein.")
+            self._no_key(provider)
             return
         self._clear_answer()
         self._show_answer("Denke nach …")
-        worker = GeminiWorker(self._request_id, key, self.ctx.config.models("search"), prompt, self)
+        worker = GeminiWorker(self._request_id, key, models, prompt, self, provider)
         worker.chunk.connect(self._on_chunk)
         worker.failed.connect(self._on_failed)
         worker.model_used.connect(lambda rid, model: rid == self._request_id and self._show_model(model))

@@ -18,6 +18,7 @@ from config import config_manager
 from config.config_manager import MONITOR_DEFAULTS
 from core import hardware, holidays, i18n, wallpapers, win_api, nova_brain  # [Antigravity]
 from core.ai_actions import settings_catalog
+from core import ai_providers
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
 from core.nova_controller import NOVA_KEY
@@ -146,6 +147,16 @@ PAGE_ALIASES: dict[str, str] = {
     "ai": "KI & Modelle",
     "ia": "KI & Modelle",
     "gemini": "KI & Modelle",
+    "openai": "KI & Modelle",
+    "chatgpt": "KI & Modelle",
+    "claude": "KI & Modelle",
+    "anthropic": "KI & Modelle",
+    "grok": "KI & Modelle",
+    "perplexity": "KI & Modelle",
+    "mistral": "KI & Modelle",
+    "deepseek": "KI & Modelle",
+    "openrouter": "KI & Modelle",
+    "anbieter": "KI & Modelle",
     "audio": "Audio",
     "ton": "Audio",
     "lautstärke": "Audio",
@@ -939,7 +950,7 @@ class SettingsWindow(NativeWindow):
             self._ask_ai(query.lstrip("?").strip())
 
     def _ask_ai(self, prompt: str) -> None:
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key or not prompt:
             self.search.clear()
             self.search.setPlaceholderText("Für die KI braucht es einen API-Key (KI & Modelle)")
@@ -947,7 +958,7 @@ class SettingsWindow(NativeWindow):
         self.search.clear()
         self.search.setPlaceholderText("Denke nach …")
         request = f"Ändere PopWin-Einstellungen, nur mit kind=setting: {prompt}"
-        self._worker = PlanWorker(0, key, self.ctx.config.models("search"), request, settings_catalog(self.ctx), self)
+        self._worker = PlanWorker(0, key, models, request, settings_catalog(self.ctx), self, provider)
         self._worker.planned.connect(self._on_plan)
         self._worker.failed.connect(lambda _rid, message: self.search.setPlaceholderText(message))
         self._worker.start()
@@ -2146,6 +2157,8 @@ class SettingsWindow(NativeWindow):
                               "1.1.1.1, ob Internet da ist; dabei werden keine Daten von dir übertragen. Hintergründe lädt PopWin nur von Links, "
                               "die du selbst einträgst. Der Speedtest spricht nur mit Cloudflare und nur, wenn du ihn startest "
                               "oder das stündliche Messen einschaltest. Fragst du im Explorer die KI, gehen Dateinamen aus dem offenen Ordner an Google."))
+        form.addRow(page.text("Wählst du unter KI & Modelle für die Suche oder Nova einen anderen Anbieter, etwa OpenAI oder "
+                              "Claude, gehen dein Text und die Bildschirmfotos stattdessen dorthin. Aufnahmen und Vorlesen bleiben bei Google Gemini."))
         form.addRow(page.text("Erweiterungen sind fremder Code und dürfen alles, was PopWin darf. Füge nur welche hinzu, denen du vertraust."))
         form = page.group("Zwischenablage")
         form.addRow(self._check("privacy.clipboard_history", "Verlauf der Zwischenablage merken (in der Suche mit „v “)"))
@@ -2480,36 +2493,116 @@ class SettingsWindow(NativeWindow):
 
     def _ai_page(self) -> Page:
         page = Page()
-        self._gemini_key_group(page)
+        self._api_keys_group(page)
+        names = ai_providers.names()
+        form = page.group("KI-Anbieter")
+        form.addRow("Suche", self._combo("ai.search_provider", names))
+        form.addRow("Nova", self._combo("ai.nova_provider", names))
+        page.note("Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen "
+                  "des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.")
         form = page.group("KI in der Suche")
-        form.addRow(self._check("launcher.ai_fallback", "Gemini fragen, wenn nichts Lokales gefunden wird"))
+        form.addRow(self._check("launcher.ai_fallback", "Die KI fragen, wenn nichts Lokales gefunden wird"))
         form.addRow(self._check("launcher.ai_actions", "KI darf Aktionen vorschlagen, immer mit Bestätigung"))
         form.addRow("Aufgabenleiste", self._combo("launcher.task_side", {"right": "Rechts", "left": "Links"}))
         form.addRow("Sprachaufnahme höchstens", self._spin("launcher.voice_seconds", 3, 60, " s"))
         form = page.group("Modelle")
-        form.addRow("Suche", self._line("launcher.search_models"))
-        form.addRow("Reparatur", self._line("launcher.repair_models"))
-        form.addRow("Nova", self._line("nova.models"))
+        rows: list[tuple[str, str, QWidget]] = []  # (Anbieter, Art, Feld): sichtbar ist nur die Kette des gewählten
+        for provider in ai_providers.PROVIDERS.values():
+            for kind, label in (("search", "Suche"), ("nova", "Nova")):
+                path = ({"search": "launcher.search_models", "nova": "nova.models"}[kind] if provider.api == "gemini"
+                        else f"ai.models.{provider.id}.{kind}")
+                field = self._line(path)
+                form.addRow(f"{label} ({provider.name})", field)
+                rows.append((provider.id, kind, field))
+        form.addRow("Reparatur (Gemini)", self._line("launcher.repair_models"))
         form.addRow("Verbrauch von Nova", self._combo("nova.economy", {"sparsam": "Sparsam", "qualitaet": "Beste Qualität"}))
+
+        def show_chains() -> None:
+            wanted = {kind: self.ctx.config.get(f"ai.{kind}_provider") or ai_providers.GEMINI for kind in ("search", "nova")}
+            for provider_id, kind, field in rows:
+                form.setRowVisible(field, provider_id == ai_providers.provider(wanted[kind]).id)
+        for path in ("ai.search_provider", "ai.nova_provider"):
+            self._bind(path, show_chains)
+        show_chains()
         page.note(
             "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. "
-            "Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme.")
-        form = page.group("Eigener API-Key für Nova")
-        self.nova_key = QLineEdit()
-        self.nova_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.nova_key.setPlaceholderText("API-Key einfügen")
-        save = QPushButton("Speichern", objectName="Primary")
-        save.clicked.connect(self._save_nova_key)
-        self.nova_key_status = QLabel(objectName="Muted")
-        row = QHBoxLayout()
-        row.addWidget(self.nova_key, 1)
-        row.addWidget(save)
-        form.addRow(row)
-        form.addRow(self.nova_key_status)
-        page.note("Ohne eigenen Key benutzt Nova den Gemini-Key oben auf dieser Seite. Befehle und Dateiänderungen fragt sie immer vorher. "
-                  "Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
+            "Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. "
+            "Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den "
+            "gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
         self._refresh_nova()
         return page
+
+    def _api_keys_group(self, page: Page) -> None:
+        """Alle API-Keys kompakt nebeneinander in zwei Spalten; stand früher als einzelner Gemini-Block auf „Einrichtung“."""
+        form = page.group("API-Keys", full=True)
+        form.addRow(page.text(
+            "Für die KI in der Suche und für Nova. Ein Key reicht, für den Anbieter, den du unten wählst. Jeder Key liegt "
+            "im Windows-Anmeldeinformationsspeicher und nicht in settings.json. „Key holen“ öffnet die Seite des Anbieters."))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        self.key_fields: dict[str, QLineEdit] = {}
+        self.key_states: dict[str, QLabel] = {}
+        gemini_page = ai_providers.provider(ai_providers.GEMINI).key_page
+        entries = [(p.key_user, p.name, p.key_page) for p in ai_providers.PROVIDERS.values()]
+        entries.append((NOVA_KEY, "Gemini nur für Nova", gemini_page))
+        for index, (user, name, url) in enumerate(entries):
+            cell = QWidget()
+            column = QVBoxLayout(cell)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(4)
+            head = QHBoxLayout()
+            head.setSpacing(8)
+            title = QLabel(name)
+            font = title.font()
+            font.setBold(True)
+            title.setFont(font)
+            head.addWidget(title)
+            state = QLabel(objectName="Muted")
+            head.addWidget(state)
+            head.addStretch(1)
+            fetch = QPushButton("Key holen", objectName="Secondary")
+            fetch.clicked.connect(lambda _checked=False, url=url: win_api.shell_open(url))
+            head.addWidget(fetch)
+            column.addLayout(head)
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            field = QLineEdit()
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            field.setPlaceholderText("API-Key einfügen")
+            save = QPushButton("Speichern", objectName="Primary")
+            save.clicked.connect(lambda _checked=False, user=user: self._save_api_key(user))
+            field.returnPressed.connect(lambda user=user: self._save_api_key(user))
+            row.addWidget(field, 1)
+            row.addWidget(save)
+            column.addLayout(row)
+            grid.addWidget(cell, index // 2, index % 2)
+            self.key_fields[user], self.key_states[user] = field, state
+        holder = QWidget()
+        holder.setLayout(grid)
+        grid.setContentsMargins(0, 0, 0, 0)
+        form.addRow(holder)
+        self.key_input = self.key_fields[ai_providers.provider(ai_providers.GEMINI).key_user]
+        self.key_status = self.key_states[ai_providers.provider(ai_providers.GEMINI).key_user]
+        self.nova_key, self.nova_key_status = self.key_fields[NOVA_KEY], self.key_states[NOVA_KEY]
+        self._refresh_keys()
+
+    def _refresh_keys(self) -> None:
+        for user, state in getattr(self, "key_states", {}).items():
+            state.setText("✓ gespeichert" if self.ctx.config.api_key(user) else "kein Key")
+
+    def _save_api_key(self, user: str) -> None:
+        field = self.key_fields[user]
+        key = field.text().strip()
+        ok = self.ctx.config.set_api_key(key, user)
+        field.clear()
+        self._refresh_keys()
+        if not ok:
+            self.key_states[user].setText("nicht gespeichert")
+        elif not key:
+            self.key_states[user].setText("gelöscht")
 
     def _nova_pages(self) -> None:
         """Nova als Unterseite mit eigenen Kacheln: Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen.
@@ -2644,8 +2737,7 @@ class SettingsWindow(NativeWindow):
             form.addRow(QLabel("Noch keine. Sag Nova zum Beispiel: „Verbinde dich mit meinem OVH-Konto.“", objectName="Muted"))
 
     def _refresh_nova(self) -> None:
-        saved = bool(self.ctx.config.api_key(NOVA_KEY))
-        self.nova_key_status.setText("Ein eigener Key ist gespeichert." if saved else "Noch kein eigener Key gespeichert.")
+        self._refresh_keys()
         # --- [Antigravity Start: Status der Persönlichkeit aktualisieren] ---
         if hasattr(self, "nova_persona_status"):
             is_custom = nova_brain.is_custom_persona()
@@ -2824,11 +2916,6 @@ class SettingsWindow(NativeWindow):
         self.nova_persona_edit.setPlainText(nova_brain.default_persona())
         self._refresh_nova()
     # --- [Antigravity Ende] ---
-
-    def _save_nova_key(self) -> None:
-        self.ctx.config.set_api_key(self.nova_key.text().strip(), NOVA_KEY)
-        self.nova_key.clear()
-        self._refresh_nova()
 
     def show_active_hotkey(self, active: str) -> None:
         wanted = self.ctx.config.get("launcher.hotkey")
@@ -3105,28 +3192,6 @@ class SettingsWindow(NativeWindow):
         form.addRow(stop)
         return page
 
-    def _gemini_key_group(self, page: Page) -> None:
-        """Der Gemini-Key für Suche und Nova; stand früher auf „Einrichtung“."""
-        form = page.group("Gemini API-Key")
-        form.addRow(page.text(
-            "Für die KI im Launcher. Den Schlüssel erstellst du im Google AI Studio über „Create API key“. "
-            "Er wird im Windows-Anmeldeinformationsspeicher abgelegt und nicht in settings.json."))
-        studio = QPushButton("Google AI Studio öffnen", objectName="Secondary")
-        studio.clicked.connect(lambda: win_api.shell_open("https://aistudio.google.com/apikey"))
-        form.addRow(studio)
-        self.key_input = QLineEdit()
-        self.key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_input.setPlaceholderText("API-Key einfügen")
-        save = QPushButton("Speichern", objectName="Primary")
-        save.clicked.connect(self._save_key)
-        self.key_status = QLabel(objectName="Muted")
-        row = QHBoxLayout()
-        row.addWidget(self.key_input, 1)
-        row.addWidget(save)
-        form.addRow(row)
-        form.addRow(self.key_status)
-
-
     def _hide_taskbar_group(self, page: Page) -> None:
         form = page.group("Windows-Taskleiste ausblenden")
         form.addRow(page.text(
@@ -3144,16 +3209,8 @@ class SettingsWindow(NativeWindow):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
-        self.key_status.setText("Ein Key ist gespeichert." if self.ctx.config.api_key() else "Noch kein Key gespeichert.")
+        self._refresh_keys()
 
-    def _save_key(self) -> None:
-        key = self.key_input.text().strip()
-        ok = self.ctx.config.set_api_key(key)
-        self.key_input.clear()
-        if ok:
-            self.key_status.setText("Key gespeichert." if key else "Key gelöscht.")
-        else:
-            self.key_status.setText("Der Key konnte nicht gespeichert werden.")
 
 
 class WeatherPlaceNote(QLabel):
