@@ -96,9 +96,17 @@ def models_for(config, p: Provider, kind: str) -> list[str]:
 
 
 def search_setup(config) -> tuple[Provider, str, list[str]]:
-    """Anbieter, Key und Modellkette für die KI in der Suche."""
+    """Anbieter, Key und Modellkette für PopWin allgemein: Suche, Explorer, Terminal, Leistung prüfen und mehr."""
     p = chosen(config, "search")
     return p, key_for(config, p), models_for(config, p, "search")
+
+
+def repair_setup(config) -> tuple[Provider, str, list[str]]:
+    """Fehleranalyse fehlgeschlagener Aufgaben: bei Gemini die eigene Reparatur-Kette, sonst die allgemeine."""
+    p, key, models = search_setup(config)
+    if p.api == "gemini":
+        models = [m.strip() for m in config.get("launcher.repair_models", "").split(",") if m.strip()] or models
+    return p, key, models
 
 
 # --- Fehler -------------------------------------------------------------------------------------

@@ -2253,10 +2253,7 @@
   "kein Key": "キーなし",
   "nicht gespeichert": "保存されていません",
   "gelöscht": "削除しました",
-  "KI-Anbieter": "AI プロバイダー",
-  "Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "検索と Nova は別々のプロバイダーを使えます。音声、Gemini Live、音声入力、チェス盤の読み取りは常に Gemini で動きます。Perplexity の場合、Nova はツールを使わずテキストだけで答えます。",
   "Die KI fragen, wenn nichts Lokales gefunden wird": "ローカルで何も見つからないときは AI に聞く",
-  "Suche ({})": "検索（{}）",
   "Nova ({})": "Nova（{}）",
   "Reparatur (Gemini)": "修復（Gemini）",
   "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "カンマ区切りの順番です。モデルの上限に達したり応答がないときは次のモデルが引き継ぎます。音声入力は録音を Google に送信し、マイクは録音中だけ動作します。Nova はコマンドやファイルの変更の前に必ず確認します。入力した内容と Nova が見る内容は選んだプロバイダーに送られます。記憶とチャットはこの PC に残ります。",
@@ -2270,5 +2267,11 @@
   "Mir fehlt noch ein {} API-Key": "{} API キーがまだ必要です",
   "Er bleibt auf diesem PC im Windows-Anmeldespeicher.": "この PC の Windows 資格情報マネージャーに保存されます。",
   "Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.": "Windows がキーを保存できませんでした。［設定］→［AI とモデル］で入力してください。",
-  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Nova と話すには Gemini API キーが必要です。［設定］→［AI とモデル］で入力してください。"
+  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Nova と話すには Gemini API キーが必要です。［設定］→［AI とモデル］で入力してください。",
+  "KI für PopWin": "PopWin の AI",
+  "KI für Nova": "Nova の AI",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンスチェック、エラー分析に、「Nova の AI」は Nova に使われます。ここで選んだプロバイダーのキーだけあれば十分です。音声、Gemini Live、音声入力、チェス盤の読み取りは常に Gemini で動きます。Perplexity の場合、Nova はツールを使わずテキストだけで答えます。キーはすべて Windows 資格情報マネージャーに保存され、settings.json には入りません。",
+  "PopWin ({})": "PopWin（{}）",
+  "Mit KI ({}) analysiert": "AI で分析しました（{}）",
+  "✨ KI": "✨ AI"
 }

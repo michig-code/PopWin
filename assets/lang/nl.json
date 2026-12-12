@@ -2253,10 +2253,7 @@
   "kein Key": "geen sleutel",
   "nicht gespeichert": "niet opgeslagen",
   "gelöscht": "verwijderd",
-  "KI-Anbieter": "AI-aanbieder",
-  "Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Zoeken en Nova kunnen verschillende aanbieders gebruiken. Stem, Gemini Live, dicteren en het lezen van het schaakbord lopen altijd via Gemini. Met Perplexity antwoordt Nova alleen met tekst, zonder hulpmiddelen.",
   "Die KI fragen, wenn nichts Lokales gefunden wird": "De AI vragen als er lokaal niets gevonden wordt",
-  "Suche ({})": "Zoeken ({})",
   "Nova ({})": "Nova ({})",
   "Reparatur (Gemini)": "Reparatie (Gemini)",
   "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Volgorde gescheiden door komma's. Is een model op of onbereikbaar, dan neemt het volgende het over. Spraakinvoer stuurt de opname naar Google; de microfoon staat alleen aan tijdens de opname. Nova vraagt altijd eerst bij opdrachten en bestandswijzigingen. Wat je schrijft en wat zij bekijkt, gaat naar de gekozen aanbieder. Haar geheugen en de chat blijven op deze pc.",
@@ -2270,5 +2267,11 @@
   "Mir fehlt noch ein {} API-Key": "Ik heb nog een {}-API-sleutel nodig",
   "Er bleibt auf diesem PC im Windows-Anmeldespeicher.": "Hij blijft op deze pc in Windows Referentiebeheer.",
   "Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.": "Windows heeft de sleutel niet opgeslagen. Vul hem in onder Instellingen → AI & modellen.",
-  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Praten met Nova vraagt om een Gemini-API-sleutel. Vul hem in onder Instellingen → AI & modellen."
+  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Praten met Nova vraagt om een Gemini-API-sleutel. Vul hem in onder Instellingen → AI & modellen.",
+  "KI für PopWin": "AI voor PopWin",
+  "KI für Nova": "AI voor Nova",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "‘AI voor PopWin’ geldt voor zoeken, Verkenner, Terminal, prestatiecontrole en foutanalyse, ‘AI voor Nova’ voor Nova. Je hebt alleen sleutels nodig voor de aanbieders die je hier kiest. Stem, Gemini Live, dicteren en het lezen van het schaakbord lopen altijd via Gemini; met Perplexity antwoordt Nova alleen met tekst, zonder hulpmiddelen. Elke sleutel staat in Windows Referentiebeheer, niet in settings.json.",
+  "PopWin ({})": "PopWin ({})",
+  "Mit KI ({}) analysiert": "Geanalyseerd met AI ({})",
+  "✨ KI": "✨ AI"
 }

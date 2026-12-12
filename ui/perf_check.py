@@ -42,14 +42,15 @@ class MeasureWorker(QThread):
 class AnalysisWorker(QThread):
     answered = Signal(str)
 
-    def __init__(self, key: str, models: list[str], prompt: str, system: str, parent=None):
+    def __init__(self, key: str, models: list[str], prompt: str, system: str, parent=None, provider=None):
         super().__init__(parent)
         self.key, self.models, self.prompt, self.system = key, models, prompt, system
+        self.provider = provider
 
     def run(self) -> None:
         from core.gemini_client import friendly_error, generate
         try:
-            text, _model = generate(self.key, self.models, self.prompt, self.system)
+            text, _model = generate(self.key, self.models, self.prompt, self.system, self.provider)
         except Exception as exc:  # noqa: BLE001
             text = i18n.translate("Die KI-Analyse hat nicht geklappt: {}").replace("{}", friendly_error(exc))
         self.answered.emit(text.strip())
@@ -156,7 +157,8 @@ class PerfCheckWindow(NativeWindow):
         if not self.consumers:
             self.analysis.setText(i18n.translate("Keine Messwerte. Versuch es mit „Neu messen“."))
             return
-        key = self.ctx.config.api_key()
+        from core import ai_providers
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
             self.analysis.setText(i18n.translate("Für die KI-Analyse fehlt ein API-Key. Trag ihn unter Einstellungen › "
                                                  "KI & Modelle ein, dann erklärt PopWin hier, was los ist."))
@@ -165,7 +167,7 @@ class PerfCheckWindow(NativeWindow):
         language = i18n.language_name(i18n.wanted_language(self.ctx.config.get("language", "system")))
         system = perf_watch.SYSTEM_PROMPT.replace("{}", language)
         prompt = perf_watch.analysis_prompt(self.cpu, self.ram, self.consumers)
-        self._start(AnalysisWorker(key, self.ctx.config.models("search"), prompt, system, self),
+        self._start(AnalysisWorker(key, models, prompt, system, self, provider),
                     "answered", self.analysis.setText)
 
     def present(self) -> None:

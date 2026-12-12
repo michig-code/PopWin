@@ -2253,10 +2253,7 @@
   "kein Key": "无密钥",
   "nicht gespeichert": "未保存",
   "gelöscht": "已删除",
-  "KI-Anbieter": "AI 提供商",
-  "Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "搜索和 Nova 可以使用不同的提供商。语音、Gemini Live、听写和读取棋盘始终通过 Gemini。使用 Perplexity 时，Nova 只用文字回答，不使用工具。",
   "Die KI fragen, wenn nichts Lokales gefunden wird": "本地找不到结果时询问 AI",
-  "Suche ({})": "搜索（{}）",
   "Nova ({})": "Nova（{}）",
   "Reparatur (Gemini)": "修复（Gemini）",
   "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "以逗号分隔的顺序。某个模型用尽或无法访问时，由下一个接替。语音输入会把录音发送给 Google，麦克风只在录音时开启。Nova 在执行命令和修改文件前总会先询问。你写的内容和她查看的内容会发送给所选的提供商。她的记忆和聊天保留在这台电脑上。",
@@ -2270,5 +2267,11 @@
   "Mir fehlt noch ein {} API-Key": "我还需要一个 {} API 密钥",
   "Er bleibt auf diesem PC im Windows-Anmeldespeicher.": "它保存在这台电脑的 Windows 凭据管理器中。",
   "Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.": "Windows 没有保存该密钥。请在 设置 → AI 与模型 中填写。",
-  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "与 Nova 对话需要 Gemini API 密钥。请在 设置 → AI 与模型 中填写。"
+  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "与 Nova 对话需要 Gemini API 密钥。请在 设置 → AI 与模型 中填写。",
+  "KI für PopWin": "PopWin 使用的 AI",
+  "KI für Nova": "Nova 使用的 AI",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin 使用的 AI”用于搜索、资源管理器、终端、性能检查和错误分析，“Nova 使用的 AI”用于 Nova。只需准备这里所选提供商的密钥。语音、Gemini Live、听写和读取棋盘始终通过 Gemini；使用 Perplexity 时，Nova 只用文字回答，不使用工具。每个密钥都保存在 Windows 凭据管理器中，而不是 settings.json。",
+  "PopWin ({})": "PopWin（{}）",
+  "Mit KI ({}) analysiert": "已用 AI 分析（{}）",
+  "✨ KI": "✨ AI"
 }

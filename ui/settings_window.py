@@ -2494,12 +2494,6 @@ class SettingsWindow(NativeWindow):
     def _ai_page(self) -> Page:
         page = Page()
         self._api_keys_group(page)
-        names = ai_providers.names()
-        form = page.group("KI-Anbieter")
-        form.addRow("Suche", self._combo("ai.search_provider", names))
-        form.addRow("Nova", self._combo("ai.nova_provider", names))
-        page.note("Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen "
-                  "des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.")
         form = page.group("KI in der Suche")
         form.addRow(self._check("launcher.ai_fallback", "Die KI fragen, wenn nichts Lokales gefunden wird"))
         form.addRow(self._check("launcher.ai_actions", "KI darf Aktionen vorschlagen, immer mit Bestätigung"))
@@ -2508,13 +2502,15 @@ class SettingsWindow(NativeWindow):
         form = page.group("Modelle")
         rows: list[tuple[str, str, QWidget]] = []  # (Anbieter, Art, Feld): sichtbar ist nur die Kette des gewählten
         for provider in ai_providers.PROVIDERS.values():
-            for kind, label in (("search", "Suche"), ("nova", "Nova")):
+            for kind, label in (("search", "PopWin"), ("nova", "Nova")):
                 path = ({"search": "launcher.search_models", "nova": "nova.models"}[kind] if provider.api == "gemini"
                         else f"ai.models.{provider.id}.{kind}")
                 field = self._line(path)
                 form.addRow(f"{label} ({provider.name})", field)
                 rows.append((provider.id, kind, field))
-        form.addRow("Reparatur (Gemini)", self._line("launcher.repair_models"))
+        repair = self._line("launcher.repair_models")
+        form.addRow("Reparatur (Gemini)", repair)
+        rows.append((ai_providers.GEMINI, "search", repair))  # eigene Kette nur, solange PopWin Gemini nutzt
         form.addRow("Verbrauch von Nova", self._combo("nova.economy", {"sparsam": "Sparsam", "qualitaet": "Beste Qualität"}))
 
         def show_chains() -> None:
@@ -2535,9 +2531,18 @@ class SettingsWindow(NativeWindow):
     def _api_keys_group(self, page: Page) -> None:
         """Alle API-Keys kompakt nebeneinander in zwei Spalten; stand früher als einzelner Gemini-Block auf „Einrichtung“."""
         form = page.group("API-Keys", full=True)
+        names = ai_providers.names()
+        choose = QHBoxLayout()
+        choose.setSpacing(10)
+        for path, label in (("ai.search_provider", "KI für PopWin"), ("ai.nova_provider", "KI für Nova")):
+            choose.addWidget(QLabel(label))
+            choose.addWidget(self._combo(path, names), 1)
+        form.addRow(choose)
         form.addRow(page.text(
-            "Für die KI in der Suche und für Nova. Ein Key reicht, für den Anbieter, den du unten wählst. Jeder Key liegt "
-            "im Windows-Anmeldeinformationsspeicher und nicht in settings.json. „Key holen“ öffnet die Seite des Anbieters."))
+            "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für "
+            "Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des "
+            "Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key "
+            "liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json."))
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(10)

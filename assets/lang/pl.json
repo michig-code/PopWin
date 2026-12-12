@@ -2253,10 +2253,7 @@
   "kein Key": "brak klucza",
   "nicht gespeichert": "nie zapisano",
   "gelöscht": "usunięty",
-  "KI-Anbieter": "Dostawca AI",
-  "Die Suche und Nova können verschiedene Anbieter nutzen. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini. Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Wyszukiwanie i Nova mogą korzystać z różnych dostawców. Głos, Gemini Live, dyktowanie i odczytywanie szachownicy zawsze działają przez Gemini. Z Perplexity Nova odpowiada tylko tekstem, bez narzędzi.",
   "Die KI fragen, wenn nichts Lokales gefunden wird": "Pytaj AI, gdy lokalnie nic nie znaleziono",
-  "Suche ({})": "Wyszukiwanie ({})",
   "Nova ({})": "Nova ({})",
   "Reparatur (Gemini)": "Naprawa (Gemini)",
   "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.": "Kolejność oddzielona przecinkami. Gdy model jest wyczerpany lub niedostępny, przejmuje następny. Wprowadzanie głosem wysyła nagranie do Google; mikrofon działa tylko podczas nagrywania. Nova zawsze pyta przed poleceniami i zmianami plików. To, co piszesz i co ona ogląda, trafia do wybranego dostawcy. Jej pamięć i czat zostają na tym komputerze.",
@@ -2270,5 +2267,11 @@
   "Mir fehlt noch ein {} API-Key": "Nadal potrzebuję klucza API {}",
   "Er bleibt auf diesem PC im Windows-Anmeldespeicher.": "Zostaje na tym komputerze w Menedżerze poświadczeń Windows.",
   "Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.": "Windows nie zapisał klucza. Wpisz go w Ustawienia → AI i modele.",
-  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Rozmowa z Novą wymaga klucza API Gemini. Wpisz go w Ustawienia → AI i modele."
+  "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Rozmowa z Novą wymaga klucza API Gemini. Wpisz go w Ustawienia → AI i modele.",
+  "KI für PopWin": "AI dla PopWin",
+  "KI für Nova": "AI dla Novy",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "„AI dla PopWin” działa w wyszukiwaniu, Eksploratorze, Terminalu, sprawdzaniu wydajności i analizie błędów, „AI dla Novy” w Novie. Potrzebujesz tylko kluczy dostawców wybranych tutaj. Głos, Gemini Live, dyktowanie i odczytywanie szachownicy zawsze działają przez Gemini; z Perplexity Nova odpowiada tylko tekstem, bez narzędzi. Każdy klucz jest zapisany w Menedżerze poświadczeń Windows, nie w settings.json.",
+  "PopWin ({})": "PopWin ({})",
+  "Mit KI ({}) analysiert": "Przeanalizowano przez AI ({})",
+  "✨ KI": "✨ AI"
 }

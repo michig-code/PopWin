@@ -11652,8 +11652,11 @@ class AiProviderTests(unittest.TestCase):
                 return {"anthropic_api_key": "sk"}.get(user, "")
         provider, key, models = ai_providers.search_setup(Config())
         self.assertEqual((provider.name, key, models), ("Claude", "sk", ["claude-haiku-5-5", "x"]))
+        self.assertEqual(ai_providers.repair_setup(Config())[2], ["claude-haiku-5-5", "x"])  # PopWin-Kette des Anbieters
         values["ai.search_provider"] = "unbekannt"
         self.assertEqual(ai_providers.search_setup(Config())[2], ["gemini-a", "gemini-b"])
+        values["launcher.repair_models"] = "gemini-r"
+        self.assertEqual(ai_providers.repair_setup(Config())[2], ["gemini-r"])  # Gemini behält die eigene Reparatur-Kette
 
 
 if __name__ == "__main__":

@@ -259,16 +259,17 @@ def matched_files(answer: str, names: list[str]) -> list[str]:
 class AiFileSearch(QThread):
     found = Signal(list, str)
 
-    def __init__(self, root: str, question: str, key: str, models: list[str], parent=None):
+    def __init__(self, root: str, question: str, key: str, models: list[str], parent=None, provider=None):
         super().__init__(parent)
         self.root, self.question, self.key, self.models = root, question, key, models
+        self.provider = provider
 
     def run(self) -> None:
         from core.gemini_client import friendly_error, generate
         names = file_names(self.root)
         prompt = f"Gesucht: {self.question}\n\nDateien:\n" + "\n".join(names)
         try:
-            answer = generate(self.key, self.models, prompt, AI_SYSTEM)[0]
+            answer = generate(self.key, self.models, prompt, AI_SYSTEM, self.provider)[0]
         except Exception as exc:  # keine Verbindung, Limit erreicht: Das gehört als Satz ins Fenster, nicht als Absturz
             self.found.emit([], friendly_error(exc))
             return
@@ -410,12 +411,13 @@ def heuristic_categorize(names: list[str]) -> dict[str, list[str]]:
 class AiSortWorker(QThread):
     ready = Signal(dict, bool, str)  # categories: dict[str, list[str]], is_ai: bool, note: str
 
-    def __init__(self, folder: str, file_names: list[str], key: str, models: list[str], parent=None):
+    def __init__(self, folder: str, file_names: list[str], key: str, models: list[str], parent=None, provider=None):
         super().__init__(parent)
         self.folder = folder
         self.file_names = file_names
         self.key = key
         self.models = models
+        self.provider = provider
 
     def run(self) -> None:
         if self.key and self.models and len(self.file_names) > 0:
@@ -429,7 +431,7 @@ class AiSortWorker(QThread):
             system = "Du bist ein intelligenter Datei-Organisator für PopWin Explorer. Antworte nur mit JSON."
             try:
                 from core.gemini_client import generate, parse_json
-                reply, model = generate(self.key, self.models, prompt, system)
+                reply, model = generate(self.key, self.models, prompt, system, self.provider)
                 data = parse_json(reply)
                 cats = data.get("categories")
                 if isinstance(cats, dict) and cats:
@@ -448,7 +450,7 @@ class AiSortWorker(QThread):
                         for fcat, fitems in fallback_cats.items():
                             validated.setdefault(fcat, []).extend(fitems)
                     if validated:
-                        self.ready.emit(validated, True, f"Mit Gemini ({model}) analysiert")
+                        self.ready.emit(validated, True, f"Mit KI ({model}) analysiert")
                         return
             except Exception as exc:
                 log.info("Gemini-Dateisortierung fehlgeschlagen, nutze Heuristik: %s", exc)
@@ -968,7 +970,8 @@ class Pane(QWidget):
         text = self.search.text().strip()
         if not text.startswith("?") or len(text) < 3 or self._ai_job is not None:
             return
-        key = self.ctx.config.api_key()
+        from core import ai_providers
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
             self.problem.emit(i18n.translate("Für die KI braucht es einen API-Key (Setup)"))
             return
@@ -976,8 +979,7 @@ class Pane(QWidget):
         self.results.clear()
         self.stack.setCurrentWidget(self.results)
         self.search.setPlaceholderText(i18n.translate("Die KI sucht..."))
-        models = [model.strip() for model in self.ctx.config.get("nova.models").split(",") if model.strip()]
-        self._ai_job = AiFileSearch(self.path, text[1:].strip(), key, models, self)
+        self._ai_job = AiFileSearch(self.path, text[1:].strip(), key, models, self, provider)
         self._ai_job.found.connect(self._ai_found)
         self._ai_job.start()
 
@@ -1548,18 +1550,16 @@ class AiSortDialog(NativeWindow):
             self.progress.hide()
             return
 
-        key = self.ctx.config.api_key()
-        models = [m.strip() for m in self.ctx.config.get("nova.models").split(",") if m.strip()] if self.ctx.config.get("nova.models") else []
-        if not models:
-            models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]
-        self.worker = AiSortWorker(self.folder, self.file_names, key, models, self)
+        from core import ai_providers
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
+        self.worker = AiSortWorker(self.folder, self.file_names, key, models, self, provider)
         self.worker.ready.connect(self._results_ready)
         self.worker.start()
 
     def _results_ready(self, categories: dict[str, list[str]], is_ai: bool, note: str) -> None:
         self.categories = categories
         self.progress.hide()
-        badge = "✨ Gemini KI" if is_ai else "⚡ Lokale Heuristik"
+        badge = "✨ KI" if is_ai else "⚡ Lokale Heuristik"
         self.status_label.setText(f"{badge}: {len(categories)} Kategorien vorgeschlagen ({note})")
         self.status_label.setStyleSheet("color: #41cd52; font-size: 12px; font-weight: 600;" if is_ai else "color: #79a6dc; font-size: 12px;")
         self._populate_tree()

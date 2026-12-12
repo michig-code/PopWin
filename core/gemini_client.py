@@ -202,15 +202,16 @@ class RepairWorker(QThread):
     """Untersucht einen fehlgeschlagenen Task. `analysed` liefert Ursache und Korrektur."""
     analysed = Signal(dict, str)
 
-    def __init__(self, api_key: str, models: list[str], report: str, parent=None):
+    def __init__(self, api_key: str, models: list[str], report: str, parent=None, provider=None):
         super().__init__(parent)
         self.api_key = api_key
         self.models = models
         self.report = report
+        self.provider = provider
 
     def run(self) -> None:
         try:
-            text, model = generate(self.api_key, self.models, self.report, REPAIR_PROMPT)
+            text, model = generate(self.api_key, self.models, self.report, REPAIR_PROMPT, self.provider)
             self.analysed.emit(parse_json(text), model)
         except Exception as exc:
             self.analysed.emit({"ursache": friendly_error(exc)}, "")

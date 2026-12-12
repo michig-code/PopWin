@@ -394,13 +394,14 @@ class TaskController(QObject):
     # --- Fehler -----------------------------------------------------------------------
     def _diagnose(self) -> None:
         task = self.tasks[self.index]
-        key = self.ctx.config.api_key()
+        from core import ai_providers
+        provider, key, models = ai_providers.repair_setup(self.ctx.config)
         if not key:
             self._on_analysis({"ursache": "Kein API-Key hinterlegt, deshalb keine Analyse."}, "")
             return
         report = ai_actions.redact(f"Aufgabe: {task['summary']}\nBefehl ({task['kind']}): {task['command']}\n"
                                    f"Ausgabe:\n{self._output}")
-        self._worker = RepairWorker(key, self.ctx.config.models("repair"), report, self)
+        self._worker = RepairWorker(key, models, report, self, provider)
         self._worker.analysed.connect(self._on_analysis)
         self._worker.start()
 
