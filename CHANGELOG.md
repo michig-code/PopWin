@@ -9,7 +9,7 @@
 - **Immer im Vordergrund:** Halte ein Fenster per Rechtsklick auf den Task oder per Tastenkürzel über allen anderen.
 - **Mehr Zahlen an den Icons:** Ungelesene Nachrichten aus dem Fenstertitel wie „(3) Discord“ erscheinen als rote Zahl, und unter Windows 11 zeigt der Task den Fortschritt von Downloads und Kopiervorgängen.
 - **Neue Funktionen selbst wählen:** Nach einem Update fragt PopWin bei großen neuen Funktionen, ob du sie nutzen möchtest.
-- **Flüssigere Taskbar:** Fährst du über die Apps, gleitet die Fenster-Vorschau weich von App zu App und blendet das neue Bild ein, statt zu springen. Vergrößerte Icons wachsen und schrumpfen sanft wie am Mac.
+- **Flüssigere Taskbar:** Fährst du über die Apps, gleitet die Fenster-Vorschau weich von App zu App und blendet das neue Bild ein, statt zu springen. Vergrößerte Icons wachsen und schrumpfen sanft wie am Mac. Schließt du eine App, schrumpft ihr Icon weich weg und die anderen rücken nach.
 
 ## 4.7.0
 

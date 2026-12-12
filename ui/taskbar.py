@@ -2948,9 +2948,16 @@ class Dock(BarWindow):
         for animation in list(self._glides.values()):
             animation.stop()
         self._glides.clear()
+        self._finish_vanish()  # ein noch schrumpfendes Icon ist jetzt weg, sonst landete es am falschen Platz
         before = set(self._buttons)
-        for button in self._buttons.values():
+        old_order = [key for key in self._shown_keys_in_layout()]
+        gone = {key: button for key, button in self._buttons.items() if key not in groups
+                and isinstance(button, TaskButton) and not isinstance(button, FolderButton) and button.isVisible()
+                and button.windows and not button._dragging}
+        for key, button in self._buttons.items():
             self.apps.removeWidget(button)
+            if key in gone:
+                continue  # schrumpft gleich weich weg, siehe _vanish
             button.hide()
             button.deleteLater()
         self._buttons.clear()
@@ -2966,6 +2973,97 @@ class Dock(BarWindow):
             button.show()  # sonst fehlt das Icon noch in der Breitenberechnung und die Leiste zuckt
             if before and key not in before:
                 self._pop_in(button, size)
+        if gone:
+            self._vanish(gone, old_order)
+
+    def _shown_keys_in_layout(self) -> list[str]:
+        keys = {button: key for key, button in self._buttons.items()}
+        found = []
+        for index in range(self.apps.count()):
+            widget = self.apps.itemAt(index).widget()
+            if widget in keys:
+                found.append(keys[widget])
+        return found
+
+    # --- Geschlossene App: das Icon schrumpft weich weg, die Nachbarn rücken nach -----------
+    def _vanish(self, gone: dict, old_order: list[str]) -> None:
+        length = duration_of(self.ctx.config)
+        preview = getattr(self.ctx, "task_preview", None)
+        if preview is not None and preview.button in gone.values():
+            preview.dismiss()
+        if not length or not self.isVisible():
+            for button in gone.values():
+                button.hide()
+                button.deleteLater()
+            return
+        # Wieder an die alte Stelle zwischen die neuen Knöpfe, hinter den letzten Nachbarn, der geblieben ist.
+        for key, button in sorted(gone.items(), key=lambda item: old_order.index(item[0]) if item[0] in old_order else 0):
+            index = 0
+            for earlier in old_order[:old_order.index(key)] if key in old_order else []:
+                widget = self._buttons.get(earlier) or gone.get(earlier)
+                if widget is not None:
+                    position = self.apps.indexOf(widget)
+                    if position >= 0:
+                        index = position + 1
+            self.apps.insertWidget(index, button)
+            button.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            button.setProperty("running", False)  # kein Indikator mehr unter dem verschwindenden Icon
+            button.setText("")
+        self.apps.activate()
+        size = max(1, next(iter(gone.values())).iconSize().width())
+        vertical = self.edge in ("left", "right")
+        widths = {button: max(1, button.height() if vertical else button.width()) for button in gone.values()}
+        self._vanishing = dict(widths)
+        self._vanish_hold = not self._held and self.hold_wide(0)  # Fenster bleibt, nur der Inhalt rückt zusammen
+        if self._vanish_hold:
+            self.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        animation = self._vanish_animation = QVariantAnimation(self, duration=max(150, length), startValue=1.0,
+                                                               endValue=0.0)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+        def shrink(value) -> None:
+            value = float(value)
+            self._unpad()
+            # Das Icon wird schneller klein als sein Platz, so sieht man es nicht gequetscht.
+            edge = max(1, round(size * max(0.0, (value - 0.25) / 0.75)))
+            for button, width in widths.items():
+                if shiboken6.isValid(button):
+                    button.setIconSize(QSize(edge, edge))
+                    if vertical:
+                        button.setMinimumHeight(0)
+                        button.setMaximumHeight(max(0, round(width * value)))
+                    else:
+                        button.setMinimumWidth(0)
+                        button.setMaximumWidth(max(0, round(width * value)))
+            self.recenter()
+            self.marks.update()
+
+        animation.valueChanged.connect(shrink)
+        animation.finished.connect(self._finish_vanish)
+        animation.start()
+
+    def _finish_vanish(self) -> None:
+        animation = getattr(self, "_vanish_animation", None)
+        if animation is not None:
+            self._vanish_animation = None
+            animation.stop()
+            animation.deleteLater()
+        vanishing = getattr(self, "_vanishing", None)
+        if not vanishing:
+            return
+        self._vanishing = {}
+        for button in vanishing:
+            if shiboken6.isValid(button):
+                self.apps.removeWidget(button)
+                button.hide()
+                button.deleteLater()
+        if getattr(self, "_vanish_hold", False):
+            self._vanish_hold = False
+            self.layout().setSizeConstraint(QLayout.SizeConstraint.SetDefaultConstraint)
+            self.release_wide()
+        elif not self._held:
+            self._fit_width()
+        self.marks.update()
 
     def _pop_in(self, button: "TaskButton", size: int) -> None:
         """Eine neu geöffnete App ploppt in die Taskbar wie bei Windows: Das Icon wächst federnd auf seine Größe,
