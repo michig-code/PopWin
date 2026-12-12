@@ -53,6 +53,25 @@ REMOVED_THEMES = {"tiles_glass": "tiles_obsidian", "tiles_nova": "tiles_obsidian
                   "glass_emerald": "glass_clear", "glass_prism": "glass_clear", "glass_liquid": "liquid_glass"}
 
 
+GEMINI_DEFAULT = "gemini-3.5-flash-lite"
+GEMINI_CHAINS = (("launcher", "search_models"), ("launcher", "repair_models"), ("nova", "models"))
+
+
+def migrate_gemini_models(data: dict) -> None:
+    """Alte Gemini-Modelle (1.x, 2.x) in gespeicherten Ketten werden zu gemini-3.5-flash-lite; doppelte fallen weg."""
+    for section, key in GEMINI_CHAINS:
+        holder = data.get(section)
+        if not isinstance(holder, dict) or not isinstance(holder.get(key), str):
+            continue
+        chain = []
+        for model in (part.strip() for part in holder[key].split(",")):
+            if model.startswith(("gemini-1", "gemini-2")):
+                model = GEMINI_DEFAULT
+            if model and model not in chain:
+                chain.append(model)
+        holder[key] = ",".join(chain) or DEFAULTS[section][key]
+
+
 def migrate_themes(data: dict) -> None:
     """Wer einen ausgemusterten Stil eingestellt hatte, bekommt den ähnlichsten; überall, wo ein Stil stehen kann."""
     def swap(holder: dict, key: str) -> None:
@@ -521,6 +540,7 @@ class ConfigManager(QObject):
                 pass
         data = _merge(DEFAULTS, loaded)
         migrate_themes(data)
+        migrate_gemini_models(data)
         if data["theme"] not in THEMES and not str(data["theme"]).startswith(CUSTOM_THEME_PREFIX):
             data["theme"] = DEFAULTS["theme"]
         if data["mode"] not in ("dark", "light"):

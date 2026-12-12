@@ -11655,6 +11655,14 @@ class AiProviderTests(unittest.TestCase):
         self.assertEqual(ai_providers.repair_setup(Config())[2], ["claude-haiku-5-5", "x"])  # PopWin-Kette des Anbieters
         values["ai.search_provider"] = "unbekannt"
         self.assertEqual(ai_providers.search_setup(Config())[2], ["gemini-a", "gemini-b"])
+        from config.config_manager import DEFAULTS, migrate_gemini_models
+        old = {"launcher": {"search_models": "gemini-2.5-flash-lite, gemini-2.0-flash,gemini-3.5-flash-lite",
+                            "repair_models": "gemini-2.5-flash"}, "nova": {"models": "gemini-3.5-flash,gemini-2.5-pro"}}
+        migrate_gemini_models(old)
+        self.assertEqual(old["launcher"]["search_models"], "gemini-3.5-flash-lite")
+        self.assertEqual(old["launcher"]["repair_models"], "gemini-3.5-flash-lite")
+        self.assertEqual(old["nova"]["models"], "gemini-3.5-flash,gemini-3.5-flash-lite")
+        self.assertTrue(DEFAULTS["launcher"]["search_models"].startswith("gemini-3.5-flash-lite"))
         values["launcher.repair_models"] = "gemini-r"
         self.assertEqual(ai_providers.repair_setup(Config())[2], ["gemini-r"])  # Gemini behält die eigene Reparatur-Kette
 
