@@ -36,6 +36,14 @@ BLOCK = 1600  # 100 ms Ton pro Stück
 NO_SPEECH_SECONDS = 8  # so lange wartet das offene Mikro auf das erste Wort
 CONTEXT_MESSAGES = 16  # so viel vom Text-Chat kennt Nova im Gespräch
 QUESTION_END = re.compile(r"\?[\W_]*$")
+METER_BYTES = 2 * RATE_OUT // 10  # Nova in Stücken von 100 ms abspielen, damit die Welle mit ihrer Stimme geht
+
+
+def loudness(data: bytes) -> float:
+    """RMS eines Stücks 16-Bit-Ton, für die Welle im Nova-Fenster."""
+    import numpy
+    samples = numpy.frombuffer(data[:len(data) - len(data) % 2], dtype=numpy.int16).astype(numpy.float32)
+    return float(numpy.sqrt(numpy.mean(samples * samples))) if samples.size else 0.0
 
 
 # --- [Antigravity Start: gemini-3.8-live als Standard und automatische Migration (Rest: Claude Code)] ---
@@ -82,6 +90,7 @@ class Speaker:
     def __init__(self):
         self.sound: queue.Queue = queue.Queue()
         self.playing = threading.Event()
+        self.level = 0.0
         self._rest = b""
         self._thread = threading.Thread(target=self._run, daemon=True, name="nova-live-out")
         self._thread.start()
@@ -98,6 +107,7 @@ class Speaker:
             except queue.Empty:
                 break
         self.playing.clear()
+        self.level = 0.0
 
     def close(self) -> None:
         self.flush()
@@ -114,6 +124,7 @@ class Speaker:
                     data = self.sound.get(timeout=0.25)
                 except queue.Empty:
                     self.playing.clear()
+                    self.level = 0.0
                     continue
                 if data is None:
                     break
@@ -124,9 +135,13 @@ class Speaker:
                     import sounddevice
                     output = sounddevice.RawOutputStream(samplerate=RATE_OUT, channels=1, dtype="int16")
                     output.start()
-                output.write(data[:usable])
+                for start in range(0, usable, METER_BYTES):
+                    piece = data[start:min(usable, start + METER_BYTES)]
+                    self.level = loudness(piece)
+                    output.write(piece)
                 if self.sound.empty():
                     self.playing.clear()
+                    self.level = 0.0
         except Exception as exc:  # kein Lautsprecher: Der Text steht ja im Chat
             log.info("Live-Ton nicht abspielbar: %s", str(exc)[:120])
         finally:
@@ -143,6 +158,7 @@ class Microphone:
         self.target = target
         self.stream = None
         self.opened_at = 0.0
+        self.level = 0.0
 
     def open(self) -> None:
         if self.stream is not None:
@@ -154,8 +170,10 @@ class Microphone:
         self.opened_at = time.monotonic()
 
     def _on_audio(self, data, _frames, _time, _status) -> None:
+        chunk = bytes(data)
+        self.level = loudness(chunk)
         try:
-            self.loop.call_soon_threadsafe(self.target.put_nowait, bytes(data))
+            self.loop.call_soon_threadsafe(self.target.put_nowait, chunk)
         except RuntimeError:  # die Verbindung ist schon zu
             pass
 
@@ -164,6 +182,7 @@ class Microphone:
         if stream is not None:
             stream.stop()
             stream.close()
+        self.level = 0.0
 
     @property
     def is_open(self) -> bool:
@@ -181,6 +200,16 @@ class LiveTalk(NovaTurn):
         self.typed = typed  # getippt statt gesprochen: Nova antwortet trotzdem mit Stimme
         self.heard_text = ""
         self.stop_listening = threading.Event()
+        self._microphone: Microphone | None = None
+        self._speaker: Speaker | None = None
+
+    @property
+    def level(self) -> float:
+        """Wer gerade zu hören ist, der Host oder Nova: so laut schlägt die Welle im Fenster aus."""
+        microphone, speaker = self._microphone, self._speaker
+        if microphone is not None and microphone.is_open:
+            return microphone.level
+        return speaker.level if speaker is not None else 0.0
 
     def run(self) -> None:
         try:
@@ -214,8 +243,8 @@ class LiveTalk(NovaTurn):
         client = client_for(self.key)
         loop = asyncio.get_running_loop()
         chunks: asyncio.Queue = asyncio.Queue()
-        microphone = Microphone(loop, chunks)
-        speaker = Speaker()
+        microphone = self._microphone = Microphone(loop, chunks)
+        speaker = self._speaker = Speaker()
         self.stage.emit("verbindet")
         try:
             async with contextlib.AsyncExitStack() as stack:

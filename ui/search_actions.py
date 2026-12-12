@@ -211,6 +211,7 @@ class VoiceInput(QObject):
         self._last_partial = 0.0
         self._started = 0.0
         self.gate: SpeechGate | None = None
+        self.level = 0.0  # Lautstärke des letzten Stücks, für die Welle im Nova-Fenster
 
     @property
     def recording(self) -> bool:
@@ -243,8 +244,9 @@ class VoiceInput(QObject):
     def _on_audio(self, data, _frames, _time, _status) -> None:
         chunk = bytes(data)
         self._frames.append(chunk)
+        self.level = audio_level(chunk)
         if self.gate is not None:
-            self.gate.feed(audio_level(chunk), time.monotonic())
+            self.gate.feed(self.level, time.monotonic())
 
     def check_limit(self) -> None:
         if not self.recording:
@@ -255,7 +257,8 @@ class VoiceInput(QObject):
             self.stop()
         elif options.get("auto_stop") and self.gate is not None and self.gate.finished(now):
             self.stop()
-        elif options.get("live") and self.gate is not None and self.gate.spoke and now - self._last_partial >= PARTIAL_SECONDS:
+        elif (options.get("live") and self.gate is not None and self.gate.spoke
+              and now - self._last_partial >= options.get("every", PARTIAL_SECONDS)):
             self._show_partial(now)
 
     def _show_partial(self, now: float) -> None:
@@ -273,6 +276,7 @@ class VoiceInput(QObject):
         stream, self._stream = self._stream, None
         if stream is None:
             return
+        self.level = 0.0
         stream.stop()
         stream.close()
         self.state_changed.emit(False)
