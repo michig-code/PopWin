@@ -8740,8 +8740,53 @@ class AdminPrompt(unittest.TestCase):
         self.patch("class_name", return_value="Notepad")
         force = self.patch("force_foreground")
         self.patch("user32")
+        self.patch("responsive", return_value=True)
         win_api.activate_window(78)
         force.assert_called_once_with(78)
+
+
+class HungWindows(unittest.TestCase):
+    """Hängt oder stürzt ein anderes Programm ab, darf PopWin nicht mit hängen: keine wartenden Aufrufe an sein Fenster."""
+
+    def setUp(self):
+        win_api._responsive_cache.clear()
+        patcher = unittest.mock.patch.object(win_api, "user32")
+        self.addCleanup(patcher.stop)
+        self.user32 = patcher.start()
+        self.user32.IsWindow.return_value = True
+        self.user32.IsHungAppWindow.return_value = False
+
+    def test_hung_window_is_left_alone(self):
+        self.user32.IsHungAppWindow.return_value = True
+        win_api.fill_monitor(55, (0, 0, 100, 100))
+        win_api.minimize_window(55)
+        win_api.activate_window(55)
+        self.assertIsNone(win_api.park_window(55))
+        self.user32.SetWindowPos.assert_not_called()
+        self.user32.ShowWindow.assert_not_called()
+        self.user32.AttachThreadInput.assert_not_called()
+
+    def test_window_that_does_not_answer_counts_as_hung_and_is_remembered(self):
+        self.user32.SendMessageTimeoutW.return_value = 0
+        self.assertFalse(win_api.responsive(56))
+        self.assertFalse(win_api.responsive(56))
+        self.assertEqual(self.user32.SendMessageTimeoutW.call_count, 1)
+
+    def test_answering_window_is_moved(self):
+        self.user32.SendMessageTimeoutW.return_value = 1
+        win_api.fill_monitor(57, (0, 0, 100, 100))
+        self.user32.SetWindowPos.assert_called_once()
+
+    def test_no_coupling_to_hung_foreground_program(self):
+        self.user32.GetForegroundWindow.return_value = 90
+        self.user32.IsHungAppWindow.side_effect = lambda hwnd: hwnd == 90
+        self.user32.SendMessageTimeoutW.return_value = 1
+        self.user32.GetWindowThreadProcessId.side_effect = lambda hwnd, _pid: {90: 900, 58: 580}.get(hwnd, 0)
+        with unittest.mock.patch.object(win_api, "send_keys"), unittest.mock.patch.object(win_api.kernel32, "GetCurrentThreadId", return_value=1):
+            win_api.force_foreground(58)
+        attached = [call.args[1] for call in self.user32.AttachThreadInput.call_args_list]
+        self.assertNotIn(900, attached)
+        self.assertIn(580, attached)
 
     def test_shield_blinks_and_click_never_minimizes(self):
         ctx = ResetContext()

@@ -171,17 +171,61 @@ HWND_TOP, HWND_BOTTOM, HWND_TOPMOST, HWND_NOTOPMOST = 0, 1, -1, -2
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_ASYNCWINDOWPOS = 0x1, 0x2, 0x4, 0x10, 0x80, 0x4000
 
 
+# --- Hängende Fenster -----------------------------------------------------------
+# SetWindowPos, ShowWindow, SetWindowPlacement und AttachThreadInput warten bei fremden Fenstern, bis deren Programm
+# die Nachricht verarbeitet hat. Hängt oder stürzt das Programm gerade ab (Windows-Fehlerbericht sammelt noch), wartet
+# PopWin mit, und Taskbar und Leisten reagieren nicht mehr. Deshalb vor jedem solchen Aufruf kurz nachfragen.
+user32.IsHungAppWindow.argtypes = (wintypes.HWND,)
+user32.IsHungAppWindow.restype = wintypes.BOOL
+WM_NULL, SMTO_ABORTIFHUNG_ = 0x0000, 0x0002
+RESPONSIVE_TIMEOUT_MS = 80  # so lange darf eine Rückfrage höchstens dauern
+_responsive_cache: dict[int, tuple[float, bool]] = {}
+
+
+def responsive(hwnd: int) -> bool:
+    """Verarbeitet das Programm hinter dem Fenster gerade Nachrichten? Eigene Fenster gelten immer als ansprechbar.
+    Das Ergebnis gilt kurz (ansprechbar 1 s, hängend 3 s), damit Taskbar-Aktualisierungen nicht jedes Mal fragen."""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return True
+    if user32.IsHungAppWindow(hwnd):
+        _responsive_cache[int(hwnd)] = (time.monotonic(), False)
+        return False
+    now = time.monotonic()
+    cached = _responsive_cache.get(int(hwnd))
+    if cached and now - cached[0] < (1.0 if cached[1] else 3.0):
+        return cached[1]
+    result = ctypes.c_size_t()
+    ok = bool(user32.SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG_, RESPONSIVE_TIMEOUT_MS,
+                                         ctypes.byref(result)))
+    if len(_responsive_cache) > 512:
+        _responsive_cache.clear()
+    _responsive_cache[int(hwnd)] = (now, ok)
+    if not ok:
+        log.info("Fenster %s reagiert nicht, PopWin lässt es in Ruhe", hwnd)
+    return ok
+
+
 def place_window(hwnd: int, x: int, y: int, w: int, h: int) -> None:
     """Setzt echte Pixel - unabhängig von Qts Skalierung pro Monitor."""
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
 def set_zorder(hwnd: int, after: int) -> None:
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, wintypes.HWND(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
 
 def bring_to_front(hwnd: int) -> None:
     """Für einen Moment ganz nach vorn und dann normal. Windows verweigert Hintergrund-Programmen sonst oft den Vordergrund."""
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
     force_foreground(hwnd)
     user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -204,8 +248,11 @@ def force_foreground(hwnd: int) -> None:
     if foreground == hwnd:
         user32.BringWindowToTop(hwnd)
         return
+    if not responsive(hwnd):
+        return
     this = kernel32.GetCurrentThreadId()
-    other = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+    # An ein hängendes Vordergrund-Programm darf PopWin sich nie koppeln, sonst hängt es mit
+    other = user32.GetWindowThreadProcessId(foreground, None) if foreground and responsive(foreground) else 0
     target = user32.GetWindowThreadProcessId(hwnd, None)
     attached_other = bool(other) and other != this and bool(user32.AttachThreadInput(this, other, True))
     attached_target = bool(target) and target not in (this, other) and bool(user32.AttachThreadInput(this, target, True))
@@ -332,6 +379,8 @@ def fix_normal_position(hwnd: int, rect: tuple[int, int, int, int]) -> bool:
     if not user32.GetWindowPlacement(hwnd, ctypes.byref(placement)) or not user32.GetMonitorInfoW(
             user32.MonitorFromRect(ctypes.byref(wintypes.RECT(*rect)), MONITOR_DEFAULTTONEAREST), ctypes.byref(info)):
         return False
+    if not responsive(hwnd):
+        return False
     dx, dy = info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top
     wanted = (rect[0] - dx, rect[1] - dy, rect[2] - dx, rect[3] - dy)
     normal = placement.rcNormalPosition
@@ -446,7 +495,7 @@ def reinforce_taskbar_hidden() -> bool:
     deshalb muss nachgefasst werden, ohne den Zustand erneut zu setzen."""
     changed = False
     for hwnd in _native_taskbars():
-        if user32.IsWindowVisible(hwnd):
+        if user32.IsWindowVisible(hwnd) and responsive(hwnd):
             user32.SetWindowPos(
                 hwnd, None, 0, 0, 0, 0,
                 SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
@@ -462,7 +511,8 @@ def native_taskbar_visible() -> bool:
 def show_native_taskbar(saved_state: int | None = None) -> None:
     _set_taskbar_state(ABS_ALWAYSONTOP if saved_state is None else saved_state)
     for hwnd in _native_taskbars():
-        user32.ShowWindow(hwnd, SW_SHOWNA)
+        if responsive(hwnd):
+            user32.ShowWindow(hwnd, SW_SHOWNA)
     # Versteckte Zweitleisten kommen sonst im hellen Design zurück, auch wenn Dark Mode an ist.
     time.sleep(0.2)
     broadcast_setting_change("ImmersiveColorSet")
@@ -1158,7 +1208,7 @@ SW_MAXIMIZE = 3
 def tile_window(hwnd: int, place: str) -> None:
     """Legt ein Fenster an eine Hälfte oder ein Viertel seines Monitors, oder maximiert es, und holt es nach vorn."""
     from core.window_tiles import MAXIMIZE, tile_rect
-    if not user32.IsWindow(hwnd):
+    if not responsive(hwnd):
         return
     if place == MAXIMIZE:
         user32.ShowWindow(hwnd, SW_MAXIMIZE)
@@ -1255,6 +1305,8 @@ def is_topmost(hwnd: int) -> bool:
 
 def set_topmost(hwnd: int, on: bool) -> None:
     """„Immer im Vordergrund“: das Fenster bleibt über allen normalen Fenstern, bis es wieder ausgeschaltet wird."""
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, HWND_TOPMOST if on else HWND_NOTOPMOST, 0, 0, 0, 0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
@@ -1284,6 +1336,8 @@ def arrange_side_by_side(hwnds: list[int], area: tuple[int, int, int, int]) -> N
     left, top, right, bottom = area
     width = (right - left) // max(1, len(hwnds))
     for index, hwnd in enumerate(hwnds):
+        if not responsive(hwnd):
+            continue
         user32.ShowWindow(hwnd, SW_RESTORE)
         user32.SetWindowPos(hwnd, None, left + index * width, top, width, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
 
@@ -1384,6 +1438,8 @@ def activate_window(hwnd: int) -> None:
     if is_admin_prompt(hwnd):
         open_admin_prompt(hwnd)
         return
+    if not responsive(hwnd):
+        return
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
     force_foreground(hwnd)
@@ -1396,7 +1452,7 @@ def activate_window(hwnd: int) -> None:
 def activate_for_drop(hwnd: int) -> None:
     """Holt ein Fenster nach vorn, während ein anderes Programm gerade etwas zieht (Hinhalten über der Taskbar).
     Ohne AttachThreadInput: Das koppelte PopWin an den Thread, der zieht, und der Drag könnte dabei abbrechen."""
-    if not user32.IsWindow(hwnd):
+    if not responsive(hwnd):
         return
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
@@ -1414,6 +1470,8 @@ def is_minimized(hwnd: int) -> bool:
 
 
 def minimize_window(hwnd: int) -> None:
+    if not responsive(hwnd):
+        return
     user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
 
 
@@ -1423,7 +1481,7 @@ def close_window(hwnd: int) -> None:
 
 def window_hicon(hwnd: int) -> int:
     result = ctypes.c_size_t(0)
-    for icon_type in (1, 0):  # ICON_BIG, ICON_SMALL
+    for icon_type in ((1, 0) if responsive(hwnd) else ()):  # ICON_BIG, ICON_SMALL; hängende Fenster nicht fragen
         if user32.SendMessageTimeoutW(hwnd, WM_GETICON, icon_type, 0, SMTO_ABORTIFHUNG, 25,
                                       ctypes.byref(result)) and result.value:
             return result.value
@@ -1753,6 +1811,8 @@ def window_exe(hwnd: int) -> str:
 
 def restore_window(hwnd: int) -> None:
     """Aus maximiert oder minimiert zurück in die normale Größe, ohne den Fokus zu nehmen."""
+    if not responsive(hwnd):
+        return
     user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
 
 
@@ -1805,6 +1865,8 @@ def normal_app_in_front(monitor: tuple[int, int, int, int]) -> bool:
 
 def fill_monitor(hwnd: int, monitor: tuple[int, int, int, int]) -> None:
     """Setzt ein Fenster (das Spiel) wieder genau auf den Monitor, ohne es zu aktivieren oder umzusortieren."""
+    if not responsive(hwnd):
+        return
     left, top, right, bottom = monitor
     user32.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
 
@@ -1856,7 +1918,7 @@ def desktop_icon_positions() -> tuple[list[tuple[int, int]], tuple[int, int]]:
     """Ecke jedes Desktop-Symbols in Bildschirmpixeln, dazu die Rastergröße. Der Speicher muss im Explorer liegen,
     denn dort schreibt die Liste ihre Antwort hin."""
     icons = _desktop_icons_window()
-    if not icons:
+    if not icons or not responsive(icons):  # hängt der Explorer, warten die Abfragen unten ewig
         return [], (0, 0)
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(icons, ctypes.byref(pid))
@@ -1890,6 +1952,8 @@ def desktop_icon_positions() -> tuple[list[tuple[int, int]], tuple[int, int]]:
 
 def move_desktop_icon(index: int, x: int, y: int) -> None:
     icons = _desktop_icons_window()
+    if not icons or not responsive(icons):
+        return
     origin = wintypes.POINT(0, 0)
     user32.ClientToScreen(icons, ctypes.byref(origin))
     left, top = x - origin.x, y - origin.y
@@ -2247,6 +2311,8 @@ def park_size(maximized: bool, rect: tuple[int, int, int, int],
 def park_window(hwnd: int) -> dict | None:
     """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
     nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
+    if not responsive(hwnd):
+        return None
     try:
         placement = WINDOWPLACEMENT()
         placement.length = ctypes.sizeof(placement)
@@ -2278,7 +2344,7 @@ def park_window(hwnd: int) -> dict | None:
 def unpark_window(parked: dict, activate: bool = True) -> None:
     """Fenster an seinen alten Platz zurück; war es maximiert, wieder maximiert."""
     hwnd = int(parked.get("hwnd") or 0)
-    if not hwnd or not user32.IsWindow(hwnd):
+    if not responsive(hwnd):
         return
     left, top, right, bottom = parked.get("rect") or window_rect(hwnd)
     user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), left, top, right - left, bottom - top, SWP_NOACTIVATE)
@@ -2289,6 +2355,8 @@ def unpark_window(parked: dict, activate: bool = True) -> None:
 
 
 def move_window(hwnd: int, x: int, y: int) -> None:
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 
 
