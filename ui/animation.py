@@ -112,6 +112,7 @@ class WindowAnimator(QObject):
         self._shift = shift or self._move
         self._base = QPoint()
         self._offset = 0  # zuletzt von _move gesetzter Versatz
+        self._free = False  # jemand anderes bewegt das Fenster gerade selbst (release_position)
         self._slide = 0
         self._target = 1.0
         self._after: Callable[[], None] | None = None
@@ -130,7 +131,15 @@ class WindowAnimator(QObject):
     def running(self) -> bool:
         return self._animation.state() == QAbstractAnimation.State.Running
 
+    def release_position(self) -> None:
+        """Ab jetzt bewegt jemand anderes das Fenster (z. B. die Task-Vorschau beim Gleiten zum nächsten Task).
+        Ein laufendes Ein- oder Ausblenden ändert dann nur noch die Deckkraft und schiebt nicht mehr zurück."""
+        self._slide = 0
+        self._free = True
+
     def _move(self, offset: int) -> None:
+        if self._free and offset == 0:
+            return
         if shiboken6.isValid(self.window):
             self._offset = offset
             self.window.move(self._base + QPoint(0, offset))
@@ -174,7 +183,8 @@ class WindowAnimator(QObject):
         self._quick = length
         self._target = target
         self._slide = 0 if is_reduced(self.ctx.config.get("animations")) else slide
-        if not was_running:
+        free, self._free = self._free, False
+        if not was_running or free:
             self._base = self.window.pos()
         elif was_closing and self._own_shift and self.window.pos() != self._base + QPoint(0, self._offset):
             # Mitten im Ausblenden neu geöffnet und dabei woanders hingesetzt (z. B. an die Leiste eines anderen
@@ -203,6 +213,7 @@ class WindowAnimator(QObject):
         current = self._animation.currentValue() if running else 1.0
         if not running:  # mitten im Einblenden ist die aktuelle Lage noch verschoben, _base stimmt schon
             self._base = self.window.pos()
+            self._free = False
         if is_reduced(self.ctx.config.get("animations")):
             self._slide = 0
         if self.duration() == 0:

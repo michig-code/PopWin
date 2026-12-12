@@ -569,6 +569,7 @@ class Trash(IconButton):
 MAGNIFY_TOP = 1.4  # so viel größer wird das Icon direkt unter der Maus
 MAGNIFY_REACH = 2.5  # so viele Icon-Breiten weit wirkt die Vergrößerung zur Seite
 MAGNIFY_MS = 16
+MAGNIFY_SMOOTH = 0.055  # Zeitkonstante fürs weiche Nachziehen der Größe in Sekunden
 APPROACH_MS = 90  # so oft schaut die Taskbar, ob die Maus näher kommt, solange die Vergrößerung an ist
 APPROACH_ZONE = 1.6  # ab so vielen Leistenhöhen Abstand beginnen die Icons zu wachsen
 FIXED_KEYS = ("start", "search", "apps", "media", "nova", "trash", "desktop")
@@ -601,6 +602,14 @@ def nearness(cursor_x: int, cursor_y: int, left: int, top: int, right: int, bott
         return 1.0
     value = max(0.0, 1.0 - distance / max(zone, 1.0))
     return value * value * (3 - 2 * value)  # weich hinein, kein Ruck an der Grenze
+
+
+def magnify_follow(elapsed: float, smooth: float) -> float:
+    """Anteil des Wegs zum Ziel, den ein Icon in `elapsed` Sekunden schafft. Exponentiell und damit unabhängig
+    davon, wie gleichmäßig der Timer kommt; smooth = 0 heißt sofort am Ziel."""
+    if smooth <= 0:
+        return 1.0
+    return 1.0 - math.exp(-max(0.0, min(elapsed, 0.1)) / smooth)
 
 
 def magnify_scale(distance: float, reach: float, top: float = MAGNIFY_TOP) -> float:
@@ -1410,6 +1419,9 @@ class Dock(BarWindow):
         self.marks = TaskMarks(self, self.root)
         self._layout: tuple | None = None
         self._magnify_timer = QTimer(self, interval=MAGNIFY_MS)  # läuft nur, solange die Maus auf den Icons ist
+        # Genauer Takt: Der grobe Windows-Timer springt zwischen 15 und 31 ms, das sieht man als Ruckeln.
+        self._magnify_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._magnify_last = 0.0  # Zeit des letzten Schritts, damit das Nachziehen unabhängig vom Takt gleich schnell ist
         self._magnify_timer.timeout.connect(self._magnify)
         self._approach_timer = QTimer(self, interval=APPROACH_MS)  # nur bei eingeschalteter Vergrößerung
         self._approach_timer.timeout.connect(self._check_approach)
@@ -2332,6 +2344,7 @@ class Dock(BarWindow):
 
     def start_magnify(self) -> None:
         if self.magnifies() and not self._magnify_timer.isActive():
+            self._magnify_last = time.monotonic()
             self._magnify_timer.start()
 
     def _nearness(self, cursor: QPoint) -> float:
@@ -2354,23 +2367,45 @@ class Dock(BarWindow):
         near = self._nearness(cursor) if self.magnifies() and self._dragged is None and not self._fixed_drag else 0.0
         inside = near > 0
         vertical = self.edge in ("left", "right")
-        changed = False
+        now = time.monotonic()
+        follow = magnify_follow(now - self._magnify_last, self._magnify_smooth())
+        self._magnify_last = now
+        changed = settling = False
         for button in self._buttons.values():
-            size = base
+            goal = float(base)
             if inside:
                 center = button.mapToGlobal(button.rect().center())
                 distance = abs((cursor.y() - center.y()) if vertical else (cursor.x() - center.x()))
                 reach = MAGNIFY_REACH * (button.height() if vertical else button.width())
                 grow = (magnify_scale(distance, reach) - 1.0) / (MAGNIFY_TOP - 1.0)
-                size = round(base + (top - base) * grow * near)
-            if button.iconSize().width() != size:
+                goal = base + (top - base) * grow * near
+            shown = button.iconSize().width()
+            current = getattr(button, "_magnify_size", None)
+            if current is None or abs(current - shown) > 1.0:
+                current = float(shown)  # jemand anderes (Start- oder Schließ-Animation, neue Größe) hat sie gesetzt
+            # Weich nachziehen statt springen: Beim Wechsel von App zu App gleiten die Icons wie am Mac.
+            current += (goal - current) * follow
+            if abs(goal - current) < 0.3:
+                current = goal
+            else:
+                settling = True
+            button._magnify_size = current
+            size = round(current)
+            if shown != size:
                 button.setIconSize(QSize(size, size))
                 changed = True
         if changed:
             self.marks.update()
             self._fit_width()
-        elif not inside:
+        elif not inside and not settling:
             self._magnify_timer.stop()  # alles wieder normal groß: keine Arbeit mehr
+
+    def _magnify_smooth(self) -> float:
+        """Wie lange das Nachziehen dauert (Zeitkonstante in Sekunden); ohne Animationen sofort."""
+        settings = self.ctx.config.get("animations")
+        if not animation_duration(settings, level=self.ctx.config.get("performance.level", "balanced")):
+            return 0.0
+        return MAGNIFY_SMOOTH * (0.5 if settings.get("reduced") else 1.0)
 
     # --- Feste Knöpfe umstellen (Start, Suche, Player, Nova, Papierkorb, Desktop) ---------------------------
     def _fixed_widgets(self) -> dict[str, QWidget]:

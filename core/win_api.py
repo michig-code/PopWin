@@ -1362,8 +1362,8 @@ def thumbnail_register(destination: int, source: int) -> int:
     return handle.value or 0
 
 
-def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Zeigt die Vorschau seitenrichtig im Rechteck und gibt die belegte Größe zurück."""
+def thumbnail_show(handle: int, rect: tuple[int, int, int, int], opacity: int = 255) -> tuple[int, int]:
+    """Zeigt die Vorschau seitenrichtig im Rechteck und gibt die belegte Größe zurück; opacity 0..255."""
     size = wintypes.SIZE()
     dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
     left, top, right, bottom = rect
@@ -1373,7 +1373,7 @@ def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, i
     props = DWM_THUMBNAIL_PROPERTIES()
     props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
     props.rcDestination = wintypes.RECT(x, top, x + width, top + height)
-    props.opacity = 255
+    props.opacity = max(0, min(255, int(opacity)))
     props.fVisible = True
     dwmapi.DwmUpdateThumbnailProperties(handle, ctypes.byref(props))
     return width, height
