@@ -8788,6 +8788,27 @@ class HungWindows(unittest.TestCase):
         self.assertNotIn(900, attached)
         self.assertIn(580, attached)
 
+    def test_foreground_without_coupling_when_windows_allows_it(self):
+        self.user32.GetForegroundWindow.side_effect = [90, 58]  # vorher fremd, nach SetForegroundWindow unser Fenster
+        self.user32.SetForegroundWindow.return_value = 1
+        with unittest.mock.patch.object(win_api, "send_keys"), unittest.mock.patch.object(win_api, "responsive", return_value=True):
+            win_api.force_foreground(58)
+        self.user32.AttachThreadInput.assert_not_called()
+
+    def test_zorder_leaves_desktop_owner_alone(self):
+        self.user32.GetWindow.return_value = 70  # Besitzer: der Explorer-Desktop
+        with unittest.mock.patch.object(win_api, "_pid", side_effect=lambda hwnd: 4 if hwnd == 70 else os.getpid()), \
+                unittest.mock.patch.object(win_api, "responsive", return_value=True):
+            win_api.set_zorder(59, win_api.HWND_BOTTOM)
+        self.assertTrue(self.user32.SetWindowPos.call_args.args[-1] & win_api.SWP_NOOWNERZORDER)
+
+    def test_zorder_skips_while_desktop_owner_hangs(self):
+        self.user32.GetWindow.return_value = 70
+        with unittest.mock.patch.object(win_api, "_pid", return_value=4), \
+                unittest.mock.patch.object(win_api, "responsive", side_effect=lambda hwnd: hwnd != 70):
+            win_api.set_zorder(59, win_api.HWND_BOTTOM)
+        self.user32.SetWindowPos.assert_not_called()
+
     def test_shield_blinks_and_click_never_minimizes(self):
         ctx = ResetContext()
         ctx.config.set("animations.enabled", False)

@@ -218,10 +218,22 @@ def place_window(hwnd: int, x: int, y: int, w: int, h: int) -> None:
     user32.SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
+SWP_NOOWNERZORDER = 0x200
+
+
 def set_zorder(hwnd: int, after: int) -> None:
+    """Ändert nur die Ebene. Gehört das Fenster einem fremden Fenster (Widgets gehören dem Desktop, siehe
+    own_by_desktop), bleibt der Besitzer liegen, wo er ist: Sonst schob Windows den Explorer-Desktop mit und wartete
+    dafür auf den Explorer. Beim Start, wenn der Explorer noch beschäftigt ist, hing PopWin so bis zu 7 Sekunden."""
     if not responsive(hwnd):
         return
-    user32.SetWindowPos(hwnd, wintypes.HWND(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+    flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+    owner = user32.GetWindow(hwnd, GW_OWNER)
+    if owner and _pid(owner) != os.getpid():
+        if not responsive(owner):
+            return  # später noch einmal: Widgets prüfen ihre Ebene ohnehin regelmäßig
+        flags |= SWP_NOOWNERZORDER
+    user32.SetWindowPos(hwnd, wintypes.HWND(after), 0, 0, 0, 0, flags)
 
 
 def bring_to_front(hwnd: int) -> None:
@@ -252,6 +264,12 @@ def force_foreground(hwnd: int) -> None:
         return
     if not responsive(hwnd):
         return
+    # Erst ohne Ankoppeln: Der neutrale Tastendruck reicht Windows meist schon, und AttachThreadInput wartet sonst auf
+    # das andere Programm (Startmenü per Win-Taste hing so bis zu 0,7 Sekunden).
+    send_keys(VK_DUMMY)
+    user32.BringWindowToTop(hwnd)
+    if user32.SetForegroundWindow(hwnd) and user32.GetForegroundWindow() == hwnd:
+        return
     this = kernel32.GetCurrentThreadId()
     # An ein hängendes Vordergrund-Programm darf PopWin sich nie koppeln, sonst hängt es mit
     other = user32.GetWindowThreadProcessId(foreground, None) if foreground and responsive(foreground) else 0
@@ -259,7 +277,6 @@ def force_foreground(hwnd: int) -> None:
     attached_other = bool(other) and other != this and bool(user32.AttachThreadInput(this, other, True))
     attached_target = bool(target) and target not in (this, other) and bool(user32.AttachThreadInput(this, target, True))
     try:
-        send_keys(VK_DUMMY)
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
     finally:
