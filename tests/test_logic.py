@@ -11659,6 +11659,82 @@ class AiProviderTests(unittest.TestCase):
         self.assertEqual(ai_providers.repair_setup(Config())[2], ["gemini-r"])  # Gemini behält die eigene Reparatur-Kette
 
 
+
+class RustCoreTests(unittest.TestCase):
+    """Rust-Core (core/native.py): Fallback auf Python und die Anbindung in win_api und shell_hooks, mit einem
+    nachgebauten Rust-Modul. Das echte Modul testet native/ selbst (cargo test)."""
+
+    def setUp(self):
+        from core import native
+        self.native = native
+        self._saved = (native._module, native._load_error, native._active)
+
+    def tearDown(self):
+        self.native._module, self.native._load_error, self.native._active = self._saved
+
+    def fake(self, candidates=(), windows=()):
+        module = types.SimpleNamespace(__version__="9.9", fullscreen_candidates=lambda own: list(candidates),
+                                       task_windows=lambda: list(windows))
+        self.native._module, self.native._load_error, self.native._active = module, "", True
+        return module
+
+    def test_missing_module_falls_back_to_python(self):
+        self.native._module, self.native._load_error = None, "No module named popwin_native"
+        self.assertFalse(self.native.activate(True))
+        self.assertIsNone(self.native.module())
+        self.assertEqual(self.native.engine(), "Python")
+
+    def test_switch_off_keeps_python(self):
+        self.fake()
+        self.assertFalse(self.native.activate(False))
+        self.assertIsNone(self.native.module())
+
+    def test_top_windows_from_rust_candidates(self):
+        left, right = (0, 0, 1920, 1080), (1920, 0, 3840, 1080)
+        game = (1920, 0, 3840, 1080)
+        self.fake([(11, 500, game, False, "UnityWndClass"), (12, 501, (0, 0, 800, 600), False, "Notepad"),
+                   (13, 502, (0, 0, 1920, 1080), False, "Chrome")])
+        with unittest.mock.patch.object(win_api.user32, "GetForegroundWindow", return_value=0), \
+                unittest.mock.patch.object(win_api, "_screen_tool_pid", return_value=False):
+            result = win_api.top_windows([left, right])
+        self.assertEqual(result[right], (11, True))
+        self.assertEqual(result[left], (12, False))  # oberstes Fenster links ist das kleine, nicht das große darunter
+
+    def test_rust_candidates_skip_screen_tool(self):
+        monitor = (0, 0, 1920, 1080)
+        self.fake([(21, 600, monitor, False, "Snip"), (22, 601, monitor, False, "Game")])
+        with unittest.mock.patch.object(win_api.user32, "GetForegroundWindow", return_value=0), \
+                unittest.mock.patch.object(win_api, "_screen_tool_pid", side_effect=lambda pid: pid == 600):
+            self.assertEqual(win_api.fullscreen_window(monitor), 22)
+            self.assertEqual(win_api.fullscreen_windows(monitor), [22])
+
+    def test_list_windows_uses_rust_titles(self):
+        self.fake(windows=[(31, 700, "Rust-Titel")])
+        with unittest.mock.patch.object(win_api, "_real_exe", return_value=r"C:\\x\\app.exe"), \
+                unittest.mock.patch.object(win_api, "_cached_app_id", return_value=""), \
+                unittest.mock.patch.object(win_api, "window_title", side_effect=AssertionError("Titel kommt aus Rust")):
+            windows = win_api.list_windows()
+        self.assertEqual([(w.hwnd, w.pid, w.title) for w in windows], [(31, 700, "Rust-Titel")])
+
+    def test_native_events_become_signals(self):
+        from core.shell_hooks import ShellHooks
+        hooks = ShellHooks("alt+space", True, True, True)
+        seen = []
+        hooks.desktop_right_click.connect(lambda: seen.append("menu"))
+        hooks.launcher_requested.connect(lambda: seen.append("launcher"))
+        hooks.win_key_tapped.connect(lambda: seen.append("win"))
+        for event in (1, 2, 3, 99):
+            hooks._on_native_event(event)
+        self.assertEqual(seen, ["menu", "launcher", "win"])
+
+    def test_native_hooks_get_pause(self):
+        from core.shell_hooks import ShellHooks
+        hooks = ShellHooks("alt+space", True, False, False)
+        hooks._native = unittest.mock.Mock()
+        hooks.pause_mouse(True)
+        hooks._native.pause_mouse.assert_called_once_with(True)
+
+
 if __name__ == "__main__":
     if "--list-classes" in sys.argv:  # für tests/find_crash.py: Klassen in der Reihenfolge der ganzen Reihe
         loader = unittest.defaultTestLoader

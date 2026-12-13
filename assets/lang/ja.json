@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンスチェック、エラー分析に、「Nova の AI」は Nova に使われます。ここで選んだプロバイダーのキーだけあれば十分です。音声、Gemini Live、音声入力、チェス盤の読み取りは常に Gemini で動きます。Perplexity の場合、Nova はツールを使わずテキストだけで答えます。キーはすべて Windows 資格情報マネージャーに保存され、settings.json には入りません。",
   "PopWin ({})": "PopWin（{}）",
   "Mit KI ({}) analysiert": "AI で分析しました（{}）",
-  "✨ KI": "✨ AI"
+  "✨ KI": "✨ AI",
+  "Rust-Core": "Rust コア",
+  "Rust-Core aktivieren": "Rust コアを有効にする",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "この PopWin にはまだ Rust コアが含まれていません。次のビルドで追加されます。",
+  "Läuft gerade: Rust ({})": "現在の動作: Rust ({})",
+  "Läuft gerade: Python": "現在の動作: Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "マウスとキーボードのフック、タスクバーのウィンドウ一覧、全画面検出を Python ではなく Rust で実行し、Python を待つ必要をなくします。PopWin の再起動後に有効になります。処理時間は popwin.log の「Leistung」に記録されます。",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "Rust コアは再起動後に有効になります。今すぐ PopWin を再起動しますか？"
 }

@@ -25,6 +25,7 @@ from core.nova_controller import NOVA_KEY
 from core.nova_voice import VOICES
 from core.paths import DATA_DIR, LOG_DIR, app_shortcut
 from core import diagnostics
+from core import native
 from core.process_trim import CANDIDATES
 from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
@@ -180,6 +181,8 @@ PAGE_ALIASES: dict[str, str] = {
     "extensions": "Erweiterungen",
     "plugins": "Erweiterungen",
     "beta": "Beta",
+    "rust": "Beta",
+    "rust-core": "Beta",
     "vergrößern": "Apps und Anheften",
     "skalierung": "Anzeige",
     "zoom": "Anzeige",
@@ -2192,6 +2195,7 @@ class SettingsWindow(NativeWindow):
 
     def _beta_page(self) -> Page:
         page = Page()
+        self._rust_core_group(page)
         form = page.group("Desktop-System")
         form.addRow("Desktop-Gruppen", self._combo("desktop_groups.style", desktop_groups.STYLES))
         page.note("Der Desktop wie am Handy: Zieh ein Icon auf ein anderes, dann entsteht eine Gruppe. Zu zeigt sie kleine Icons, "
@@ -2235,6 +2239,29 @@ class SettingsWindow(NativeWindow):
         page.note("Das klassische Menü wirkt erst nach einem Neustart des Explorers. "
                                      "Beide Einstellungen lassen sich hier jederzeit rückgängig machen.")
         return page
+
+    def _rust_core_group(self, page: Page) -> None:
+        form = page.group("Rust-Core")
+        box = self._check(native.CONFIG_KEY, "Rust-Core aktivieren")
+        box.setEnabled(native.available() or bool(self.ctx.config.get(native.CONFIG_KEY)))
+        box.toggled.connect(self._rust_core_toggled)
+        form.addRow(box)
+        if not native.available():
+            status = i18n.translate("In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.")
+        elif native.active():
+            status = i18n.translate("Läuft gerade: Rust ({})").replace("{}", native.version())
+        else:
+            status = i18n.translate("Läuft gerade: Python")
+        form.addRow(page.text(status))
+        page.note("Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust "
+                  "statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. "
+                  "Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.")
+
+    def _rust_core_toggled(self, _on: bool) -> None:
+        if QMessageBox.question(self, "PopWin", i18n.translate("Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?")) \
+                == QMessageBox.StandardButton.Yes:
+            self.ctx.config.save()
+            getattr(self.ctx, "restart_ui", lambda: None)()
 
     def _hardware_group(self, page: Page) -> None:
         form = page.group("Dieser PC")

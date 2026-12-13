@@ -301,6 +301,32 @@ def stage_presentmon(dist: Path) -> Path:
     return stage
 
 
+NATIVE_DIR = ROOT / "native"
+NATIVE_MODULE = ROOT / "core" / "popwin_native.pyd"
+
+
+def build_native() -> bool:
+    """Rust-Core (Beta, core/native.py): baut native/ zu core/popwin_native.pyd, damit es mit ins Bundle kommt.
+
+    Ohne Rust (cargo) geht der Build trotzdem: Liegt schon eine fertige popwin_native.pyd in core/, kommt sie mit,
+    sonst läuft PopWin wie bisher nur mit Python und der Schalter unter Beta bleibt grau."""
+    cargo = shutil.which("cargo")
+    if not cargo:
+        if NATIVE_MODULE.is_file():
+            print("Rust (cargo) fehlt, nutze die vorhandene core/popwin_native.pyd.")
+            return True
+        print("Rust (cargo) fehlt: PopWin wird ohne Rust-Core gebaut. Rust gibt es unter https://rustup.rs")
+        return False
+    print("Baue Rust-Core (native/) …")
+    subprocess.run([cargo, "build", "--release", "--manifest-path", str(NATIVE_DIR / "Cargo.toml")], cwd=NATIVE_DIR,
+                   check=True)
+    built = NATIVE_DIR / "target" / "release" / "popwin_native.dll"
+    if not built.is_file():
+        raise SystemExit(f"Rust-Core: {built} fehlt nach dem Bau.")
+    shutil.copy2(built, NATIVE_MODULE)
+    return True
+
+
 def build_app(dist: Path, private: bool = False) -> Path:
     """Erstellt das PopWin-App-Bundle im temporären Dist-Ordner."""
     arguments = [
@@ -323,6 +349,8 @@ def build_app(dist: Path, private: bool = False) -> Path:
         arguments += ["--add-data", f"{stage};_private", "--collect-submodules", "_private"]
     for module in APP_MODULES:
         arguments += ["--hidden-import", module]
+    if build_native():
+        arguments += ["--hidden-import", "core.popwin_native"]
     for package in COLLECT:
         arguments += ["--collect-all", package]
     for package in OPTIONAL_COLLECT:

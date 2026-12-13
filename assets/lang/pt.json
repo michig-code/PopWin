@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“IA para o PopWin” vale para a pesquisa, o Explorador, o Terminal, a verificação de desempenho e a análise de erros; “IA para a Nova” vale para a Nova. Você só precisa das chaves dos provedores escolhidos aqui. Voz, Gemini Live, ditado e leitura do tabuleiro de xadrez sempre passam pelo Gemini; com o Perplexity, a Nova responde só com texto, sem ferramentas. Cada chave fica no Gerenciador de Credenciais do Windows, não em settings.json.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "Analisado com IA ({})",
-  "✨ KI": "✨ IA"
+  "✨ KI": "✨ IA",
+  "Rust-Core": "Núcleo Rust",
+  "Rust-Core aktivieren": "Ativar núcleo Rust",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "Este PopWin ainda não inclui o núcleo Rust. Ele chega com a próxima versão.",
+  "Läuft gerade: Rust ({})": "Em uso: Rust ({})",
+  "Läuft gerade: Python": "Em uso: Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "Os hooks de mouse e teclado, a lista de janelas da barra de tarefas e a detecção de tela cheia rodam em Rust em vez de Python, então nada precisa esperar pelo Python. Vale após reiniciar o PopWin. A duração das consultas aparece em popwin.log como “Leistung”.",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "O núcleo Rust vale após reiniciar. Reiniciar o PopWin agora?"
 }

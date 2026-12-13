@@ -21,3 +21,7 @@ build/
 dist/
 release/
 *.tmp
+
+# Rust-Core: Build-Ausgabe und das gebaute Modul (baut build.py)
+native/target/
+core/popwin_native.pyd

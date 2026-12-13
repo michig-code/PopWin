@@ -43,7 +43,7 @@ from PySide6.QtGui import QCursor, QFont, QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E402
-from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
+from core import hardware, i18n, native, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
 from core.music_history import MusicHistory  # noqa: E402
 from core import new_features  # noqa: E402
@@ -109,6 +109,8 @@ class PopWinApp(QObject):
     def __init__(self, config: ConfigManager | None = None):
         super().__init__()
         self.config = config or ConfigManager(debounce_ms=DEFAULT_DEBOUNCE_MS)
+        # Rust-Core (Beta): gilt für diesen Start; der Schalter wirkt nach einem Neustart (core/native.py)
+        native.activate(bool(self.config.get(native.CONFIG_KEY)))
         i18n.install(QApplication.instance(), self.config.get("language"))
         self.theme = ThemeManager(self.config)
         self.monitors = MonitorManager()

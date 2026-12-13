@@ -113,6 +113,7 @@ DEFAULTS: dict[str, Any] = {
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
+    "rust_core": False,  # Beta: Hooks und Fenster-Abfragen in Rust (core/native.py), wirkt nach Neustart
     "desktop_groups": {"style": "off", "layout": {"order": [], "groups": {}}},
     "animations": {"enabled": True, "duration": 220, "reduced": False},
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte

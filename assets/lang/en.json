@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“AI for PopWin” covers search, Explorer, Terminal, performance check and error analysis; “AI for Nova” covers Nova. You only need keys for the providers you choose here. Voice, Gemini Live, dictation and reading the chess board always run through Gemini; with Perplexity, Nova answers with text only, without tools. Every key is stored in the Windows Credential Manager, not in settings.json.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "Analyzed with AI ({})",
-  "✨ KI": "✨ AI"
+  "✨ KI": "✨ AI",
+  "Rust-Core": "Rust core",
+  "Rust-Core aktivieren": "Enable Rust core",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "This PopWin does not include the Rust core yet. It comes with the next build.",
+  "Läuft gerade: Rust ({})": "Currently running: Rust ({})",
+  "Läuft gerade: Python": "Currently running: Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "Mouse and keyboard hooks, the taskbar window list and full-screen detection run in Rust instead of Python, so nothing has to wait for Python. Takes effect after restarting PopWin. How long the queries take is logged under “Leistung” in popwin.log.",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "The Rust core takes effect after a restart. Restart PopWin now?"
 }

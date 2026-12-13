@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin 使用的 AI”用于搜索、资源管理器、终端、性能检查和错误分析，“Nova 使用的 AI”用于 Nova。只需准备这里所选提供商的密钥。语音、Gemini Live、听写和读取棋盘始终通过 Gemini；使用 Perplexity 时，Nova 只用文字回答，不使用工具。每个密钥都保存在 Windows 凭据管理器中，而不是 settings.json。",
   "PopWin ({})": "PopWin（{}）",
   "Mit KI ({}) analysiert": "已用 AI 分析（{}）",
-  "✨ KI": "✨ AI"
+  "✨ KI": "✨ AI",
+  "Rust-Core": "Rust 核心",
+  "Rust-Core aktivieren": "启用 Rust 核心",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "此 PopWin 尚未包含 Rust 核心，将随下一个版本提供。",
+  "Läuft gerade: Rust ({})": "当前运行：Rust（{}）",
+  "Läuft gerade: Python": "当前运行：Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "鼠标和键盘钩子、任务栏窗口列表和全屏检测改用 Rust 而非 Python 运行，不再需要等待 Python。重启 PopWin 后生效。查询耗时记录在 popwin.log 的“Leistung”中。",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "Rust 核心在重启后生效。现在重启 PopWin 吗？"
 }

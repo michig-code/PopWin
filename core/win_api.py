@@ -16,6 +16,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
+from core import native
+
 log = logging.getLogger(__name__)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -923,23 +925,31 @@ def _cached_app_id(key: tuple[int, int], hwnd: int, now: float) -> str:
     return aumid
 
 
+_LIST_TIMING = native.Timing("Fensterliste")
+
+
 def list_windows() -> list[WindowInfo]:
     """Die Fenster, die auch die normale Taskleiste zeigen würde."""
-    hwnds: list[int] = []
+    started = time.perf_counter_ns()
+    rust = native.module()
+    if rust is not None:  # Rust-Core: ein Durchlauf ohne Python-Rückrufe, Titel und Prozess gleich dabei
+        found = [(int(hwnd), int(pid), title) for hwnd, pid, title in rust.task_windows()]
+    else:
+        hwnds: list[int] = []
 
-    def callback(hwnd, _lparam):
-        if _is_task_window(hwnd):
-            hwnds.append(hwnd)
-        return True
+        def callback(hwnd, _lparam):
+            if _is_task_window(hwnd):
+                hwnds.append(hwnd)
+            return True
 
-    user32.EnumWindows(WNDENUMPROC(callback), 0)
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
+        found = [(hwnd, _pid(hwnd), None) for hwnd in hwnds]
     own = os.getpid()
     result: list[WindowInfo] = []
     seen_keys: set[tuple[int, int]] = set()
     live_pids: set[int] = set()
     now = time.monotonic()
-    for hwnd in hwnds:
-        pid = _pid(hwnd)
+    for hwnd, pid, title in found:
         if pid != own:
             key = (hwnd, pid)
             seen_keys.add(key)
@@ -956,13 +966,15 @@ def list_windows() -> list[WindowInfo]:
             else:
                 exe, app_pid, pop_app = meta
             aumid = _cached_app_id(key, hwnd, now)
-            result.append(WindowInfo(hwnd, window_title(hwnd), exe, pid, app_pid, pop_app, web_app_id(exe, aumid), aumid))
+            result.append(WindowInfo(hwnd, window_title(hwnd) if title is None else title, exe, pid, app_pid, pop_app,
+                                     web_app_id(exe, aumid), aumid))
     for cache in (_hwnd_meta_cache, _hwnd_aumid_cache):
         for stale in [k for k in cache if k not in seen_keys]:
             del cache[stale]
     for cache in (_main_processes, _popwin_apps):
         for stale in [p for p in cache if p not in live_pids]:
             del cache[stale]
+    _LIST_TIMING.add(started)
     return result
 
 
@@ -1051,7 +1063,10 @@ _screen_tool_pids: dict[int, bool] = {}
 def _is_screen_tool(hwnd: int) -> bool:
     """Das Ausschneide-Overlay liegt im Vollbild über allem, ist aber kein Spiel: Die Leisten sollen mit aufs Bild,
     statt wegzugleiten und ihren Platz freizugeben (sonst springen alle Fenster mitten im Ausschneiden)."""
-    pid = _pid(hwnd)
+    return _screen_tool_pid(_pid(hwnd))
+
+
+def _screen_tool_pid(pid: int) -> bool:
     if pid not in _screen_tool_pids:
         if len(_screen_tool_pids) > 512:
             _screen_tool_pids.clear()
@@ -1077,6 +1092,20 @@ WS_EX_LAYERED_STYLE, WS_EX_TRANSPARENT_STYLE = 0x80000, 0x20
 _last_game: dict[tuple[int, int, int, int], int] = {}  # Monitor -> zuletzt gesehenes Vollbild-Fenster
 
 
+def _native_candidates() -> list[tuple[int, tuple[int, int, int, int], bool]] | None:
+    """Rust-Core: Vollbild-Kandidaten von oben nach unten, gefiltert wie die EnumWindows-Rückrufe unten
+    (sichtbar, nicht abgelegt, nicht PopWin/Desktop/Taskleiste/Ausschneiden, Taskleisten-Fenster, kein Overlay).
+    None, wenn Rust-Core aus ist: Dann laufen die Python-Rückrufe."""
+    rust = native.module()
+    if rust is None:
+        return None
+    return [(int(hwnd), tuple(rect), bool(zoomed)) for hwnd, pid, rect, zoomed, _cls in rust.fullscreen_candidates(os.getpid())
+            if hwnd and not _screen_tool_pid(int(pid))]
+
+
+_FULLSCREEN_TIMING = native.Timing("Vollbild-Abfrage")
+
+
 def fullscreen_window(monitor: tuple[int, int, int, int]) -> int:
     """Das Vollbild-Fenster (Spiel, Video, F11 im Browser), das auf diesem Monitor ganz oben liegt, sonst 0.
 
@@ -1085,6 +1114,12 @@ def fullscreen_window(monitor: tuple[int, int, int, int]) -> int:
     hwnd = user32.GetForegroundWindow()
     if _is_fullscreen_candidate(hwnd) and not _is_cloaked(hwnd) and _counts_for_fullscreen(hwnd) and _fills(hwnd, monitor):
         return hwnd
+    candidates = _native_candidates()
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            if contains_center(rect, monitor):
+                return candidate if is_fullscreen_rect(rect, monitor, zoomed) else 0
+        return 0
     found = [0]
 
     def callback(candidate, _lparam):  # EnumWindows liefert von oben nach unten
@@ -1132,17 +1167,21 @@ def fullscreen_on(monitor: tuple[int, int, int, int]) -> bool:
 def fullscreen_windows(monitor: tuple[int, int, int, int]) -> list[int]:
     """Alle Vollbild-Fenster auf diesem Monitor, auch verdeckte, dazu ein Spiel, das sich kurz abgelegt hat."""
     found: list[int] = []
-
-    def callback(candidate, _lparam):
-        if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+    candidates = _native_candidates()
+    if candidates is not None:
+        found = [hwnd for hwnd, rect, zoomed in candidates
+                 if contains_center(rect, monitor) and is_fullscreen_rect(rect, monitor, zoomed)]
+    else:
+        def callback(candidate, _lparam):
+            if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+                return True
+            if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+                return True
+            if contains_center(window_rect(candidate), monitor) and _fills(candidate, monitor):
+                found.append(int(candidate))
             return True
-        if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
-            return True
-        if contains_center(window_rect(candidate), monitor) and _fills(candidate, monitor):
-            found.append(int(candidate))
-        return True
 
-    user32.EnumWindows(WNDENUMPROC(callback), 0)
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
     waiting = _last_game.get(monitor, 0)
     if waiting and waiting not in found and game_waits(waiting):
         found.append(waiting)
@@ -1226,6 +1265,7 @@ def top_windows(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, in
     """Für jeden Monitor das oberste App-Fenster und ob es ihn ganz füllt, in einem einzigen EnumWindows-Durchlauf.
     Grundlage des Vollbild-Wächters (core/fullscreen.py). Overlays, PopWin selbst, Desktop und Ausschneiden zählen nicht;
     maximierte Fenster zählen nach ihrer Mitte, sonst verdeckten ihre 8 px Überstand das Spiel auf dem Nachbarmonitor."""
+    started = time.perf_counter_ns()
     pending = list(dict.fromkeys(monitors))
     result: dict[tuple[int, int, int, int], tuple[int, bool]] = {m: (0, False) for m in pending}
     fg = user32.GetForegroundWindow()
@@ -1234,7 +1274,15 @@ def top_windows(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, in
             if _fills(fg, m):
                 result[m] = (int(fg), True)
                 pending.remove(m)
-    if pending:
+    candidates = _native_candidates() if pending else None
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            for m in [m for m in pending if contains_center(rect, m)]:
+                result[m] = (candidate, is_fullscreen_rect(rect, m, zoomed))
+                pending.remove(m)
+            if not pending:
+                break
+    elif pending:
         def callback(candidate, _lparam):  # von oben nach unten
             if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate):
                 return True
@@ -1247,6 +1295,7 @@ def top_windows(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, in
             return bool(pending)
 
         user32.EnumWindows(WNDENUMPROC(callback), 0)
+    _FULLSCREEN_TIMING.add(started)
     return result
 
 
@@ -1272,7 +1321,15 @@ def fullscreen_monitors(monitors: list[tuple[int, int, int, int]]) -> dict[tuple
             if _fills(fg, m):
                 games[m] = fg
                 pending.discard(m)
-    if pending:
+    candidates = _native_candidates() if pending else None
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            for m in [m for m in pending if contains_center(rect, m)]:
+                games[m] = candidate if is_fullscreen_rect(rect, m, zoomed) else 0
+                pending.discard(m)
+            if not pending:
+                break
+    elif pending:
         def callback(candidate, _lparam):  # EnumWindows liefert von oben nach unten
             if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate):
                 return True

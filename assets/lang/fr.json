@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "« IA pour PopWin » sert à la recherche, à l'Explorateur, au Terminal, à la vérification des performances et à l'analyse des erreurs ; « IA pour Nova » sert à Nova. Il te faut seulement les clés des fournisseurs choisis ici. La voix, Gemini Live, la dictée et la lecture de l'échiquier passent toujours par Gemini ; avec Perplexity, Nova répond uniquement par du texte, sans outils. Chaque clé est stockée dans le Gestionnaire d'identification Windows, pas dans settings.json.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "Analysé avec l'IA ({})",
-  "✨ KI": "✨ IA"
+  "✨ KI": "✨ IA",
+  "Rust-Core": "Cœur Rust",
+  "Rust-Core aktivieren": "Activer le cœur Rust",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "Ce PopWin n’inclut pas encore le cœur Rust. Il arrivera avec la prochaine version.",
+  "Läuft gerade: Rust ({})": "Actif : Rust ({})",
+  "Läuft gerade: Python": "Actif : Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "Les hooks souris et clavier, la liste des fenêtres de la barre des tâches et la détection du plein écran tournent en Rust au lieu de Python, rien n’attend donc Python. Prend effet après le redémarrage de PopWin. La durée des requêtes figure sous « Leistung » dans popwin.log.",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "Le cœur Rust prend effet après un redémarrage. Redémarrer PopWin maintenant ?"
 }

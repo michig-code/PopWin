@@ -2273,5 +2273,12 @@
   "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "«IA para PopWin» se usa en la búsqueda, el Explorador, la Terminal, la comprobación de rendimiento y el análisis de errores; «IA para Nova», en Nova. Solo necesitas las claves de los proveedores que elijas aquí. La voz, Gemini Live, el dictado y la lectura del tablero de ajedrez siempre van por Gemini; con Perplexity, Nova responde solo con texto, sin herramientas. Cada clave se guarda en el Administrador de credenciales de Windows, no en settings.json.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "Analizado con IA ({})",
-  "✨ KI": "✨ IA"
+  "✨ KI": "✨ IA",
+  "Rust-Core": "Núcleo Rust",
+  "Rust-Core aktivieren": "Activar núcleo Rust",
+  "In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.": "Este PopWin aún no incluye el núcleo Rust. Llegará con la próxima versión.",
+  "Läuft gerade: Rust ({})": "En uso: Rust ({})",
+  "Läuft gerade: Python": "En uso: Python",
+  "Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.": "Los hooks de ratón y teclado, la lista de ventanas de la barra de tareas y la detección de pantalla completa se ejecutan en Rust en lugar de Python, así nada tiene que esperar a Python. Se aplica tras reiniciar PopWin. La duración de las consultas aparece en popwin.log como “Leistung”.",
+  "Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?": "El núcleo Rust se aplica tras reiniciar. ¿Reiniciar PopWin ahora?"
 }
