@@ -109,6 +109,14 @@ class SharedVideo:
         (self.player.play if playing else self.player.pause)()
 
 
+def parent_alive(pid: int, started: float) -> bool:
+    """Läuft PopWin noch? Ein Prozess, der nach diesem Hintergrund gestartet wurde, kann nicht PopWin sein."""
+    try:
+        return psutil.Process(pid).create_time() <= started
+    except psutil.Error:
+        return False
+
+
 def on_battery() -> bool:
     battery = psutil.sensors_battery()
     return bool(battery) and not battery.power_plugged
@@ -133,9 +141,12 @@ def main() -> int:
     for player in players:
         player.run(True)
     state = {"playing": True, "paused_at": 0.0, "trimmed": False, "tick": 0, "battery": False}
+    started = psutil.Process().create_time()
 
     def check() -> None:
-        if not psutil.pid_exists(parent) or not win_api.is_window(host):  # Fehlt der Host, startet PopWin neu, sobald der Explorer zurück ist
+        # Fehlt der Host, startet PopWin neu, sobald der Explorer zurück ist. Ist PopWin weg, endet der Hintergrund auch,
+        # selbst wenn Windows die Prozessnummer schon einem anderen Programm gegeben hat.
+        if not parent_alive(parent, started) or not win_api.is_window(host):
             app.quit()
             return
         if PAUSE_BATTERY in flags and state["tick"] % BATTERY_EVERY == 0:

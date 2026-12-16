@@ -4,9 +4,9 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QTextOption
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QTextOption
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-                               QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
+                               QMenu, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from core import win_api
 from core.monitor_manager import native_rect, screen_key
@@ -16,16 +16,24 @@ from ui.animation import is_reduced
 from ui.base import G, IconButton, PopupPanel, set_prop
 from ui.notification_panel import EDGE_GAP, plain_label
 from ui.nova_artifacts_view import ArtifactsView, ConnectionForm, NovaNotice
-from ui.nova_visuals import NovaOrb, NovaSpawn, classic_backdrop
+from ui.nova_history_view import HistoryView
+from ui.nova_visuals import (LiveCard, NovaOrb, NovaSpawn, ShimmerLabel, TabStrip, TypingDots, VoiceWave, appear,
+                             classic_backdrop, voice_level)
 from ui.search_actions import VoiceInput
 
 STAGES = {"verbindet": "verbindet …", "hört zu": "hört zu", "denkt nach": "denkt nach", "spricht": "spricht"}
 TAB_STYLE = """
-QPushButton#NovaTab {{ background: transparent; border: none; border-bottom: 2px solid transparent; padding: 4px 10px;
-                       color: rgba(255, 255, 255, 0.6); font-weight: 600; }}
-QPushButton#NovaTab:hover {{ color: rgba(255, 255, 255, 0.9); }}
-QPushButton#NovaTab:checked {{ color: #ffffff; border-bottom: 2px solid {accent}; }}
+QPushButton#NovaTab { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 4px 10px;
+                       color: rgba(255, 255, 255, 0.6); font-weight: 600; }
+QPushButton#NovaTab:hover { color: rgba(255, 255, 255, 0.9); }
+QPushButton#NovaTab:checked { color: #ffffff; }
 """
+HISTORY_STYLE = """
+#NovaChatRow {{ background: transparent; border-radius: 8px; }}
+#NovaChatRow:hover {{ background: rgba(255, 255, 255, 0.07); }}
+#NovaChatRow[active="true"] {{ background: rgba(255, 255, 255, 0.10); border-left: 2px solid {accent}; }}
+"""
+CHAT, ARTIFACTS, HISTORY = 0, 1, 2
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
 SLIDE_MS = 420
@@ -39,6 +47,51 @@ CARD_PADDING = 20
 MAX_LINES = 6
 FIELD_CHROME = 14  # Rand und Innenabstand des Eingabefelds, in allen Themes höchstens so viel
 GREETING = "Na, was steht an?"
+APPEAR_MS = 320  # neue Nachrichten blenden so lange ein
+TYPE_MS = 33  # Takt, in dem Novas Antwort Buchstabe für Buchstabe nachläuft
+TYPE_CATCH_UP = 7  # je Takt ein Siebtel des Rückstands, mindestens TYPE_MIN Zeichen
+TYPE_MIN = 3
+PARTIAL_EVERY = 0.9  # beim Diktat so oft zeigen, was schon verstanden wurde
+
+
+class StreamedText:
+    """Novas Antwort läuft weich nach, statt in Brocken zu springen, wie sie aus dem Netz kommen."""
+
+    def __init__(self, view: "ChatText", smooth: bool):
+        self.view = view
+        self.target = ""
+        self.shown = 0
+        self.smooth = smooth
+        self.done = False
+        self.timer = QTimer(view, interval=TYPE_MS if smooth else RENDER_MS)
+        self.timer.timeout.connect(self._step)
+        view.stream = self  # lebt so lange wie die Blase, auch wenn schon die nächste Antwort läuft
+
+    def set(self, text: str) -> None:
+        self.target = text
+        if not self.timer.isActive():
+            self.timer.start()
+
+    def finish(self) -> None:
+        """Kommt nichts mehr nach: zu Ende tippen, dann ruht der Takt."""
+        self.done = True
+        if not self.smooth:
+            self._show(len(self.target))
+            self.timer.stop()
+
+    def _step(self) -> None:
+        backlog = len(self.target) - self.shown
+        if backlog <= 0:
+            self.timer.stop()
+            return
+        self._show(self.shown + max(TYPE_MIN, backlog // TYPE_CATCH_UP) if self.smooth else len(self.target))
+
+    def _show(self, count: int) -> None:
+        self.shown = min(count, len(self.target))
+        try:
+            self.view.setMarkdown(self.target[:self.shown])
+        except RuntimeError:  # die Blase ist schon weg, etwa nach „Neuer Chat“
+            self.timer.stop()
 
 
 class ChatText(QTextBrowser):
@@ -114,7 +167,7 @@ class ApprovalCard(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(6)
-        box.addWidget(plain_label(f"Nova möchte: {title}", "MediaTitle"))
+        box.addWidget(plain_label(f"{panel.nova.persona()['name']} möchte: {title}", "MediaTitle"))
         if dangerous:
             box.addWidget(plain_label("Das kann Daten verändern oder löschen.", "Muted"))
         text = ChatText()
@@ -151,7 +204,12 @@ class NovaPanel(PopupPanel):
         self.nova = ctx.nova
         self.reply: ChatText | None = None
         self.reply_text = ""
+        self.stream: StreamedText | None = None
+        self.thinking: QWidget | None = None  # die hüpfenden Punkte, bis Novas Antwort kommt
+        self.live: LiveCard | None = None  # Blase für das, was man gerade sagt
+        self._adopt: LiveCard | None = None  # diktierte Blase, die gleich zur echten Nachricht wird
         self.greeting: QLabel | None = None
+        self.summary_note: QLabel | None = None
         self.cards: list[ApprovalCard] = []
         self._loaded = False
         self._stick = True
@@ -159,13 +217,10 @@ class NovaPanel(PopupPanel):
         self._built_look = ""
         self._backdrop = None
         self._reserved = False
-        self._render_timer = QTimer(self, singleShot=True, interval=RENDER_MS)
-        self._render_timer.timeout.connect(self._render)
-        self.voice = VoiceInput(ctx, self.nova.api_key, self._listen_options)
+        self.voice = VoiceInput(ctx, self.nova.gemini_key, self._listen_options)  # Diktat läuft immer über Gemini
         self._voice_timer = QTimer(self, interval=150)
         self._voice_timer.timeout.connect(self.voice.check_limit)
-        self.heard: ChatText | None = None  # was Nova im Gespräch gerade vom Host hört
-        self.heard_text = ""
+        self.heard_text = ""  # was Nova im Gespräch gerade vom Host hört
         self.notice = NovaNotice(self.colors)
         self.notice.clicked.connect(self.show_artifact)
 
@@ -192,6 +247,9 @@ class NovaPanel(PopupPanel):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.area)
         self.pages.addWidget(self.artifacts)
+        self.history = HistoryView(ctx, self.nova)
+        self.history.opened.connect(lambda: self.show_page(CHAT))
+        self.pages.addWidget(self.history)
         self.body.addWidget(self.pages, 1)
         self.key_card = self._key_card()
         self.body.addWidget(self.key_card)
@@ -204,20 +262,28 @@ class NovaPanel(PopupPanel):
         self.nova.user_message.connect(self._on_user)
         self.nova.busy_changed.connect(self._on_busy)
         self.nova.cleared.connect(self._on_cleared)
+        self.nova.summary_changed.connect(self._show_summary)
         self.voice.state_changed.connect(self._on_recording)
         self.voice.text_ready.connect(self._dictated)
         self.voice.partial.connect(self._on_partial)
-        self.voice.failed.connect(self._add_note)
+        self.voice.failed.connect(self._on_voice_failed)
         self.nova.heard.connect(self._on_heard)
         self.nova.stage.connect(self._on_stage)
         self.nova.listening.connect(self._on_listening)
         self.nova.notice.connect(self._on_notice)
         self.nova.connection_wanted.connect(self._ask_connection)
+        self.nova.persona_changed.connect(self._on_persona)
         ctx.config.changed.connect(self._on_config)
+        self.composer.textChanged.connect(lambda: set_prop(self.send_button, "ready", bool(self.composer.toPlainText().strip())))
 
     def _orb_animated(self) -> bool:
         settings = self.ctx.config.get("animations")
-        return bool(settings and settings.get("enabled", True) and not is_reduced(settings))
+        return (bool(settings and settings.get("enabled", True) and not is_reduced(settings))
+                and self.ctx.config.get("performance.level", "balanced") != "saver")
+
+    def _motion(self, duration: int) -> int:
+        """Dauer einer Bewegung im Chat; 0 heißt: Animationen sind aus oder sollen sparsam sein."""
+        return duration if self._orb_animated() else 0
 
     def _header(self) -> QWidget:
         head = QWidget(objectName="NovaHead")
@@ -226,9 +292,14 @@ class NovaPanel(PopupPanel):
         header.setContentsMargins(0, 0, 0, 0)
         self.orb = NovaOrb(animated=self._orb_animated())
         header.addWidget(self.orb)
-        self.title = QLabel("Nova", objectName="PanelTitle")
+        self.title = QPushButton("Nova", objectName="PanelTitle")  # Klick: andere KI-Persönlichkeit wählen
+        self.title.setFlat(True)
+        self.title.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.title.setToolTip("Persönlichkeit wechseln")
+        self.title.setStyleSheet("QPushButton#PanelTitle { background: transparent; border: none; padding: 0; text-align: left; }")
+        self.title.clicked.connect(self._persona_menu)
         header.addWidget(self.title)
-        self.status = QLabel(objectName="Muted")
+        self.status = ShimmerLabel()
         header.addWidget(self.status)
         header.addStretch(1)
         fresh = IconButton(G.ADD, "Neuer Chat")
@@ -242,13 +313,13 @@ class NovaPanel(PopupPanel):
         return head
 
     def _tab_row(self) -> QWidget:
-        """Chat und Artefakte: zwei Seiten im selben Panel."""
-        row_widget = QWidget()
+        """Chat, Artefakte und Verlauf: Seiten im selben Panel."""
+        row_widget = TabStrip()
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
         self.tabs = []
-        for index, label in enumerate(("Chat", "Artefakte")):
+        for index, label in enumerate(("Chat", "Artefakte", "Verlauf")):
             tab = QPushButton(label, objectName="NovaTab")
             tab.setCheckable(True)
             tab.setChecked(index == 0)
@@ -257,15 +328,23 @@ class NovaPanel(PopupPanel):
             row.addWidget(tab)
             self.tabs.append(tab)
         row.addStretch(1)
+        row_widget.tabs = self.tabs
         self.tab_row = row_widget
         return row_widget
 
     def show_page(self, index: int) -> None:
+        changed = self.pages.currentIndex() != index
         self.pages.setCurrentIndex(index)
         for number, tab in enumerate(self.tabs):
             tab.setChecked(number == index)
-        if index == 1:
+        self.tab_row.duration = self._motion(260)
+        self.tab_row.select(index)
+        if changed:
+            appear(self.pages.currentWidget(), self._motion(220))
+        if index == ARTIFACTS:
             self.artifacts.rebuild()
+        elif index == HISTORY:
+            self.history.rebuild()
 
     def show_artifact(self, artifact_id: str) -> None:
         """Vom Hinweis aus: Nova öffnen und gleich das Artefakt zeigen, das etwas gefunden hat."""
@@ -293,7 +372,8 @@ class NovaPanel(PopupPanel):
         box = QVBoxLayout(card)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(6)
-        box.addWidget(plain_label("Mir fehlt noch ein Gemini API-Key", "MediaTitle"))
+        self.key_title = plain_label("Mir fehlt noch ein Gemini API-Key", "MediaTitle")
+        box.addWidget(self.key_title)
         self.key_hint = plain_label("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher.", "Muted")
         box.addWidget(self.key_hint)
         self.key_field = QLineEdit()
@@ -305,7 +385,7 @@ class NovaPanel(PopupPanel):
         save = QPushButton("Speichern", objectName="Primary")
         save.clicked.connect(self._save_key)
         fetch = QPushButton("Key holen", objectName="Secondary")
-        fetch.clicked.connect(lambda: win_api.shell_open(KEY_PAGE))
+        fetch.clicked.connect(lambda: win_api.shell_open(self.nova.provider().key_page or KEY_PAGE))
         row.addWidget(save)
         row.addWidget(fetch)
         row.addStretch(1)
@@ -324,7 +404,11 @@ class NovaPanel(PopupPanel):
         self.send_button = IconButton(G.SEND, "Senden")
         self.send_button.setProperty("kind", "send")
         self.send_button.clicked.connect(self._send_or_stop)
+        self.wave = VoiceWave(self._voice_level, self.colors())
+        self.wave.listeners.append(lambda level: self.orb.set_level(level))
+        self.wave.hide()
         row.addWidget(self.composer, 1)
+        row.addWidget(self.wave, 1)
         row.addWidget(self.mic, 0, Qt.AlignmentFlag.AlignBottom)
         row.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
         return row
@@ -339,9 +423,56 @@ class NovaPanel(PopupPanel):
         look = self.look()
         if look:
             return NOVA_CLASSICS[look]
+        color = self.nova.persona().get("color")
+        if color and QColor(color).isValid():  # eigene Farbe der Persönlichkeit
+            base = QColor(color)
+            return {"accent": base.name(), "b2": base.lighter(130).name(), "b3": base.name()}
         meta = self.ctx.theme.meta()
         light = "_light" if self.ctx.theme.mode == "light" else ""
         return {"accent": meta[f"ind{light}"], "b2": meta[f"ind_active{light}"], "b3": meta[f"ind{light}"]}
+
+    # --- KI-Persönlichkeit: Name oben, Wechsel per Klick ---------------------------------------
+    def _show_persona(self) -> None:
+        persona = self.nova.persona()
+        name = persona.get("name") or "Nova"
+        if self.look():
+            name = " ".join(name.upper())  # klassischer Look: gesperrt wie „N O V A“
+        symbol = persona.get("symbol") or ""
+        self.title.setText(f"{symbol} {name}" if symbol else name)
+        color = persona.get("color")
+        self.title.setStyleSheet("QPushButton#PanelTitle { background: transparent; border: none; padding: 0; "
+                                 "text-align: left;" + (f" color: {color};" if color and QColor(color).isValid() else "")
+                                 + " }")
+
+    def _on_persona(self) -> None:
+        self._show_persona()
+        self._tint()
+        self.orb.update()
+
+    def _tint(self) -> None:
+        """Alles Bewegte nimmt Novas Farben: Symbol, Auftritt, Reiter, Welle, Punkte und Live-Blase."""
+        colors = self.colors()
+        self.orb.colors = self.spawn.colors = self.tab_row.colors = self.wave.colors = colors
+        self.status.accent = colors["accent"]
+        for widget in (self.thinking, self.live):
+            if widget is not None:
+                for part in [widget, *widget.findChildren(QWidget)]:
+                    if isinstance(part, (TypingDots, LiveCard)):
+                        part.colors = colors
+        self.tab_row.update()
+
+    def _persona_menu(self) -> None:
+        menu = QMenu(self)
+        active = self.nova.persona()["id"]
+        for persona in self.nova.personas():
+            symbol = persona.get("symbol") or ""
+            action = menu.addAction(f"{symbol} {persona['name']}" if symbol else persona["name"])
+            action.setCheckable(True)
+            action.setChecked(persona["id"] == active)
+            action.triggered.connect(lambda _=False, pid=persona["id"]: self.nova.switch_persona(pid))
+        menu.addSeparator()
+        menu.addAction("Persönlichkeiten verwalten …", lambda: self.ctx.open_settings_at("Persönlichkeit"))
+        menu.exec(self.title.mapToGlobal(self.title.rect().bottomLeft()))
 
     def apply_theme(self) -> None:
         super().apply_theme()
@@ -350,14 +481,18 @@ class NovaPanel(PopupPanel):
             self.setStyleSheet(self.ctx.theme.nova_classic(look))
             win_api.set_blur(int(self.winId()), "none")
             win_api.set_rounded(int(self.winId()), False)
-        self.title.setText("N O V A" if look else "Nova")
+        self._show_persona()
         self.head_box.setContentsMargins(*((10, 4, 8, 4) if look else (0, 0, 0, 0)))
-        self.orb.colors = self.spawn.colors = self.colors()
+        self._tint()
+        self.status.animated = self._orb_animated()
         self._backdrop = classic_backdrop(self.size(), self.devicePixelRatio(), self.colors()) if look else None
-        self.tab_row.setStyleSheet(TAB_STYLE.format(accent=self.colors()["accent"]))
-        self.tab_row.setVisible(bool(self.ctx.config.get("nova.artifacts_tab")))
-        if not self.tab_row.isVisible():
-            self.show_page(0)
+        accent = self.colors()["accent"]
+        self.tab_row.setStyleSheet(TAB_STYLE)
+        self.history.setStyleSheet(HISTORY_STYLE.format(accent=accent))
+        artifacts = bool(self.ctx.config.get("nova.artifacts_tab"))  # Chat und Verlauf sind immer da
+        self.tabs[ARTIFACTS].setVisible(artifacts)
+        if not artifacts and self.pages.currentIndex() == ARTIFACTS:
+            self.show_page(CHAT)
         self.panel.update()
 
     def eventFilter(self, watched, event) -> bool:
@@ -408,7 +543,10 @@ class NovaPanel(PopupPanel):
         self.apply_theme()
         if not self._loaded or self._built_width != settings["width"] or self._built_look != self.look():
             self._rebuild()
-        self.key_card.setVisible(not self.nova.api_key())
+        missing = not self.nova.api_key()
+        if missing:
+            self._name_key_card()
+        self.key_card.setVisible(missing)
         self.orb.set_animated(self._orb_animated())
         self.show()
         self.spawn.setGeometry(self.rect())
@@ -462,6 +600,7 @@ class NovaPanel(PopupPanel):
         self._loaded = True
         self._built_width = self.ctx.config.get("nova.width")
         self._built_look = self.look()
+        self._show_summary()
         for message in self.nova.log.messages:
             if message["role"] == "user":
                 self._add_user(message["text"])
@@ -469,10 +608,29 @@ class NovaPanel(PopupPanel):
                 self._add_nova(message["text"])
         if not self.nova.log.messages:
             self.greeting = plain_label(GREETING, "Muted")
+            self.greeting.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            font = self.greeting.font()
+            font.setPointSizeF(font.pointSizeF() * 1.35)
+            self.greeting.setFont(font)
+            self.greeting.setContentsMargins(0, 24, 0, 0)
             self._add(self.greeting)
+            appear(self.greeting, self._motion(600))
+
+    def _show_summary(self) -> None:
+        """Oben im Chat: Hinweis, dass Nova den älteren Teil nur noch als Zusammenfassung kennt."""
+        summary = self.nova.log.chat.get("summary", "")
+        if not summary or not self._loaded:
+            return
+        if self.summary_note is None:
+            self.summary_note = plain_label("Ältere Nachrichten sind zusammengefasst", "Muted")
+            self.summary_note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            self.list.insertWidget(0, self.summary_note)
+        self.summary_note.setToolTip(summary)
 
     def _clear_rows(self) -> None:
-        self.reply = self.greeting = None
+        if self.stream is not None:
+            self.stream.timer.stop()
+        self.reply = self.greeting = self.summary_note = self.stream = self.thinking = self.live = self._adopt = None
         self.cards = []
         while self.list.count() > 1:
             item = self.list.takeAt(0)
@@ -481,13 +639,45 @@ class NovaPanel(PopupPanel):
                 item.widget().deleteLater()
 
     # --- Inhalt ----------------------------------------------------------------
-    def _add(self, widget: QWidget) -> None:
-        self.list.insertWidget(self.list.count() - 1, widget)
+    def _add(self, widget: QWidget, animate: bool = False) -> None:
+        """Neues kommt unten an, aber immer über die Denk-Punkte, die bleiben das Letzte im Chat."""
+        at = self.list.count() - 1
+        if self.thinking is not None and self.list.indexOf(self.thinking) >= 0:
+            at = self.list.indexOf(self.thinking)
+        self.list.insertWidget(at, widget)
+        if animate:
+            appear(widget, self._motion(APPEAR_MS))
 
     def _add_note(self, text: str) -> None:
-        self._add(plain_label(text, "Muted"))
+        note = plain_label(text, "Muted")
+        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self._add(note, animate=True)
 
-    def _add_nova(self, markdown: str) -> ChatText:
+    def _show_thinking(self) -> None:
+        """Drei Punkte, solange Nova an ihrer Antwort sitzt."""
+        if self.thinking is not None:
+            return
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        bubble = QWidget(objectName="NovaReply")  # wie eine Antwort, nur noch ohne Worte
+        bubble.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        inner = QHBoxLayout(bubble)
+        inner.setContentsMargins(*((8, 4, 8, 4) if self.look() else (0, 0, 0, 0)))
+        inner.addWidget(TypingDots(self.colors(), self._orb_animated()))
+        line.addWidget(bubble)
+        line.addStretch(1)
+        self.list.insertWidget(self.list.count() - 1, row)
+        self.thinking = row
+        appear(row, self._motion(APPEAR_MS))
+
+    def _hide_thinking(self) -> None:
+        row, self.thinking = self.thinking, None
+        if row is not None:
+            row.hide()
+            row.deleteLater()
+
+    def _add_nova(self, markdown: str, animate: bool = False) -> ChatText:
         text = ChatText()
         text.setMarkdown(markdown)
         bubble = QWidget(objectName="NovaReply")  # nur Classic gibt ihr einen Hintergrund
@@ -495,28 +685,38 @@ class NovaPanel(PopupPanel):
         box = QVBoxLayout(bubble)
         box.setContentsMargins(*((12, 8, 12, 8) if self.look() else (0, 0, 0, 0)))
         box.addWidget(text)
-        self._add(bubble)
+        self._add(bubble, animate)
         return text
 
-    def _add_user(self, message: str) -> None:
-        limit = round((self._built_width - PANEL_PADDING) * USER_WIDTH)
+    def _add_user(self, message: str, animate: bool = False, live: bool = False) -> LiveCard:
         text = ChatText()
         text.setPlainText(message)
-        card = QWidget(objectName="NovaCard")
+        card = LiveCard(self.colors(), self._orb_animated())
         card.setProperty("who", "user")
-        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        card.text = text
         box = QVBoxLayout(card)
         box.setContentsMargins(10, 6, 10, 6)
         box.addWidget(text)
+        card.dots = TypingDots(self.colors(), self._orb_animated())  # solange live noch nichts verstanden ist
+        card.dots.setVisible(live and not message)
+        box.addWidget(card.dots, 0, Qt.AlignmentFlag.AlignRight)
         row = QWidget()
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 0, 0, 0)
         line.addStretch(1)
         line.addWidget(card)
-        self._add(row)
+        self._add(row, animate)
+        card.row = row
+        card.set_live(live)
+        self._fit_user(card)
+        return card
+
+    def _fit_user(self, card: LiveCard) -> None:
+        limit = round((self._built_width - PANEL_PADDING) * USER_WIDTH)
+        text = card.text
         text.ensurePolished()  # erst im Panel hat der Text seine echte Schrift, davor wäre die Blase zu schmal
-        card.setFixedWidth(text.ideal_width(limit - CARD_PADDING) + CARD_PADDING)
-        self._last_user_text = text
+        width = text.ideal_width(limit - CARD_PADDING) if text.toPlainText() else 0
+        card.setFixedWidth(max(width, card.dots.width() if card.dots.isVisible() else 0) + CARD_PADDING)
 
     def _follow(self, _low: int, high: int) -> None:
         if self._stick:
@@ -531,34 +731,40 @@ class NovaPanel(PopupPanel):
             self.greeting.hide()
             self.greeting.deleteLater()
             self.greeting = None
-        self._add_user(text)
+        adopt, self._adopt = self._adopt, None
+        if adopt is not None:  # das Diktierte steht schon da und wird jetzt zur Nachricht
+            self._settle_live(adopt, text)
+            return
+        self._add_user(text, animate=True)
 
     def _on_text(self, chunk: str) -> None:
+        self._hide_thinking()
+        if self.live is not None and self.live.text.toPlainText():
+            self.live.set_live(False)  # Nova antwortet: Was man gesagt hat, steht fest
         if self.reply is None:
             self.reply_text = ""
-            self.reply = self._add_nova("")
+            self.reply = self._add_nova("", animate=True)
+            self.stream = StreamedText(self.reply, bool(self._motion(1)))
         self.reply_text += chunk
-        if not self._render_timer.isActive():
-            self._render_timer.start()
-
-    def _render(self) -> None:
-        if self.reply is not None:
-            self.reply.setMarkdown(self.reply_text)
+        self.stream.set(self.reply_text)
 
     def _end_reply(self) -> None:
-        self._render_timer.stop()
-        self._render()
-        self.reply = None
+        if self.stream is not None:
+            self.stream.finish()
+        self.reply = self.stream = None
 
     def _on_tool(self, label: str) -> None:
         self._end_reply()
+        self._hide_thinking()
         self._add_note(label)
+        self._show_thinking()  # nach dem Werkzeug denkt sie weiter
 
     def _on_approval(self, number: int, title: str, detail: str, dangerous: bool, for_chat: bool) -> None:
         self._end_reply()
+        self._hide_thinking()
         card = ApprovalCard(self, number, title, detail, dangerous, for_chat)
         self.cards.append(card)
-        self._add(card)
+        self._add(card, animate=True)
         self.reveal()
 
     def settle_card(self, card: ApprovalCard, verdict: str) -> None:
@@ -570,6 +776,7 @@ class NovaPanel(PopupPanel):
 
     def _on_failed(self, message: str) -> None:
         self._end_reply()
+        self._hide_thinking()
         self._add_note(message)
         if is_key_error(message):
             self.key_hint.setText("Dieser Key funktioniert nicht. Trag bitte einen gültigen ein.")
@@ -580,8 +787,12 @@ class NovaPanel(PopupPanel):
         self.send_button.setToolTip("Stoppen" if busy else "Senden")
         self.status.setText("denkt nach" if busy else "")
         self.orb.busy = busy
-        if not busy:
-            self.heard = None  # das Gesprochene steht jetzt fertig im Chat
+        if busy:
+            self._show_thinking()
+        else:
+            self._hide_thinking()
+            self._end_live()  # das Gesprochene steht jetzt fertig im Chat
+            self._set_voice(self.voice.recording)
             self._end_reply()
             for card in list(self.cards):  # eine abgebrochene Antwort wartet auf nichts mehr
                 self.settle_card(card, "Abgebrochen")
@@ -590,58 +801,165 @@ class NovaPanel(PopupPanel):
         self._rebuild()
 
     def _on_recording(self, recording: bool) -> None:
-        self._on_listening(recording)
+        """Diktat: Die Welle ersetzt das Feld, und das Verstandene wächst live in einer eigenen Blase."""
+        self._set_mic(recording)
         self.status.setText("hört zu" if recording else "")
         (self._voice_timer.start if recording else self._voice_timer.stop)()
+        self._set_voice(recording)
         if recording:
             self.composer.clear()
-            self.composer.setPlaceholderText("Sprich einfach, ich höre zu …")
+            self._start_live()
+        elif self.live is not None:
+            self.status.setText("denkt nach")  # die letzte Fassung kommt gleich
+            QTimer.singleShot(0, self._check_dictation)
+
+    def _check_dictation(self) -> None:
+        """Wird nichts mehr abgeschrieben (etwa sofort wieder gestoppt), wartet die Blase auf nichts."""
+        worker = self.voice._worker
+        if self.live is not None and not self.voice.recording and not (worker is not None and worker.isRunning()):
+            self._end_live_now()
+
+    def _set_voice(self, on: bool) -> None:
+        """Beim Sprechen: Welle statt Eingabefeld. Danach ist das Feld sofort wieder da."""
+        on = on or self._talking()
+        if self.wave.isVisible() == on:
+            return
+        self.composer.setVisible(not on)
+        self.wave.setVisible(on)
+        if on:
+            appear(self.wave, self._motion(240))
         else:
-            self.composer.setPlaceholderText("Schreib Nova")
+            self.composer.setFocus()
+
+    def _talking(self) -> bool:
+        turn = self.nova.turn
+        return turn is not None and hasattr(turn, "heard_text") and self.nova.busy
+
+    def _voice_level(self) -> float:
+        if self.voice.recording:
+            return voice_level(self.voice.level)
+        turn = self.nova.turn
+        return voice_level(getattr(turn, "level", 0.0)) if turn is not None else 0.0
+
+    def _start_live(self) -> None:
+        """Eine Blase, die zeigt, dass zugehört wird, und in die das Verstandene live hineinwächst."""
+        self._hide_thinking()
+        if self.live is None:
+            self._stick = True
+            if self.greeting is not None:
+                self.greeting.hide()
+                self.greeting.deleteLater()
+                self.greeting = None
+            self.heard_text = ""
+            self.live = self._add_user("", animate=True, live=True)
+        else:  # Nova hat zurückgefragt: dieselbe Blase hört weiter
+            if self.heard_text.strip():
+                self.heard_text += "\n"
+            self.live.set_live(True)
+
+    def _show_live(self, text: str) -> None:
+        card = self.live
+        if card is None:
+            return
+        card.text.setPlainText(text)
+        card.dots.setVisible(not text)
+        self._fit_user(card)
+
+    def _settle_live(self, card: LiveCard, text: str) -> None:
+        card.set_live(False)
+        card.text.setPlainText(text)
+        card.dots.hide()
+        self._fit_user(card)
+
+    def _end_live(self) -> None:
+        """Ist nichts verstanden worden, verschwindet die Blase wieder."""
+        card, self.live = self.live, None
+        if card is None:
+            return
+        if card.text.toPlainText().strip():
+            card.set_live(False)
+            card.dots.hide()
+        else:
+            card.row.hide()
+            card.row.deleteLater()
 
     # --- Sprechen --------------------------------------------------------------
     def _listen_options(self) -> dict:
         settings = self.ctx.config.get("nova")
-        return {"auto_stop": settings["listen_auto_stop"], "silence": settings["listen_silence"], "live": settings["listen_live"]}
+        return {"auto_stop": settings["listen_auto_stop"], "silence": settings["listen_silence"], "live": settings["listen_live"],
+                "every": PARTIAL_EVERY}
 
     def _mic_clicked(self) -> None:
         """Mit Stimme spricht man mit Nova über Gemini Live, sonst diktiert man ins Feld."""
         if self.voice.recording or not self.nova.live_wanted():
             self.voice.toggle()
             return
-        if not self.nova.api_key():
+        if not self.nova.gemini_key():
             self.ask_for_key("")
             return
         self.nova.talk()
 
-    def _on_listening(self, listening: bool) -> None:
+    def _set_mic(self, listening: bool) -> None:
         self.mic.setText(G.STOP if listening else G.MIC)
         self.mic.setToolTip("Fertig gesprochen" if listening else "Sprechen")
         set_prop(self.mic, "active", listening)
 
+    def _on_listening(self, listening: bool) -> None:
+        """Gespräch über Gemini Live: Mikro offen heißt, eine Live-Blase hört mit."""
+        self._set_mic(listening)
+        self._set_voice(True)
+        if listening:
+            self._end_reply()
+            self._start_live()
+        elif self.live is not None:
+            self.live.set_live(False)
+            self.live.dots.setVisible(not self.live.text.toPlainText())
+
     def _on_partial(self, text: str) -> None:
-        """Beim Diktat: Was bisher verstanden wurde, steht schon im Feld."""
-        self.composer.setPlainText(text)
+        """Beim Diktat: Was bisher verstanden wurde, wächst live in der Blase mit."""
+        self._show_live(text)
+
+    def _on_voice_failed(self, message: str) -> None:
+        self._end_live_now()
+        self._add_note(message)
+
+    def _end_live_now(self) -> None:
+        if self.live is not None:
+            self.live.text.clear()
+        self._end_live()
+        self.status.setText("denkt nach" if self.nova.busy else "")
 
     def _dictated(self, text: str) -> None:
         self.composer.clear()
+        card, self.live = self.live, None
+        if card is not None:
+            if text.strip():
+                self._adopt = card  # nova.send meldet die Nachricht gleich, dann wird diese Blase zu ihr
+            else:
+                self.live = card
+                self._end_live_now()
+        self.status.setText("")
         self.nova.send(text)
+        if self._adopt is card and card is not None:  # nicht verschickt, etwa ohne Key
+            self._adopt = None
+            card.row.hide()
+            card.row.deleteLater()
 
     def _on_stage(self, stage: str) -> None:
         self.status.setText(STAGES.get(stage, stage))
+        self._set_voice(True)  # nur das Gespräch über Gemini Live meldet Stufen
+        if stage == "denkt nach" and (self.live is None or not self.live.live):
+            self._show_thinking()
+        elif stage != "denkt nach":
+            self._hide_thinking()
 
     def _on_heard(self, chunk: str) -> None:
-        """Im Gespräch erscheint das Gesagte live als eigene Blase und wächst mit."""
-        if self.heard is None:
+        """Im Gespräch erscheint das Gesagte live in der Blase und wächst mit."""
+        if self.live is None:
             self._end_reply()
-            self._on_user("")
-            self.heard = self._last_user_text
-            self.heard_text = ""
+            self._start_live()
         self.heard_text += chunk
-        self.heard.setPlainText(self.heard_text.strip())
-        limit = round((self._built_width - PANEL_PADDING) * USER_WIDTH)
-        card = self.heard.parentWidget()
-        card.setFixedWidth(self.heard.ideal_width(limit - CARD_PADDING) + CARD_PADDING)
+        self._show_live(self.heard_text.strip())
 
     # --- Eingaben --------------------------------------------------------------
     def _send(self) -> None:
@@ -661,16 +979,23 @@ class NovaPanel(PopupPanel):
     def ask_for_key(self, text: str) -> None:
         """Die Nachricht bleibt im Feld und geht raus, sobald der Key da ist."""
         self.composer.setPlainText(text)
-        self.key_hint.setText("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher.")
+        self._name_key_card()
         self.key_card.show()
         self.key_field.setFocus()
+
+    def _name_key_card(self) -> None:
+        """Die Karte nennt den Anbieter, der Nova gerade antwortet (Einstellungen → KI & Modelle)."""
+        provider = self.nova.provider()
+        self.key_title.setText(f"Mir fehlt noch ein {provider.name} API-Key")
+        self.key_hint.setText("Er ist kostenlos und bleibt auf diesem PC im Windows-Anmeldespeicher." if provider.api == "gemini"
+                              else "Er bleibt auf diesem PC im Windows-Anmeldespeicher.")
 
     def _save_key(self) -> None:
         key = self.key_field.text().strip()
         if not key:
             return
         if not self.nova.save_key(key):
-            self.key_hint.setText("Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → Setup ein.")
+            self.key_hint.setText("Windows hat den Key nicht gespeichert. Trag ihn unter Einstellungen → KI & Modelle ein.")
             return
         self.key_field.clear()
         self.key_card.hide()

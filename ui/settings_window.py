@@ -1,41 +1,50 @@
 """Einstellungen: alle Anpassungen plus interaktive Setup-Seite. Änderungen gelten sofort."""
 from __future__ import annotations
 
-import sys
+import os
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+    QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QSpinBox,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from config import config_manager
 from config.config_manager import MONITOR_DEFAULTS
-from core import hardware, i18n, wallpapers, win_api, nova_brain  # [Antigravity]
+from core import hardware, holidays, i18n, wallpapers, win_api, nova_brain  # [Antigravity]
 from core.ai_actions import settings_catalog
+from core import ai_providers
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
 from core.nova_controller import NOVA_KEY
 from core.nova_voice import VOICES
-from core.paths import DATA_DIR, app_shortcut
+from core.paths import DATA_DIR, LOG_DIR, app_shortcut
+from core import diagnostics
+from core import native
 from core.process_trim import CANDIDATES
 from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
 from ui.theme_page import ThemePage
+from ui.shortcut_page import ShortcutPage
+from ui.profile_page import ProfilePage
 from extensions import USER_FOLDER
 from ui import desktop_groups
 from ui.animation import animation_duration
 from ui.audio_mixer import AudioMixer
 from ui.stat_pages import CachePanel, NetworkStats, PerformanceStats
 from ui.audio_outputs import AudioOutputs
-from ui.base import G, ScrollFields, glyph_icon, resettable
+from ui.base import G, glyph_icon, resettable
 from core.dev import dev_label, dev_menu_wanted, is_dev, open_dev_menu
 from core.updater import NO_RELEASE
 from core.version import REPO, VERSION
 from ui.clock_place import PLACES, PlacePicker
+from core.window_rules import REMEMBERED
+from core.window_tiles import MAXIMIZE, TILES
 from ui.dock_tools import STACK_ORDERS, TOOL_ITEMS, TOOL_MODES
 from ui.nova_artifacts_view import ConnectionForm
 from ui.column_layout import ColumnLayout
@@ -46,6 +55,26 @@ from ui.widgets import WIDGET_LABELS
 from ui.window_frame import NativeWindow, fade_in_page
 
 ROOT = Path(__file__).resolve().parent.parent
+GAME_INPUT_NAMES = {  # Live-Bild im Spiel, Werte wie GAME_INPUT in ui/live_view.py
+    "auto": "Durchklickbar, wenn das Spiel die Maus fängt",
+    "auto_forward": "Durchklickbar, wenn das Spiel die Maus fängt, sonst Klicks an die App im Bild",
+    "through": "Immer durchklickbar",
+    "forward": "Klicks immer an die App im Bild weiterleiten",
+    "normal": "Normal (wie außerhalb von Spielen)"}
+
+
+class FreshCombo(QComboBox):
+    """Holt die Einträge erst beim Aufklappen (offene Programme ändern sich, während die Einstellungen offen sind)."""
+
+    def __init__(self, fill, parent=None):
+        super().__init__(parent)
+        self._fill = fill
+
+    def showPopup(self) -> None:
+        self._fill()
+        super().showPopup()
+
+
 DEV_HIT = -1  # Suchtreffer für eine optionale Zusatz-Ansicht (kein Tab)
 EDGE_LABELS = {1: "Stufe 1: nur ganz am Rand, mit Verzögerung", 2: "Stufe 2: am Rand, etwas verzögert", 3: "Stufe 3: normal",
                4: "Stufe 4: schon vor dem Rand, schnell", 5: "Stufe 5: weit vor dem Rand, sofort"}
@@ -56,10 +85,10 @@ CATEGORY_ROLE = Qt.ItemDataRole.UserRole + 2
 LABEL_ROLE = Qt.ItemDataRole.UserRole + 3
 
 PAGE_ALIASES: dict[str, str] = {
-    "setup": "Einrichtung",
-    "einrichtung": "Einrichtung",
-    "ersteinrichtung": "Einrichtung",
-    "autostart": "Einrichtung",
+    "setup": "Start & Updates",
+    "einrichtung": "Start & Updates",
+    "ersteinrichtung": "Start & Updates",
+    "autostart": "Start & Updates",
     "design": "Design",
     "theme": "Design",
     "themes": "Themes",
@@ -70,16 +99,16 @@ PAGE_ALIASES: dict[str, str] = {
     "overview": "Übersicht",
     "start": "Übersicht",
     "allgemein": "Design",
-    "teilen": "Teilen & Presets",
-    "teilen & presets": "Teilen & Presets",
-    "presets": "Teilen & Presets",
-    "preset": "Teilen & Presets",
-    "backup": "Teilen & Presets",
-    "backups": "Teilen & Presets",
-    "export": "Teilen & Presets",
-    "import": "Teilen & Presets",
+    "teilen": "Teilen & Sicherungen",
+    "teilen & presets": "Teilen & Sicherungen",
+    "presets": "Profile",
+    "preset": "Profile",
+    "backup": "Teilen & Sicherungen",
+    "backups": "Teilen & Sicherungen",
+    "export": "Teilen & Sicherungen",
+    "import": "Teilen & Sicherungen",
     "rechtsklick-menü": "Kontextmenü",
-    "suche mit ki": "KI",
+    "suche mit ki": "KI & Modelle",
     "spielmodus": "Performance",
     "windows entlasten": "Performance",
     "aussehen": "Design",
@@ -99,10 +128,10 @@ PAGE_ALIASES: dict[str, str] = {
     "taskbar": "Taskbar",
     "dock": "Taskbar",
     "leiste": "Taskbar",
-    "uhr": "Uhr",
-    "clock": "Uhr",
-    "reloj": "Uhr",
-    "horloge": "Uhr",
+    "uhr": "Uhr & Kalender",
+    "clock": "Uhr & Kalender",
+    "reloj": "Uhr & Kalender",
+    "horloge": "Uhr & Kalender",
     "startmenü": "Startmenü",
     "start menu": "Startmenü",
     "home": "Startmenü",
@@ -115,10 +144,20 @@ PAGE_ALIASES: dict[str, str] = {
     "suche": "Launcher",
     "search": "Launcher",
     "nova": "Nova",
-    "ki": "KI",
-    "ai": "KI",
-    "ia": "KI",
-    "gemini": "KI",
+    "ki": "KI & Modelle",
+    "ai": "KI & Modelle",
+    "ia": "KI & Modelle",
+    "gemini": "KI & Modelle",
+    "openai": "KI & Modelle",
+    "chatgpt": "KI & Modelle",
+    "claude": "KI & Modelle",
+    "anthropic": "KI & Modelle",
+    "grok": "KI & Modelle",
+    "perplexity": "KI & Modelle",
+    "mistral": "KI & Modelle",
+    "deepseek": "KI & Modelle",
+    "openrouter": "KI & Modelle",
+    "anbieter": "KI & Modelle",
     "audio": "Audio",
     "ton": "Audio",
     "lautstärke": "Audio",
@@ -142,9 +181,54 @@ PAGE_ALIASES: dict[str, str] = {
     "extensions": "Erweiterungen",
     "plugins": "Erweiterungen",
     "beta": "Beta",
+    "rust": "Beta",
+    "rust-core": "Beta",
+    "vergrößern": "Apps und Anheften",
+    "skalierung": "Anzeige",
+    "zoom": "Anzeige",
+    "größe": "Anzeige",
+    "scale": "Anzeige",
+    "lupe": "Apps und Anheften",
+    "live-bild": "Live-Bild",
+    "livebild": "Live-Bild",
+    "bild-im-bild": "Live-Bild",
+    "pip": "Live-Bild",
+    "magnify": "Apps und Anheften",
     "bêta": "Beta",
     "experimentell": "Beta",
     "desktop-system": "Beta",
+    "kalender": "Uhr & Kalender",
+    "calendar": "Uhr & Kalender",
+    "ki & modelle": "KI & Modelle",
+    "modelle": "KI & Modelle",
+    "api-key": "KI & Modelle",
+    "player": "Player (One UI)",
+    "musik": "Player (One UI)",
+    "one ui": "Player (One UI)",
+    "personalisierung": "Personalisierung",
+    "system": "System",
+    "kürzel": "Tastenkürzel",
+    "hotkey": "Tastenkürzel",
+    "shortcuts": "Tastenkürzel",
+    "helligkeit": "Schnelleinstellungen",
+    "windows-taskleiste": "Windows-Taskleiste",
+    "anheften": "Apps und Anheften",
+    "stimme": "Stimme und Sprechen",
+    "persönlichkeit": "Persönlichkeit",
+    "updates": "Start & Updates",
+    "update": "Start & Updates",
+    "start & updates": "Start & Updates",
+    "paket": "Start & Updates",
+    "pakete": "Start & Updates",
+    "package": "Start & Updates",
+    "import from package": "Start & Updates",
+    "paket importieren": "Start & Updates",
+    "beenden": "Start & Updates",
+    "deaktivieren": "Start & Updates",
+    "neu starten": "Start & Updates",
+    "gemini-key": "KI & Modelle",
+    "teilen & sicherungen": "Teilen & Sicherungen",
+    "sicherungen": "Teilen & Sicherungen",
 }
 
 THEME_PALETTES: dict[str, dict[str, tuple[str, str, str, str, str]]] = {
@@ -219,6 +303,41 @@ _SETTINGS_FALLBACK_QSS = """
 [popMode="light"] #SettingsNav::item:disabled {
     color: rgba(70, 70, 70, 0.68);
 }
+#SettingsTile {
+    background: rgba(128, 128, 128, 0.08);
+    border: 1px solid rgba(128, 128, 128, 0.16);
+    border-radius: 8px;
+}
+#SettingsTile:hover {
+    background: rgba(128, 128, 128, 0.16);
+}
+[popMode="light"] #SettingsTile {
+    background: rgba(255, 255, 255, 0.70);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+[popMode="light"] #SettingsTile:hover {
+    background: rgba(0, 0, 0, 0.05);
+}
+#SettingsTileTitle {
+    font-size: 14px;
+    font-weight: 600;
+}
+#SettingsTileArrow, #SettingsCrumbArrow {
+    font-size: 18px;
+    color: rgba(150, 150, 150, 0.9);
+}
+#SettingsCrumb {
+    font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI";
+    font-size: 18px;
+    font-weight: 400;
+    color: rgba(150, 150, 150, 0.95);
+    background: transparent;
+    border: none;
+    padding: 0 2px;
+}
+#SettingsCrumb:hover {
+    text-decoration: underline;
+}
 #ThemePreview {
     background: rgba(128, 128, 128, 0.10);
     border: 1px solid rgba(128, 128, 128, 0.22);
@@ -264,7 +383,7 @@ class Page(QScrollArea):
 
     def group(self, title: str, full: bool = False) -> QFormLayout:
         """Ein Block; mit full geht er über die ganze Breite statt in eine Spalte."""
-        box = QGroupBox(title)
+        box = QGroupBox(title.replace("&", "&&"))  # sonst liest Qt „&“ als Tastenkürzel und lässt es weg
         form = QFormLayout(box)
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
@@ -288,79 +407,223 @@ class Page(QScrollArea):
         return label
 
 
-PAGE_ROLE = Qt.ItemDataRole.UserRole + 1  # welche Seite ein Eintrag der Navigation öffnet; Überschriften haben keine
+class SettingsTile(QFrame):
+    """Kachel auf einer Kategorie-Seite wie in den Windows-Einstellungen: Symbol, Name, kurze Beschreibung, Pfeil."""
+
+    def __init__(self, title: str, note: str, glyph: str, opened):
+        super().__init__(objectName="SettingsTile")
+        self.glyph = glyph
+        self._opened = opened
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(16, 12, 16, 12)
+        row.setSpacing(14)
+        self.icon = QLabel()
+        self.icon.setFixedSize(22, 22)
+        row.addWidget(self.icon)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        self.title = QLabel(title, objectName="SettingsTileTitle")
+        text.addWidget(self.title)
+        if note:
+            hint = QLabel(note, objectName="Muted")
+            hint.setWordWrap(True)
+            text.addWidget(hint)
+        row.addLayout(text, 1)
+        row.addWidget(QLabel("›", objectName="SettingsTileArrow"))
+
+    def set_color(self, color: str) -> None:
+        self.icon.setPixmap(glyph_icon(self.glyph, 22, color).pixmap(22, 22) if self.glyph else QPixmap())
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._opened()
+        super().mouseReleaseEvent(event)
+
+
+class HubPage(Page):
+    """Seite einer Kategorie: oben optional eigene Inhalte (etwa die Bildschirm-Karte), darunter Kacheln zu den Unterseiten."""
+
+    def __init__(self):
+        super().__init__()
+        self.tiles: list[SettingsTile] = []
+        self._top: QWidget | None = None
+        self._tiles_layout: QVBoxLayout | None = None
+
+    def top_layout(self) -> ColumnLayout:
+        """Bereich über den Kacheln, etwa für die Bildschirm-Karte."""
+        if self._top is None:
+            self._top = QWidget()
+            ColumnLayout(self._top)
+            self.box.add_full(self._top)
+        return self._top.layout()
+
+    def add_tile(self, title: str, note: str, glyph: str, opened) -> SettingsTile:
+        if self._tiles_layout is None:
+            host = QWidget()
+            self._tiles_layout = QVBoxLayout(host)
+            self._tiles_layout.setContentsMargins(0, 0, 0, 0)
+            self._tiles_layout.setSpacing(4)
+            self.box.add_full(host)
+        tile = SettingsTile(title, note, glyph, opened)
+        self._tiles_layout.addWidget(tile)
+        self.tiles.append(tile)
+        return tile
+
+
+class MonitorHosts:
+    """Alle Bereiche einer Leiste, die der Bildschirm-Wechsel neu füllt: die Karte oben auf der Kategorie und die Blöcke
+    auf ihren Unterseiten. Durchsuchen lassen sie sich wie ein einziges Widget."""
+
+    def __init__(self, layouts: dict[str, ColumnLayout]):
+        self.layouts = layouts
+
+    def __getitem__(self, name: str) -> ColumnLayout:
+        return self.layouts[name]
+
+    def findChildren(self, kind) -> list:
+        return [child for layout in self.layouts.values() for child in layout.parentWidget().findChildren(kind)]
 
 
 class PageStack(QStackedWidget):
-    """Seiten mit Navigation an der Seite; kennt die Namen für Suche und direkte Sprünge."""
+    """Seiten als Baum wie in den Windows-Einstellungen: links nur die Kategorien, eine Kategorie zeigt Kacheln zu ihren
+    Unterseiten, oben steht der Pfad. Kennt die Namen für Suche und direkte Sprünge."""
 
     def __init__(self, nav: QListWidget, window: "SettingsWindow"):
         super().__init__()
         self.nav = nav
         self.window_ref = window
-        self._page_to_row: list[int] = []
+        self._labels: list[str] = []
+        self._glyphs: list[str] = []
+        self._parents: list[int | None] = []
+        self._category_rows: dict[int, int] = {}  # Seite einer Kategorie -> Zeile links
         self._row_to_page: dict[int, int] = {}
-        self._current_category: str = ""
+        self._category: int | None = None  # die zuletzt angelegte Kategorie; neue Seiten kommen dort hinein
+        # Alle Seiten in Reihenfolge. Im Fenster hängen nur die schon einmal geöffneten (siehe _attach): Ein Stylesheet
+        # stylt jedes Widget im Fenster, und mit allen Seiten (über 3000 Widgets) dauerte das Öffnen bis zu 1,7 s.
+        self._pages: list[QWidget] = []
         nav.currentRowChanged.connect(self._show_row)
 
-    def addSection(self, title: str) -> None:
-        self._current_category = title
-        item = QListWidgetItem(i18n.translate(title).upper())  # erst übersetzen, dann großschreiben
-        item.setFlags(Qt.ItemFlag.NoItemFlags)
-        item.setData(SECTION_ROLE, True)
-        item.setData(CATEGORY_ROLE, title)
-        self.nav.addItem(item)
-
-    def addTab(self, page: QWidget, label: str, glyph: str = "", category: str | None = None) -> int:
-        index = self.addWidget(page)
-        row = self.nav.count()
-        item = QListWidgetItem(label)
-        item.setData(GLYPH_ROLE, glyph)
-        item.setData(SECTION_ROLE, False)
-        item.setData(CATEGORY_ROLE, category or self._current_category)
-        item.setData(LABEL_ROLE, label)
-        self.nav.addItem(item)
-        self._page_to_row.append(row)
-        self._row_to_page[row] = index
+    def _register(self, page: QWidget, label: str, glyph: str, parent: int | None) -> int:
+        index = len(self._pages)
+        self._pages.append(page)
+        if index == 0:
+            self._attach(page)
+        self._labels.append(label)
+        self._glyphs.append(glyph)
+        self._parents.append(parent)
         return index
 
-    def _item(self, index: int) -> QListWidgetItem | None:
-        return next((item for item in self._order if item.data(PAGE_ROLE) == index), None)
+    def addSection(self, title: str, glyph: str = "", page: QWidget | None = None) -> int:
+        """Neue Kategorie links. Ohne eigene Seite bekommt sie eine Kachel-Seite (HubPage) für ihre Unterseiten."""
+        index = self._register(page if page is not None else HubPage(), title, glyph, None)
+        row = self.nav.count()
+        item = QListWidgetItem(title)
+        item.setData(GLYPH_ROLE, glyph)
+        item.setData(SECTION_ROLE, False)
+        item.setData(LABEL_ROLE, title)
+        self.nav.addItem(item)
+        self._category_rows[index] = row
+        self._row_to_page[row] = index
+        self._category = index
+        return index
 
-    def _row(self, index: int) -> int:
-        for row in range(self.nav.count()):
-            if self.nav.item(row).data(PAGE_ROLE) == index:
-                return row
-        return -1
+    def addTab(self, page: QWidget, label: str, glyph: str = "", note: str = "", parent: int | None = None) -> int:
+        """Unterseite der aktuellen Kategorie (oder von `parent`, auch eine Unterseite mit eigener Kachel-Seite)."""
+        parent = self._category if parent is None else parent
+        index = self._register(page, label, glyph, parent)
+        hub = self.widget(parent) if parent is not None else None
+        if isinstance(hub, HubPage):
+            hub.add_tile(label, note, glyph, lambda: self.setCurrentIndex(index))
+        return index
 
+    # --- Seiten erst bei Bedarf ins Fenster ------------------------------------
+    def _attach(self, page: QWidget) -> None:
+        if super().indexOf(page) < 0:
+            super().addWidget(page)
+
+    def detached(self) -> list[QWidget]:
+        """Seiten, die noch niemand geöffnet hat; sie hängen noch nicht im Fenster."""
+        return [page for page in self._pages if super(PageStack, self).indexOf(page) < 0]
+
+    def count(self) -> int:
+        return len(self._pages)
+
+    def widget(self, index: int) -> QWidget | None:
+        return self._pages[index] if 0 <= index < len(self._pages) else None
+
+    def indexOf(self, page: QWidget) -> int:
+        return next((index for index, known in enumerate(self._pages) if known is page), -1)
+
+    def currentIndex(self) -> int:
+        return self.indexOf(self.currentWidget())
+
+    # --- Namen und Pfad --------------------------------------------------------
     def tabText(self, index: int) -> str:
-        return self.nav.item(self._page_to_row[index]).text()
+        """Deutscher Name wie im Code; angezeigt wird er übersetzt (siehe full_name und die Kopfzeile)."""
+        return self._labels[index]
 
     def tabLabel(self, index: int) -> str:
-        item = self.nav.item(self._page_to_row[index])
-        return item.data(LABEL_ROLE) or item.text()
+        return self._labels[index]
 
     def tabGlyph(self, index: int) -> str:
-        return self.nav.item(self._page_to_row[index]).data(GLYPH_ROLE) or ""
+        own = self._glyphs[index]
+        return own or next((self._glyphs[i] for i in self.path(index) if self._glyphs[i]), "")
+
+    def tabParent(self, index: int) -> int | None:
+        return self._parents[index] if 0 <= index < len(self._parents) else None
+
+    def path(self, index: int) -> list[int]:
+        """Von der Kategorie bis zur Seite selbst."""
+        chain = []
+        while index is not None and 0 <= index < len(self._parents):
+            chain.insert(0, index)
+            index = self._parents[index]
+        return chain
 
     def tabCategory(self, index: int) -> str:
-        return self.nav.item(self._page_to_row[index]).data(CATEGORY_ROLE) or ""
+        return self._labels[self.path(index)[0]] if self.path(index) else ""
 
+    def full_name(self, index: int) -> str:
+        return " › ".join(i18n.translate(self.tabText(i)) for i in self.path(index))
+
+    # --- Wechseln -----------------------------------------------------------------
     def setCurrentIndex(self, index: int) -> None:
-        if 0 <= index < len(self._page_to_row):
-            self.nav.setCurrentRow(self._page_to_row[index])
+        if not 0 <= index < self.count():
+            return
+        changed = index != self.currentIndex()
+        self._attach(self._pages[index])
+        super().setCurrentWidget(self._pages[index])
+        row = self._category_rows.get(self.path(index)[0], -1)
+        self.nav.blockSignals(True)
+        self.nav.setCurrentRow(row)
+        self.nav.blockSignals(False)
+        self.window_ref._update_header(index)
+        self.window_ref._refresh_nav_icons()
+        if changed:
+            fade_in_page(self.widget(index).viewport(), self.window_ref.page_fade())
 
     def setCurrentWidget(self, page: QWidget) -> None:
         self.setCurrentIndex(self.indexOf(page))
 
+    def back(self) -> bool:
+        """Eine Ebene höher, wie der Zurück-Pfeil in Windows."""
+        parent = self.tabParent(self.currentIndex())
+        if parent is None:
+            return False
+        self.setCurrentIndex(parent)
+        return True
+
+    def categories(self) -> list[int]:
+        return sorted(self._category_rows, key=self._category_rows.get)
+
+    def hubs(self) -> list[HubPage]:
+        return [self.widget(i) for i in range(self.count()) if isinstance(self.widget(i), HubPage)]
+
     def _show_row(self, row: int) -> None:
         page_index = self._row_to_page.get(row)
-        if page_index is None:
-            return
-        super().setCurrentIndex(page_index)
-        self.window_ref._update_header(page_index)
-        self.window_ref._refresh_nav_icons()
-        fade_in_page(self.widget(page_index).viewport(), self.window_ref.page_fade())
+        if page_index is not None:
+            self.setCurrentIndex(page_index)
 
 
 class SettingsWindow(NativeWindow):
@@ -382,10 +645,12 @@ class SettingsWindow(NativeWindow):
         self.page_icon = QLabel()
         self.page_icon.setFixedSize(20, 20)
         self.page_title = QLabel(objectName="SettingsPageTitle")
-        self.page_category = QLabel(objectName="Muted")
+        self.crumbs = QHBoxLayout()  # Pfad wie in Windows: „Taskbar › Player“, jedes Stück davor ist anklickbar
+        self.crumbs.setContentsMargins(0, 0, 0, 0)
+        self.crumbs.setSpacing(4)
         header_row.addWidget(self.page_icon)
+        header_row.addLayout(self.crumbs)
         header_row.addWidget(self.page_title)
-        header_row.addWidget(self.page_category)
         header_row.addStretch(1)
         self.search = QLineEdit(objectName="TitleSearch")
         self.search.setPlaceholderText("Einstellung suchen oder ? für KI")
@@ -395,8 +660,21 @@ class SettingsWindow(NativeWindow):
         self.search.setFixedHeight(34)
         self.search.textChanged.connect(self._search_changed)
         self.search.returnPressed.connect(self._search_accept)
+        self.undo_button = QPushButton("Rückgängig", objectName="Secondary")
+        self.undo_button.setFixedHeight(34)
+        self.undo_button.setToolTip("Letzte Änderung zurücknehmen (Strg + Z)")
+        self.undo_button.clicked.connect(self.undo_change)
+        header_row.addWidget(self.undo_button)
         header_row.addWidget(self.search)
         root.addWidget(self.header)
+        # Felder, die sich nach Rückgängig selbst auf den richtigen Wert stellen: Pfad -> [Funktion]
+        self._bindings: dict[str, list] = {}
+        ctx.config.changed.connect(self._follow_config)
+        ctx.config.undo_changed.connect(self._update_undo)
+        undo_key = QShortcut(QKeySequence.StandardKey.Undo, self)
+        undo_key.setContext(Qt.ShortcutContext.WindowShortcut)
+        undo_key.activated.connect(self._undo_key)
+        self._update_undo()
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -417,52 +695,68 @@ class SettingsWindow(NativeWindow):
         self._monitor_key = ""
         self._monitor_numbers = MonitorNumbers()
 
-        self.tabs.addSection("Allgemein")
-        self.setup_tab = self.tabs.addTab(self._setup_page(), "Einrichtung", G.SETTINGS)
-        self.overview_tab = self.tabs.addTab(self._overview_page(), "Übersicht", G.WINDOWS)
-        self.design_tab = self.tabs.addTab(self._design_page(), "Design", G.PERSONALIZE)
-        self.tabs.addTab(self._themes_page(), "Themes", G.DARK)
-        self.tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER)
+        tabs = self.tabs
+        start = self.overview_tab = tabs.addSection("Start", G.WINDOWS)
+        self._overview_page(tabs.widget(start))
 
-        self.tabs.addSection("Leisten & Monitore")
-        # Monitore stehen seit 4.0 direkt auf den Seiten Topbar und Taskbar (je eine Bildschirm-Karte)
-        self.tabs.addTab(self._topbar_page(), "Topbar", G.DISPLAY)
-        self.tabs.addTab(self._bars_page(), "Taskbar", G.APP)
-        self.tabs.addTab(self._clock_page(), "Uhr", G.CLOCK)
+        tabs.addSection("Personalisierung", G.PERSONALIZE)
+        self.design_tab = tabs.addTab(self._design_page(), "Design", G.PERSONALIZE,
+                                      "Hell und Dunkel, Sprache und Animationen")
+        tabs.addTab(self._themes_page(), "Themes", G.DARK, "Themes wählen, Kacheln um die Icons, eigenes Theme")
+        tabs.addTab(self._wallpaper_page(), "Hintergrund", G.WALLPAPER, "Wallpaper Engine und animierte Hintergründe")
 
-        self.tabs.addSection("Menüs & Widgets")
-        self.tabs.addTab(self._start_page(), "Startmenü", G.START)
+        # Topbar, Taskbar und Uhr: Bildschirm-Karte oben auf der Kategorie, sie gilt für alle Unterseiten darunter.
+        self.topbar_page = tabs.widget(tabs.addSection("Topbar", G.DISPLAY))
+        self._topbar_pages()
+        self.taskbar_page = tabs.widget(tabs.addSection("Taskbar", G.APP))
+        self._taskbar_pages()
+        tabs.addSection("Uhr & Kalender", G.CLOCK, self._clock_page())
+
+        tabs.addSection("Menüs & Widgets", G.WIDGETS)
+        tabs.addTab(self._start_page(), "Startmenü", G.START, "Was die Windows-Taste öffnet, Spalten und Größe")
         self.widget_page = Page()
-        self.tabs.addTab(self.widget_page, "Widgets", G.WIDGETS)
-        self.tabs.addTab(self._menu_page(), "Kontextmenü", G.LIST)
+        tabs.addTab(self.widget_page, "Widgets", G.WIDGETS, "Widgets hinzufügen und einstellen")
+        tabs.addTab(self._menu_page(), "Kontextmenü", G.LIST, "Eigenes Rechtsklick-Menü auf dem Desktop")
 
-        self.tabs.addSection("Suche & KI")
-        self.tabs.addTab(self._launcher_page(), "Launcher", G.SEARCH)
-        self.tabs.addTab(self._nova_page(), "Nova", G.NOVA)
-        self.tabs.addTab(self._ai_page(), "KI", G.QUICK)
+        tabs.addSection("Suche, Nova & KI", G.SEARCH)
+        tabs.addTab(self._launcher_page(), "Launcher", G.SEARCH, "Suchleiste, Vorschläge und Aussehen")
+        self._nova_pages()
+        tabs.addTab(self._ai_page(), "KI & Modelle", G.QUICK, "KI in der Suche, Modelle, Verbrauch und eigener API-Key")
 
-        self.tabs.addSection("System & Medien")
-        self.tabs.addTab(self._audio_page(), "Audio", G.VOLUME)
-        self.tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL)
-        self.tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET)
-        self.tabs.addTab(self._performance_page(), "Performance", G.CPU)
+        tabs.addSection("System", G.CPU)
+        tabs.addTab(self._display_page(), "Anzeige", G.DISPLAY, "Größe der Oberfläche von PopWin")
+        tabs.addTab(self._audio_page(), "Audio", G.VOLUME, "Ausgabegerät und Lautstärke pro App")
+        tabs.addTab(self._notifications_page(), "Benachrichtigungen", G.BELL, "Seite, Breite und Gruppierung")
+        tabs.addTab(self._network_page(), "Netzwerk", G.ETHERNET, "Geschwindigkeit messen")
+        tabs.addTab(self._performance_page(), "Performance", G.CPU, "Leistungsstufe, Spielmodus, Windows entlasten")
+        tabs.addTab(self._fps_overlay_page(), "Spiel-Overlay", G.GPU, "FPS, 1 % Low, CPU, GPU und RAM über dem Spiel")
+        tabs.addTab(self._shortcuts_page(), "Tastenkürzel", G.QUICK, "Alle Kürzel an einem Ort, auch für Suche und Nova")
+        tabs.addTab(self._profiles_page(), "Profile", G.LIST, "Einstellungen speichern und je nach App, Uhrzeit oder Bildschirmen wechseln")
+        tabs.addTab(self._window_rules_page(), "Fenster-Regeln", G.WINDOWS, "Wo neue Fenster aufgehen")
+        self.setup_tab = tabs.addTab(self._start_updates_page(), "Start & Updates", G.SETTINGS,
+                                     "Mit Windows starten, Updates, Pakete importieren, neu starten")
 
-        self.tabs.addSection("Datenschutz & Erweitert")
-        self.tabs.addTab(self._privacy_page(), "Datenschutz", G.LOCK)
+        tabs.addSection("Datenschutz & Erweitert", G.LOCK)
+        tabs.addTab(self._privacy_page(), "Datenschutz", G.LOCK, "Zwischenablage, was Nova darf, deine Daten")
         self.extensions_page = Page()
-        self.tabs.addTab(self.extensions_page, "Erweiterungen", G.ADD)
+        tabs.addTab(self.extensions_page, "Erweiterungen", G.ADD, "Erweiterungen ein- und ausschalten")
         self._fill_extensions()
-        self.tabs.addTab(self._share_page(), "Teilen & Presets", G.SEND)
-        self.tabs.addTab(self._beta_page(), "Beta", G.DEV)
+        tabs.addTab(self._share_page(), "Teilen & Sicherungen", G.SEND, "Einstellungen weitergeben und automatische Sicherungen")
+        tabs.addTab(self._diagnostics_page(), "Diagnose", G.LIST, "Fehler, Last und bereinigtes Log")
+        tabs.addTab(self._beta_page(), "Beta", G.DEV, "Neue Funktionen zum Ausprobieren")
+        self._refresh_setup()
 
         self.tabs.setCurrentIndex(self.overview_tab)
 
+        self._search_cache: list | None = None
         self.hits = QListWidget(self, objectName="SearchHits")
+        self.hits.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.hits.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.hits.setTextElideMode(Qt.TextElideMode.ElideMiddle)  # lange Pfade in der Mitte kürzen
         self.hits.hide()
         self.hits.itemClicked.connect(self._open_hit)
         self.search.installEventFilter(self)
         self._worker = None
-        ScrollFields.install()
         self._fill_monitors()
         self._fill_widgets()
         self._refresh_nav_icons()
@@ -470,7 +764,16 @@ class SettingsWindow(NativeWindow):
         ctx.monitors.screens_changed.connect(self._fill_monitors)
 
     def mouse_step(self, step: int) -> None:
-        self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % self.tabs.count())
+        """Maus-Zurück geht wie in Windows eine Ebene höher; Vorwärts blättert durch die Kategorien."""
+        if step < 0:
+            if not self.tabs.back():
+                categories = self.tabs.categories()
+                position = categories.index(self.tabs.currentIndex()) if self.tabs.currentIndex() in categories else 0
+                self.tabs.setCurrentIndex(categories[(position - 1) % len(categories)])
+            return
+        categories = self.tabs.categories()
+        root = self.tabs.path(self.tabs.currentIndex())[0]
+        self.tabs.setCurrentIndex(categories[(categories.index(root) + 1) % len(categories)])
 
     def page_fade(self) -> int:
         return animation_duration(self.ctx.config.get("animations"), scale=0.55, max_reduced=0)
@@ -521,8 +824,27 @@ class SettingsWindow(NativeWindow):
         active_color, _ = self._icon_colors()
         glyph = self.tabs.tabGlyph(page_index)
         self.page_icon.setPixmap(glyph_icon(glyph, 20, active_color).pixmap(20, 20) if glyph else QPixmap())
-        self.page_title.setText(self.tabs.tabLabel(page_index))
-        self.page_category.setText("· " + self.tabs.tabCategory(page_index))
+        self.page_title.setText(i18n.translate(self.tabs.tabText(page_index)))
+        self._fill_crumbs(page_index)
+        if self.tabs.widget(page_index) is getattr(self, "diagnostics_page", None):
+            QTimer.singleShot(0, self._fill_diagnostics)  # erst sichtbar, dann messen
+        if self.tabs.widget(page_index) is getattr(self, "window_rules_page", None):
+            QTimer.singleShot(0, self._fill_rule_apps)
+
+    def _fill_crumbs(self, page_index: int) -> None:
+        while self.crumbs.count():
+            widget = self.crumbs.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()  # sofort weg, gelöscht wird erst später
+                widget.deleteLater()
+        for ancestor in self.tabs.path(page_index)[:-1]:
+            # „&“ wäre in einem Knopf ein Tastenkürzel-Zeichen („Suche, Nova & KI“)
+            crumb = QPushButton(i18n.translate(self.tabs.tabText(ancestor)).replace("&", "&&"), objectName="SettingsCrumb")
+            crumb.setFlat(True)
+            crumb.setCursor(Qt.CursorShape.PointingHandCursor)
+            crumb.clicked.connect(lambda _=False, index=ancestor: self.tabs.setCurrentIndex(index))
+            self.crumbs.addWidget(crumb)
+            self.crumbs.addWidget(QLabel("›", objectName="SettingsCrumbArrow"))
 
     def _refresh_nav_icons(self) -> None:
         active_color, inactive_color = self._icon_colors()
@@ -536,12 +858,25 @@ class SettingsWindow(NativeWindow):
                 continue
             color = active_color if row == current_row else inactive_color
             item.setIcon(glyph_icon(glyph, 18, color))
+        for hub in self.tabs.hubs():
+            for tile in hub.tiles:
+                tile.set_color(active_color)
+
+    def theme_sheet(self) -> str:
+        qss = super().theme_sheet()
+        return qss if "#SettingsHeader" in qss else qss + "\n" + _SETTINGS_FALLBACK_QSS
+
+    def findChildren(self, *arguments) -> list:
+        """Auch die Widgets der Seiten, die noch niemand geöffnet hat."""
+        found = list(super().findChildren(*arguments))
+        tabs = getattr(self, "tabs", None)
+        for page in tabs.detached() if tabs is not None else ():
+            found += page.findChildren(*arguments)
+        return found
 
     def apply_theme(self) -> None:
         super().apply_theme()
-        qss = self.styleSheet()
-        if "#SettingsHeader" not in qss:
-            self.setStyleSheet(qss + "\n" + _SETTINGS_FALLBACK_QSS)
+        self._style_hits()
         for combo, value in ((self.theme_combo, self.ctx.theme.current),
                              (self.mode_combo, self.ctx.theme.mode),
                              (getattr(self, "theme_mode_combo", None), self.ctx.theme.mode)):
@@ -557,10 +892,21 @@ class SettingsWindow(NativeWindow):
         self._update_header(self.tabs.currentIndex())
 
     # --- Suche in den Einstellungen ------------------------------------------------
+    def _style_hits(self) -> None:
+        """Die Trefferliste liegt über dem Inhalt: deckend, sonst scheint das Fenster durch (Blur)."""
+        light = self.ctx.theme.mode == "light"
+        tint = (self.ctx.theme.tint() or "").lstrip("#")  # #RRGGBBAA wie bei set_blur
+        colour = QColor("#F3F3F3" if light else "#202020")
+        if len(tint) == 8 and int(tint[6:], 16) > 0:  # ein Theme mit eigenem Ton: dessen Farbe, nur deckend
+            colour = QColor("#" + tint[:6])
+        self.hits.setStyleSheet(f"#SearchHits {{ background: {colour.name()}; border: 1px solid "
+                                f"rgba(128, 128, 128, 0.45); border-radius: 8px; padding: 4px; }}")
+
     def _place_hits(self) -> None:
-        self.hits.setFixedWidth(max(260, self.search.width()))
+        self.hits.setFixedWidth(max(380, self.search.width()))  # Pfade wie „System › Start & Updates › …“
         self.hits.setFixedHeight(min(self.hits.count(), 9) * 32 + 8)
-        self.hits.move(self.search.mapTo(self, QPoint(0, self.search.height() + 4)))
+        corner = self.search.mapTo(self, QPoint(self.search.width(), self.search.height() + 4))
+        self.hits.move(max(4, corner.x() - self.hits.width()), corner.y())  # rechtsbündig unter dem Suchfeld
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -581,23 +927,40 @@ class SettingsWindow(NativeWindow):
             menu_open = dev_label("menu_open")
             if menu_open:
                 found.append((menu_open, DEV_HIT, None))
-        for index in range(self.tabs.count()):
-            page = self.tabs.widget(index)
-            for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
-                label = widget.title() if isinstance(widget, QGroupBox) else widget.text()
-                tools = dev and isinstance(widget, QGroupBox) and "Symbolleiste über der Taskbar" in label
-                if (tools or needle in label.lower()) and len(label) < 60 and "<" not in label:
-                    found.append((f"{self.tabs.tabText(index)} › {label.rstrip(':')}", index, widget))
+        for lowered, label, index, widget in self._search_index():
+            if not shiboken6.isValid(widget):
+                continue
+            tools = dev and isinstance(widget, QGroupBox) and "Symbolleiste über der Taskbar" in label
+            if tools or needle in lowered:
+                found.append((f"{self.tabs.full_name(index)} › {label.rstrip(':')}", index, widget))
+                if len(found) >= 9:
+                    break
         return found[:9]
+
+    def _search_index(self) -> list[tuple[str, str, int, QWidget]]:
+        """Alle durchsuchbaren Texte, einmal je Suchvorgang gesammelt: findChildren über alle Seiten bei jedem
+        Buchstaben kostete spürbar Zeit, und solange tippt man ins Leere."""
+        if self._search_cache is None:
+            entries = []
+            for index in range(self.tabs.count()):
+                page = self.tabs.widget(index)
+                for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
+                    label = widget.title().replace("&&", "&") if isinstance(widget, QGroupBox) else widget.text()
+                    if label and len(label) < 60 and "<" not in label:
+                        entries.append((label.lower(), label, index, widget))
+            self._search_cache = entries
+        return self._search_cache
 
     def _search_changed(self, text: str) -> None:
         query = text.strip()
         self.hits.clear()
         if len(query) < 2 or query.startswith("?"):
+            self._search_cache = None  # nächste Suche sammelt frisch (Seiten oder Sprache können sich geändert haben)
             self.hits.hide()
             return
         for label, index, widget in self._matches(query):
             item = QListWidgetItem(label)
+            item.setToolTip(label)
             item.setData(Qt.ItemDataRole.UserRole, (index, widget))
             self.hits.addItem(item)
         if not self.hits.count():
@@ -626,15 +989,15 @@ class SettingsWindow(NativeWindow):
             self._ask_ai(query.lstrip("?").strip())
 
     def _ask_ai(self, prompt: str) -> None:
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key or not prompt:
             self.search.clear()
-            self.search.setPlaceholderText("Für die KI braucht es einen API-Key (Einrichtung)")
+            self.search.setPlaceholderText("Für die KI braucht es einen API-Key (KI & Modelle)")
             return
         self.search.clear()
         self.search.setPlaceholderText("Denke nach …")
         request = f"Ändere PopWin-Einstellungen, nur mit kind=setting: {prompt}"
-        self._worker = PlanWorker(0, key, self.ctx.config.models("search"), request, settings_catalog(self.ctx), self)
+        self._worker = PlanWorker(0, key, models, request, settings_catalog(self.ctx), self, provider)
         self._worker.planned.connect(self._on_plan)
         self._worker.failed.connect(lambda _rid, message: self.search.setPlaceholderText(message))
         self._worker.start()
@@ -645,10 +1008,65 @@ class SettingsWindow(NativeWindow):
             self.ctx.tasks.propose(plan["tasks"])
 
     # --- Bausteine, die direkt an die Konfiguration gebunden sind --------------
+    # --- Rückgängig ------------------------------------------------------------
+    def _bind(self, path: str, show) -> None:
+        """`show()` stellt das Feld auf den aktuellen Wert, ohne selbst eine Änderung auszulösen."""
+        self._bindings.setdefault(path, []).append(show)
+
+    def _follow_config(self, path: str) -> None:
+        for show in self._bindings.get(path, []):
+            try:
+                show()
+            except RuntimeError:  # das Feld wurde mit seiner Seite neu gebaut und ist weg
+                pass
+
+    def _update_undo(self) -> None:
+        steps = len(self.ctx.config.undo_stack.steps)
+        self.undo_button.setEnabled(steps > 0)
+        self.undo_button.setText(f"Rückgängig ({steps})" if steps else "Rückgängig")
+
+    def _undo_key(self) -> None:
+        """Strg+Z in einem Textfeld gehört dem Textfeld."""
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QPlainTextEdit, QTextEdit, QAbstractSpinBox)):
+            if isinstance(focus, QLineEdit):
+                focus.undo()
+            elif isinstance(focus, (QPlainTextEdit, QTextEdit)):
+                focus.undo()
+            return
+        self.undo_change()
+
+    def undo_change(self) -> None:
+        path = self.ctx.config.undo()
+        if path.startswith(config_manager.MONITOR_UNDO):
+            self._refresh_monitor_pages()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.ctx.config.record_changes = True
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.ctx.config.record_changes = False
+
+    @staticmethod
+    def _quiet(widget: QWidget, change) -> None:
+        widget.blockSignals(True)
+        try:
+            change()
+        finally:
+            widget.blockSignals(False)
+
+    def _clear_music_history(self) -> None:
+        if QMessageBox.question(self, "PopWin", "Den ganzen Musik-Verlauf löschen? Das lässt sich nicht rückgängig machen.") \
+                == QMessageBox.StandardButton.Yes:
+            self.ctx.music_history.clear()
+
     def _check(self, path: str, label: str) -> QCheckBox:
         box = QCheckBox(label)
         box.setChecked(bool(self.ctx.config.get(path)))
         box.toggled.connect(lambda value: self.ctx.config.set(path, value))
+        self._bind(path, lambda: self._quiet(box, lambda: box.setChecked(bool(self.ctx.config.get(path)))))
         return box
 
     _resettable = staticmethod(resettable)
@@ -659,6 +1077,7 @@ class SettingsWindow(NativeWindow):
         spin.setSuffix(suffix)
         spin.setValue(self.ctx.config.get(path))
         spin.valueChanged.connect(lambda value: self.ctx.config.set(path, value))
+        self._bind(path, lambda: self._quiet(spin, lambda: spin.setValue(self.ctx.config.get(path))))
         return self._resettable(spin, lambda: spin.setValue(self.ctx.config.default_of(path)))
 
     def _combo(self, path: str, options: dict[str, str]) -> QWidget:
@@ -667,6 +1086,8 @@ class SettingsWindow(NativeWindow):
             combo.addItem(label, value)
         combo.setCurrentIndex(max(0, combo.findData(self.ctx.config.get(path))))
         combo.currentIndexChanged.connect(lambda _i: self.ctx.config.set(path, combo.currentData()))
+        self._bind(path, lambda: self._quiet(combo, lambda: combo.setCurrentIndex(
+            max(0, combo.findData(self.ctx.config.get(path))))))
         return self._resettable(combo, lambda: combo.setCurrentIndex(
             max(0, combo.findData(self.ctx.config.default_of(path)))))
 
@@ -694,6 +1115,7 @@ class SettingsWindow(NativeWindow):
     def _line(self, path: str) -> QWidget:
         line = QLineEdit(self.ctx.config.get(path))
         line.editingFinished.connect(lambda: self.ctx.config.set(path, line.text().strip()))
+        self._bind(path, lambda: self._quiet(line, lambda: line.setText(self.ctx.config.get(path))))
 
         def reset() -> None:
             line.setText(self.ctx.config.default_of(path))
@@ -706,10 +1128,13 @@ class SettingsWindow(NativeWindow):
         slider.setRange(40, 100)
         slider.setValue(round(self.ctx.config.get(path) * 100))
         slider.valueChanged.connect(lambda value: self.ctx.config.set(path, value / 100))
+        self._bind(path, lambda: self._quiet(slider, lambda: slider.setValue(round(self.ctx.config.get(path) * 100))))
         return self._resettable(slider, lambda: slider.setValue(round(self.ctx.config.default_of(path) * 100)))
 
     # --- Seiten -------------------------------------------------------------
     def _update_theme_preview(self) -> None:
+        if not getattr(self, "_theme_swatches", None):
+            return  # die Farbvorschau zeigt jetzt nur die Seite „Themes“
         theme = self.ctx.theme.current
         mode = self.ctx.theme.mode
         palette = THEME_PALETTES.get(theme, THEME_PALETTES["aurora"]).get(
@@ -722,34 +1147,11 @@ class SettingsWindow(NativeWindow):
     def _design_page(self) -> Page:
         page = Page()
         form = page.group("Erscheinungsbild")
-        self.theme_combo = QComboBox()
-        for value, label in self.ctx.theme.all_themes().items():  # Vorlagen und eigene Themes aus dem Editor
-            self.theme_combo.addItem(label, value)
-        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.theme.current)))
-        self.theme_combo.currentIndexChanged.connect(
-            lambda _i: self.ctx.theme.set_theme(self.theme_combo.currentData()))
-        form.addRow("UI-Stil", self.theme_combo)
-
-        preview = QFrame(objectName="ThemePreview")
-        preview_layout = QVBoxLayout(preview)
-        preview_layout.setContentsMargins(12, 10, 12, 10)
-        preview_layout.setSpacing(8)
-        swatch_row = QHBoxLayout()
-        swatch_row.setContentsMargins(0, 0, 0, 0)
-        swatch_row.setSpacing(6)
-        self._theme_swatches: list[QFrame] = []
-        for _ in range(5):
-            swatch = QFrame(objectName="ThemeSwatch")
-            swatch.setFixedSize(18, 18)
-            swatch_row.addWidget(swatch)
-            self._theme_swatches.append(swatch)
-        swatch_row.addStretch(1)
-        preview_layout.addLayout(swatch_row)
-        self.theme_desc = QLabel(objectName="Muted")
-        self.theme_desc.setWordWrap(True)
-        preview_layout.addWidget(self.theme_desc)
-        form.addRow(preview)
-        self._update_theme_preview()
+        # Das Theme wählt man nur noch auf der Seite „Themes“ (Galerie), hier stand dieselbe Auswahl noch einmal.
+        self.theme_combo = None
+        themes = QPushButton("Theme wählen …", objectName="Secondary")
+        themes.clicked.connect(lambda: self.open_named("Themes"))
+        form.addRow("Theme", themes)
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Dunkel", "dark")
@@ -820,19 +1222,21 @@ class SettingsWindow(NativeWindow):
         return sorted(entries, key=lambda entry: entry.number)
 
     def _fill_taskbar_monitors(self) -> None:
-        """Karte wie auf der Monitor-Seite; darunter die angehefteten Apps des gewählten Bildschirms."""
-        layout = self.taskbar_monitors.layout()
-        selected = self._monitor_picker(layout, self._taskbar_monitor, self._pick_taskbar_monitor)
+        """Bildschirm-Karte oben auf der Kategorie, die Blöcke des gewählten Bildschirms auf ihren Unterseiten."""
+        hosts = self._taskbar_hosts
+        for name in ("buttons", "apps", "position", "tools"):
+            self._clear(hosts[name])
+        selected = self._monitor_picker(hosts["top"], self._taskbar_monitor, self._pick_taskbar_monitor)
         if selected is None:
             return
         self._taskbar_monitor = selected.key
-        self._screen_group(layout, selected, "taskbar")
-        self._designer_group(layout, selected, "Knöpfe der Taskbar", self._dock_designer(selected.key))
+        self._screen_group(hosts["top"], selected, "taskbar")
+        self._designer_group(hosts["buttons"], selected, "Knöpfe der Taskbar", self._dock_designer(selected.key))
         synced = self.ctx.config.get("taskbar.sync_icons")
-        form = self._option_group(layout, selected, "Angeheftet" + (" auf allen Taskbars" if synced else ""))
+        form = self._option_group(hosts["apps"], selected, "Angeheftet" + (" auf allen Taskbars" if synced else ""))
         form.addRow(PinEditor(self.ctx, "taskbar.pinned") if selected.primary or synced
                     else PinEditor(self.ctx, "taskbar.screen_pins", selected.key))
-        self._taskbar_options(layout, selected)
+        self._taskbar_options(hosts, selected)
 
     def _monitor_picker(self, layout: ColumnLayout, current: str, picked) -> MonitorEntry | None:
         """Leert das Layout und legt Karte und Identifizieren hinein; gibt den gewählten Bildschirm zurück."""
@@ -885,21 +1289,46 @@ class SettingsWindow(NativeWindow):
         layout.add_full(box)
 
     def _top_designer(self, key: str) -> QWidget:
-        from ui.bar_designer import BarDesigner, Item
-        from ui.topbar import TOP_ITEMS, TOP_NEEDS, complete_order
+        """Module der Topbar in drei Reihen (links, Mitte, rechts): Klick an/aus, Ziehen auch zwischen den Reihen."""
+        from ui.bar_designer import Item, ZoneDesigner
+        from ui.topbar import MIDDLE, MIDDLE_LABEL, TOP_ITEMS, TOP_NEEDS, store_zones, top_zones
         state = self.ctx.config.monitor(key)
-        order = complete_order(state["top_order"])
-        items = [Item(name, TOP_ITEMS[name][1], TOP_ITEMS[name][2], bool(state[TOP_ITEMS[name][0]])) for name in order
-                 if name not in TOP_NEEDS or self.ctx.has_feature(TOP_NEEDS[name])]
-        designer = BarDesigner(items, self.ctx.theme.mode == "dark")
+
+        def available(name: str) -> bool:
+            return name == MIDDLE or name not in TOP_NEEDS or self.ctx.has_feature(TOP_NEEDS[name])
+
+        def item(name: str) -> Item:
+            if name == MIDDLE:
+                return Item(MIDDLE, MIDDLE_LABEL[0], MIDDLE_LABEL[1], True, fixed=True)
+            return Item(name, TOP_ITEMS[name][1], TOP_ITEMS[name][2], bool(state[TOP_ITEMS[name][0]]))
+        zones = {zone: [item(name) for name in names if available(name)] for zone, names in top_zones(state).items()}
+        designer = ZoneDesigner(zones, self.ctx.theme.mode == "dark")
         designer.toggled.connect(lambda name, on: self.ctx.config.set_monitor(key, TOP_ITEMS[name][0], on))
 
-        def store(keys: list[str]) -> None:
-            old = complete_order(self.ctx.config.monitor(key)["top_order"])
-            self.ctx.config.set_monitor(key, "top_order", keys + [name for name in old if name not in keys])
-        designer.reordered.connect(store)
+        def store(keys: dict) -> None:
+            # was dieser PC nicht hat, steht nicht zur Wahl, behält aber seinen Bereich
+            old = top_zones(self.ctx.config.monitor(key))
+            shown = {name for names in keys.values() for name in names}
+            store_zones(self.ctx.config, key, {zone: keys[zone] + [name for name in old[zone] if name not in shown]
+                                               for zone in old})
+        designer.rearranged.connect(store)
         self.top_designer = designer
         return designer
+
+    def _top_modules(self, layout: ColumnLayout, selected: MonitorEntry) -> None:
+        """An- und Ausschalter der neuen Module mit ihren Eingaben: eigener Text (je Bildschirm) und Ort fürs Wetter."""
+        form = self._option_group(layout, selected, "Module")
+        check, _combo, _spin = self._monitor_controls(form, selected.key)
+        check("show_cpu", "CPU-Auslastung anzeigen")
+        check("show_ram", "RAM-Auslastung anzeigen")
+        check("show_top_text", "Eigenen Text anzeigen")
+        text = QLineEdit(self.ctx.config.monitor(selected.key)["top_text"], placeholderText="z. B. ein Name oder eine Notiz")
+        text.setMaxLength(80)
+        text.editingFinished.connect(lambda: self.ctx.config.set_monitor(selected.key, "top_text", text.text().strip()))
+        form.addRow("Eigener Text", text)
+        check("show_weather", "Wetter anzeigen")
+        form.addRow("Ort fürs Wetter", self._line("weather.city"))
+        form.addRow(WeatherPlaceNote(self.ctx))
 
     def _dock_designer(self, key: str) -> QWidget:
         from ui.bar_designer import BarDesigner, Item
@@ -934,24 +1363,50 @@ class SettingsWindow(NativeWindow):
         layout.addWidget(box)
         return form
 
-    def _topbar_page(self) -> Page:
-        page = self.topbar_page = Page()
-        self._hardware_group(page)
-        self.topbar_monitors = QWidget()
-        ColumnLayout(self.topbar_monitors)
-        page.box.add_full(self.topbar_monitors)
+    @staticmethod
+    def _host(page: Page) -> ColumnLayout:
+        """Bereich auf einer Unterseite, den der Bildschirm-Wechsel neu füllt."""
+        host = QWidget()
+        ColumnLayout(host)
+        page.box.add_full(host)
+        return host.layout()
+
+    @staticmethod
+    def _clear(layout: ColumnLayout) -> None:
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+
+    def _topbar_pages(self) -> None:
+        """Kategorie Topbar: oben Bildschirm-Karte, Theme und wo sie steht; darunter Kacheln zu den Unterseiten."""
+        tabs = self.tabs
+        icons, middle, quick = Page(), Page(), Page()
+        self._topbar_hosts = self.topbar_monitors = MonitorHosts(
+            {"top": self.topbar_page.top_layout(), "icons": self._host(icons), "middle": self._host(middle)})
+        tabs.addTab(icons, "Module", G.DISPLAY, "Was links, in der Mitte und rechts steht, CPU, RAM, Wetter, eigener Text")
+        tabs.addTab(middle, "Links und Mitte", G.WINDOWS, "Benutzername, Arbeitsflächen, Mitte, Höhe, Ausblenden")
+        self._hardware_group(quick)
+        form = quick.group("Schnelleinstellungen", full=True)
+        form.addRow(self._check("brightness.enabled", "Helligkeit pro Bildschirm regeln"))
+        quick.note("Der eingebaute Laptop-Bildschirm geht immer, externe Monitore über DDC/CI. Fehlt ein Monitor, "
+                   "ist DDC/CI in seinem eigenen Menü oft ausgeschaltet.")
+        tabs.addTab(quick, "Schnelleinstellungen", G.QUICK, "Helligkeit pro Bildschirm, nur Vorhandenes zeigen")
         self._fill_topbar_monitors()
-        return page
 
     def _fill_topbar_monitors(self) -> None:
-        layout = self.topbar_monitors.layout()
-        selected = self._monitor_picker(layout, self._topbar_monitor, self._pick_topbar_monitor)
+        hosts = self._topbar_hosts
+        for name in ("icons", "middle"):
+            self._clear(hosts[name])
+        selected = self._monitor_picker(hosts["top"], self._topbar_monitor, self._pick_topbar_monitor)
         if selected is None:
             return
         self._topbar_monitor = selected.key
-        self._screen_group(layout, selected, "topbar")
-        self._designer_group(layout, selected, "Symbole rechts", self._top_designer(selected.key))
-        middle = self._option_group(layout, selected, "Links und Mitte")
+        self._screen_group(hosts["top"], selected, "topbar")
+        self._designer_group(hosts["icons"], selected, "Module der Topbar", self._top_designer(selected.key))
+        self._top_modules(hosts["icons"], selected)
+        middle = self._option_group(hosts["middle"], selected, "Links und Mitte")
         check, combo, spin = self._monitor_controls(middle, selected.key)
         check("show_user", "Benutzername anzeigen")
         check("show_windows", "Menü am Benutzernamen")
@@ -1011,8 +1466,166 @@ class SettingsWindow(NativeWindow):
     def _open_dev_menu(self) -> None:
         open_dev_menu(self.ctx)
 
+    def _profiles_page(self) -> Page:
+        page = Page()
+        self.profile_page = ProfilePage(self.ctx, page, self._check)
+        return page
+
+    def _shortcuts_page(self) -> Page:
+        page = Page()
+        self.shortcut_page = ShortcutPage(self.ctx, page)
+        self.hotkey_status = self.shortcut_page.launcher_status  # zeigt, welches Such-Kürzel Windows wirklich vergeben hat
+        return page
+
+    def show_shortcut_problems(self) -> None:
+        if getattr(self, "shortcut_page", None) is not None:
+            self.shortcut_page.show_problems()
+
+    # --- Fenster-Regeln -------------------------------------------------------------
+    def _window_rules_page(self) -> Page:
+        page = self.window_rules_page = Page()
+        form = page.group("Fenster-Regeln", full=True)
+        form.addRow(self._check("window_rules.enabled", "Neue Fenster nach Regeln platzieren"))
+        form.addRow(self._check("window_rules.remember", "Apps dort öffnen, wo sie zuletzt waren"))
+        form.addRow(self._check("window_rules.keep_out_of_bars", "Neue Fenster nie halb unter Topbar oder Taskbar legen"))
+        page.note("Gilt für jedes neue Hauptfenster einer App. Spiele und Videos im Vollbild fasst PopWin nie an. "
+                  "Eine feste Regel geht immer vor dem zuletzt gemerkten Platz.")
+        form = page.group("Feste Regeln", full=True)
+        self.rule_list = QListWidget()
+        self.rule_list.setFixedHeight(150)
+        form.addRow(self.rule_list)
+        self.rule_app = QComboBox()
+        self.rule_app.setEditable(True)
+        self.rule_app.lineEdit().setPlaceholderText("Programm, z. B. discord.exe")
+        self.rule_title = QLineEdit(placeholderText="Nur wenn der Titel enthält (optional)")
+        self.rule_monitor = QComboBox()
+        self.rule_place = QComboBox()
+        for place, entry in TILES.items():
+            self.rule_place.addItem(entry[0], place)
+        self.rule_place.addItem("Maximieren", MAXIMIZE)
+        self.rule_place.addItem("Wo das Fenster gerade ist", "current")
+        form.addRow("Programm", self.rule_app)
+        form.addRow("Titel", self.rule_title)
+        form.addRow("Bildschirm", self.rule_monitor)
+        form.addRow("Platz", self.rule_place)
+        row = QHBoxLayout()
+        add = QPushButton("Regel hinzufügen", objectName="Primary")
+        add.clicked.connect(self._add_window_rule)
+        remove = QPushButton("Entfernen", objectName="Secondary")
+        remove.clicked.connect(self._remove_window_rule)
+        forget = QPushButton("Gemerkte Plätze vergessen", objectName="Secondary")
+        forget.clicked.connect(lambda: self.ctx.config.set("window_rules.last", {}, record=False))
+        for button in (add, remove, forget):
+            row.addWidget(button)
+        form.addRow(row)
+        page.note("Schneller geht es per Rechtsklick auf eine App in der Taskbar: Fenster anordnen → Immer hier öffnen.")
+        self._fill_window_rules()
+        self.ctx.config.changed.connect(lambda key: key.startswith("window_rules.rules") and self._fill_window_rules())
+        return page
+
+    def _screens_numbered(self) -> list[tuple[str, str]]:
+        numbers = win_api.monitor_numbers()
+        result = []
+        for screen in QGuiApplication.screens():
+            number = numbers.get(native_rect(screen), 0)
+            result.append((screen_key(screen), f"Bildschirm {number}" if number else screen.name()))
+        return result
+
+    def _fill_window_rules(self) -> None:
+        names = dict(self._screens_numbered())
+        places = {**{place: entry[0] for place, entry in TILES.items()}, MAXIMIZE: "Maximieren",
+                  REMEMBERED: "Fester Platz"}
+        self.rule_list.clear()
+        for rule in self.ctx.config.get("window_rules.rules") or []:
+            title = f" („{rule['title']}“)" if rule.get("title") else ""
+            screen = names.get(rule.get("monitor", ""), i18n.translate("Bildschirm fehlt"))
+            text = f"{rule.get('exe', '')}{title} → {screen} · {i18n.translate(places.get(rule.get('place'), rule.get('place', '')))}"
+            self.rule_list.addItem(text)
+        self.rule_monitor.clear()
+        for key, name in self._screens_numbered():
+            self.rule_monitor.addItem(name, key)
+
+    def _fill_rule_apps(self) -> None:
+        """Offene Programme zur Auswahl. Erst beim Öffnen der Seite: Beim Bau der Einstellungen gibt es sie noch nicht."""
+        current = self.rule_app.currentText()
+        self.rule_app.clear()
+        seen = set()
+        for window in self.ctx.windows():
+            exe = os.path.basename(window.exe or "").lower()
+            if exe and exe not in seen and not window.popwin_app:
+                seen.add(exe)
+                self.rule_app.addItem(exe, window.hwnd)
+        self.rule_app.setEditText(current)
+
+    def _add_window_rule(self) -> None:
+        exe = self.rule_app.currentText().strip().lower()
+        if not exe:
+            return
+        place = self.rule_place.currentData()
+        if place == "current":
+            hwnd = self.rule_app.currentData()
+            rule = self.ctx.placer.rule_from_window(hwnd) if hwnd else None
+            if rule is None:
+                QMessageBox.information(self, "PopWin", "Dieses Programm hat gerade kein offenes Fenster.")
+                return
+        else:
+            rule = {"exe": exe, "monitor": self.rule_monitor.currentData() or "", "place": place, "enabled": True}
+        rule["exe"] = exe
+        rule["title"] = self.rule_title.text().strip()
+        rules = [existing for existing in (self.ctx.config.get("window_rules.rules") or [])
+                 if not (existing.get("exe") == exe and existing.get("title", "") == rule["title"])]
+        self.ctx.config.set("window_rules.rules", rules + [rule])
+        self.rule_title.clear()
+
+    def _fill_live_games(self) -> None:
+        self.game_list.clear()
+        for exe, mode in sorted((self.ctx.config.get("live_view.games") or {}).items()):
+            self.game_list.addItem(f"{exe} → {i18n.translate(GAME_INPUT_NAMES.get(mode, mode))}")
+
+    def _fill_live_game_apps(self) -> None:
+        current = self.game_app.currentText()
+        self.game_app.clear()
+        seen = set()
+        for window in self.ctx.windows():
+            exe = os.path.basename(window.exe or "").lower()
+            if exe and exe not in seen and not window.popwin_app:
+                seen.add(exe)
+                self.game_app.addItem(exe)
+        self.game_app.setEditText(current)
+
+    def _add_live_game(self) -> None:
+        exe = os.path.basename(self.game_app.currentText().strip()).lower()
+        if not exe:
+            return
+        games = dict(self.ctx.config.get("live_view.games") or {})
+        games[exe] = self.game_mode.currentData()
+        self.ctx.config.set("live_view.games", games)
+        self.game_app.setEditText("")
+
+    def _remove_live_game(self) -> None:
+        row = self.game_list.currentRow()
+        games = dict(self.ctx.config.get("live_view.games") or {})
+        names = sorted(games)
+        if 0 <= row < len(names):
+            del games[names[row]]
+            self.ctx.config.set("live_view.games", games)
+
+    def _remove_window_rule(self) -> None:
+        row = self.rule_list.currentRow()
+        rules = list(self.ctx.config.get("window_rules.rules") or [])
+        if 0 <= row < len(rules):
+            del rules[row]
+            self.ctx.config.set("window_rules.rules", rules)
+
     def _clock_page(self) -> Page:
         page = self.clock_page = Page()
+        form = page.group("Kalender", full=True)
+        form.addRow(self._check("calendar.enabled", "Klick auf die Uhr öffnet den Kalender"))
+        form.addRow(self._check("calendar.appointments", "Termine aus dem Windows-Kalender anzeigen"))
+        form.addRow("Feiertage", self._combo("calendar.state", {"": "Nur bundesweite Feiertage",
+                                                                **{key: name for key, name in holidays.STATES.items()}}))
+        page.note("Die Termine liest PopWin nur auf diesem PC aus dem Windows-Kalender, dazu gehören in Windows eingebundene "
+                  "Outlook-, Google- und Microsoft-Konten. Beim ersten Mal fragt Windows nach der Erlaubnis.")
         self.clock_monitors = QWidget()
         ColumnLayout(self.clock_monitors)
         page.box.add_full(self.clock_monitors)
@@ -1072,11 +1685,13 @@ class SettingsWindow(NativeWindow):
         combo("clock_lines", "Anordnung", {"two": "Zwei Zeilen", "one": "Eine Zeile"})
         check("clock_seconds", "Sekunden anzeigen")
 
-    def _taskbar_options(self, layout: ColumnLayout, selected: MonitorEntry) -> None:
-        def group(title: str):
-            return self._monitor_controls(self._option_group(layout, selected, title), selected.key)
+    def _taskbar_options(self, hosts: dict, selected: MonitorEntry) -> None:
+        layout = hosts["buttons"]
 
-        self._dock_tools_group(layout, selected)
+        def group(title: str, place: str = "buttons"):
+            return self._monitor_controls(self._option_group(hosts[place], selected, title), selected.key)
+
+        self._dock_tools_group(hosts["tools"], selected)
         if is_dev():
             group_label = dev_label("dock_group")
             beside_label = dev_label("dock_beside_home")
@@ -1098,14 +1713,15 @@ class SettingsWindow(NativeWindow):
             "icon": "Nur Lupe", "pill": "Kleine Pille", "field": "Suchfeld", "wide": "Breites Suchfeld"})
         check("show_media", "Player anzeigen")
         combo("media_style", "Aussehen des Players", {
-            "full": "Cover, Titel und Knöpfe", "compact": "Titel und Knöpfe",
-            "controls": "Nur Knöpfe", "cover": "Cover und Play"})
+            "oneui_pill": "One UI: Pille mit Titel", "oneui_slim": "One UI: nur Cover",
+            "full": "Klassisch: Cover, Titel und Knöpfe", "compact": "Klassisch: Titel und Knöpfe",
+            "controls": "Klassisch: nur Knöpfe", "cover": "Klassisch: Cover und Play"})
         spin("media_width", "Breite des Players", 140, 480)
         check("show_recycle", "Papierkorb anzeigen")
         check("show_nova_button", "Nova-Knopf anzeigen")
         check("show_desktop", "Knopf „Desktop anzeigen“")
 
-        check, combo, spin = group("Apps")
+        check, combo, spin = group("Apps", "apps")
         spin("icon_size", "Icon-Größe", 16, 64)
         spin("icon_spacing", "Abstand zwischen den Icons", 0, 40)
         combo("task_indicator", "Anzeige für offene Apps", {
@@ -1113,20 +1729,48 @@ class SettingsWindow(NativeWindow):
         check("task_labels", "App-Namen neben den Icons")
         check("task_counts", "Anzahl offener Fenster am Icon")
         check("task_badges", "Rote Zahl für neue Mitteilungen am Icon")
+        check("task_title_badges", "Rote Zahl auch aus dem Fenstertitel, z. B. „(3) Discord“")
+        check("task_progress", "Fortschritt am Icon (aus der Windows-Taskleiste, nur Windows 11)")
 
-        check, combo, spin = group("Position, Größe und Verhalten")
+        position_form = self._option_group(hosts["position"], selected, "Position, Größe und Verhalten")
+        check, combo, spin = self._monitor_controls(position_form, selected.key)
         # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
         from ui import sidebar
         combo("taskbar_position", "Taskbar-Position", sidebar.taskbar_positions())
         # --- [Antigravity Ende: Sidebar Support] ---
-        combo("dock_style", "Breite", {"full": "Ganze Bildschirmbreite", "fit": "Nur so breit wie die Icons"})
-        check("dock_floating", "Schwebendes Dock (runde Pille mit Abstand zum Rand)")
-        spin("dock_gap", "Abstand des schwebenden Docks zum Rand", 0, 40)
+        self._dock_kind_rows(position_form, selected.key)
         combo("dock_align", "Ausrichtung", {"left": "Links", "center": "Mitte", "right": "Rechts"})
         spin("dock_height", "Höhe", 0, 96, "Wie im Theme")
         check("auto_hide", "Nur zeigen, wenn die Maus an den Rand kommt")
         combo("edge_level", "Empfindlichkeit am Rand", EDGE_LABELS)
         check("reserve_space", "Platz freihalten (sonst gehen Fenster bis zum Rand)")
+
+    def _dock_kind_rows(self, form: QFormLayout, key: str) -> None:
+        """Breite der Taskbar als eine Auswahl (ganze Breite, nur Icons, schwebend); der Abstand zum Rand nur, wenn
+        sie schwebt."""
+        from ui.taskbar import DOCK_KINDS, dock_kind, dock_kind_fields
+        config = self.ctx.config
+        kinds = QComboBox()
+        for value, text in DOCK_KINDS.items():
+            kinds.addItem(text, value)
+        kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(config.monitor(key)))))
+        gap = QSpinBox()
+        gap.setRange(0, 40)
+        gap.setSuffix(" px")
+        gap.setValue(config.monitor(key)["dock_gap"])
+        gap.valueChanged.connect(lambda value: config.set_monitor(key, "dock_gap", value))
+        gap_row = self._resettable(gap, lambda: gap.setValue(MONITOR_DEFAULTS["dock_gap"]))
+
+        def picked(_index: int) -> None:
+            for field, value in dock_kind_fields(kinds.currentData()).items():
+                config.set_monitor(key, field, value)
+            form.setRowVisible(gap_row, kinds.currentData() == "float")
+
+        kinds.currentIndexChanged.connect(picked)
+        form.addRow("Breite", self._resettable(kinds, lambda: kinds.setCurrentIndex(max(0, kinds.findData(dock_kind(
+            {"dock_style": MONITOR_DEFAULTS["dock_style"], "dock_floating": MONITOR_DEFAULTS["dock_floating"]}))))))
+        form.addRow("Abstand des schwebenden Docks zum Rand", gap_row)
+        form.setRowVisible(gap_row, kinds.currentData() == "float")
 
     def _pick_taskbar_monitor(self, key: str) -> None:
         self._use_monitor("_taskbar_monitor", key)
@@ -1231,6 +1875,21 @@ class SettingsWindow(NativeWindow):
             copy.clicked.connect(lambda: self._copy_to_all(key))
             form.addRow(copy)
 
+    def _display_page(self) -> Page:
+        page = Page()
+        form = page.group("Skalierung", full=True)
+        low, high = config_manager.UI_SCALE_RANGE
+        row = self._spin("ui_scale", low, high, " %")
+        for spin in row.findChildren(QSpinBox) or ([row] if isinstance(row, QSpinBox) else []):
+            spin.setSingleStep(5)
+        form.addRow("Größe der Oberfläche", row)
+        restart = QPushButton("PopWin jetzt neu starten", objectName="Secondary")
+        restart.clicked.connect(lambda: getattr(self.ctx, "restart_ui", lambda: None)())
+        form.addRow(restart)
+        page.note("Macht alle Fenster und Leisten von PopWin gleichmäßig größer oder kleiner, zusätzlich zur Skalierung "
+                  "von Windows. 100 % = normal. Wirkt nach einem Neustart von PopWin.")
+        return page
+
     def _audio_page(self) -> Page:
         page = Page()
         form = page.group("Ausgabegerät", full=True)
@@ -1251,6 +1910,10 @@ class SettingsWindow(NativeWindow):
         form.addRow("Verwenden", self._combo("wallpaper.source", {
             wallpapers.AUTO: "Automatisch erkennen", wallpapers.ENGINE: "Wallpaper Engine nutzen",
             wallpapers.OWN: "Hintergrund von PopWin zeigen"}))
+        page.note("Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei "
+                  "<b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das "
+                  "Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein "
+                  "<b>Mit Windows starten</b> aktivieren.")
         form = page.group("Animierter Hintergrund von PopWin", full=True)
         form.addRow(self._check("wallpaper.enabled", "Animierten Hintergrund abspielen"))
         form.addRow("Bildschirme", self._combo("wallpaper.screens", {"all": "Alle Bildschirme", "primary": "Nur dem Hauptmonitor"}))
@@ -1360,6 +2023,134 @@ class SettingsWindow(NativeWindow):
         page.note("Der Test lädt bis zu 50 MB von Cloudflare und sendet 8 MB dorthin. Die Ergebnisse bleiben auf diesem PC.")
         return page
 
+    # --- Diagnose ---------------------------------------------------------------------
+    def _diagnostics_page(self) -> Page:
+        page = self.diagnostics_page = Page()
+        form = page.group("Fehler und Warnungen", full=True)
+        form.addRow(self._check("diagnostics.hints", "Bei Fehlern einen kurzen Hinweis zeigen"))
+        self.problem_list = QListWidget()
+        self.problem_list.setFixedHeight(190)
+        self.problem_list.setWordWrap(True)
+        form.addRow(self.problem_list)
+        page.note("Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.")
+        self.problem_list.itemDoubleClicked.connect(lambda item: QGuiApplication.clipboard().setText(item.toolTip()))
+        form = page.group("Hänger der Oberfläche", full=True)
+        form.addRow(self._check("diagnostics.freeze_watch", "Hänger erkennen (wirkt nach einem Neustart)"))
+        self.freeze_list = QListWidget()
+        self.freeze_list.setFixedHeight(130)
+        self.freeze_list.setWordWrap(True)
+        form.addRow(self.freeze_list)
+        copy_freezes = QPushButton("Kopieren", objectName="Secondary")
+        copy_freezes.clicked.connect(lambda: QGuiApplication.clipboard().setText(
+            "\n".join(self.freeze_list.item(i).text() for i in range(self.freeze_list.count()))))
+        form.addRow(copy_freezes)
+        page.note("Wo PopWin kurz hängt, kommen Tasten und Klicks verzögert an. Die Liste zeigt die Stellen im Code, "
+                  "die am meisten Zeit kosten. Mit „Kopieren“ kannst du sie weitergeben.")
+        form = page.group("Last von PopWin", full=True)
+        self.load_list = QListWidget()
+        self.load_list.setFixedHeight(130)
+        form.addRow(self.load_list)
+        form = page.group("System", full=True)
+        self.system_label = QLabel(objectName="Muted", wordWrap=True)
+        self.system_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        form.addRow(self.system_label)
+        row = QHBoxLayout()
+        export = QPushButton("Log exportieren (bereinigt) …", objectName="Primary")
+        export.clicked.connect(self._export_diagnostics)
+        folder = QPushButton("Log-Ordner öffnen", objectName="Secondary")
+        folder.clicked.connect(lambda: win_api.shell_open(str(LOG_DIR)))
+        refresh = QPushButton("Aktualisieren", objectName="Secondary")
+        refresh.clicked.connect(self._fill_diagnostics)
+        for button in (export, folder, refresh):
+            row.addWidget(button)
+        form.addRow(row)
+        page.note("Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch "
+                  "Platzhalter. Schlüssel, Notizen und Nova-Verbindungen sind nie dabei.")
+        self._load_reader = diagnostics.LoadReader(self)
+        self._load_reader.ready.connect(self._show_load)
+        self._load_timer = QTimer(self, interval=2000)
+        self._load_timer.timeout.connect(self._fill_load)
+        return page
+
+    def _diagnostic_info(self) -> dict:
+        screens = [(screen.name(), screen.size().width(), screen.size().height(), screen.devicePixelRatio())
+                   for screen in QGuiApplication.screens()]
+        return diagnostics.system_info(VERSION, screens, is_dev())
+
+    def _fill_diagnostics(self) -> None:
+        self.problem_list.clear()
+        hub = getattr(self.ctx, "diagnostics", None)
+        now = list(hub.records) if hub is not None else []
+        before = diagnostics.last_session_problems(LOG_DIR)
+        for title, entries in (("Diese Sitzung", now), ("Letzte Sitzung", before)):
+            header = QListWidgetItem(i18n.translate(title) + f" · {len(entries)}")
+            header.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.problem_list.addItem(header)
+            for entry in reversed(entries[-60:]):
+                text = diagnostics.format_entry(entry)
+                item = QListWidgetItem(text.splitlines()[0][:180])
+                item.setToolTip(diagnostics.sanitize(text))
+                self.problem_list.addItem(item)
+        self.freeze_list.clear()
+        watch = getattr(self.ctx, "freeze_watch", None)
+        lines = watch.report() if watch is not None else []
+        self.freeze_list.addItems(lines or [i18n.translate("Keine Hänger bemerkt.")])
+        info = self._diagnostic_info()
+        self.system_label.setText("\n".join(f"{key}: {', '.join(value) if isinstance(value, list) else value}"
+                                             for key, value in info.items()))
+        self._fill_load()
+
+    def _fill_load(self) -> None:
+        """RAM und CPU der PopWin-Prozesse; gelesen wird im Hintergrund (diagnostics.LoadReader)."""
+        if not self.diagnostics_page.isVisible():
+            self._load_timer.stop()
+            return
+        self._load_timer.start()
+        if not self.isMinimized() and not getattr(self.ctx, "_game_focused", False):
+            self._load_reader.request()
+
+    def _show_load(self, rows: list) -> None:
+        self.load_list.clear()
+        for part, memory, cpu in rows:
+            self.load_list.addItem(f"{part}: {memory:.0f} MB · CPU {cpu:.0f} %")
+        if not rows:
+            self.load_list.addItem(i18n.translate("Keine PopWin-Prozesse gefunden"))
+
+    def _export_diagnostics(self) -> None:
+        target, _filter = QFileDialog.getSaveFileName(self, i18n.translate("Log exportieren"),
+                                                      str(Path.home() / "Desktop" / diagnostics.default_export_name()),
+                                                      "ZIP (*.zip)")
+        if not target:
+            return
+        try:
+            diagnostics.export_zip(Path(target), LOG_DIR, self._diagnostic_info(), config_manager.shareable(self.ctx.config.data))
+        except OSError as exc:
+            QMessageBox.warning(self, "PopWin", f"{i18n.translate('Export nicht möglich')}: {exc}")
+            return
+        win_api.shell_open("explorer.exe", f'/select,"{target}"')
+
+    def _fps_overlay_page(self) -> Page:
+        from ui.fps_overlay import CORNERS, VALUES, WHEN, PresentMonPanel
+        page = Page()
+        form = page.group("FPS- und Leistungs-Overlay", full=True)
+        form.addRow(self._check("fps_overlay.enabled", "Overlay einschalten"))
+        form.addRow("Zeigen", self._combo("fps_overlay.when", WHEN))
+        form.addRow("Ecke", self._combo("fps_overlay.corner", CORNERS))
+        form.addRow("Größe", self._spin("fps_overlay.size", 60, 250, " %"))
+        form.addRow("Deckkraft des Hintergrunds", self._spin("fps_overlay.opacity", 0, 100, " %"))
+        page.note("Das Overlay nimmt nie den Fokus und lässt Klicks durch, das Spiel bleibt im Vollbild. Ein- und "
+                  "ausschalten geht auch per Tastenkürzel: unter Tastenkürzel „FPS-Overlay an/aus“ belegen.")
+        form = page.group("Werte")
+        for key, label in VALUES.items():
+            form.addRow(self._check(f"fps_overlay.values.{key}", label))
+        page.note("Temperaturen zeigt das Overlay nicht, dafür hat PopWin keine Quelle.")
+        form = page.group("FPS-Messung (PresentMon)")
+        form.addRow(PresentMonPanel(self.ctx))
+        page.note("Die FPS misst Intels kostenloses PresentMon (MIT-Lizenz), PopWin liefert es mit. Windows erlaubt "
+                  "das Messen nur Administratoren und der Gruppe „Leistungsprotokollbenutzer“. „Einmal freigeben“ nimmt "
+                  "dein Konto dort auf. Ohne Freigabe zeigt das Overlay alle Werte außer den FPS.")
+        return page
+
     def _performance_page(self) -> Page:
         page = Page()
         form = page.group("Leistung", full=True)
@@ -1368,6 +2159,11 @@ class SettingsWindow(NativeWindow):
             "balanced": "Ausgewogen (empfohlen)",
             "beautiful": "Schön: alle Effekte"}))
         form.addRow(self._check("performance.game_mode", "Spielmodus: Leisten ruhen, solange ein Vollbild-Spiel läuft"))
+        form.addRow(self._check("performance.overload_hint",
+                                "Hinweis, wenn CPU oder Arbeitsspeicher länger als 30 Sekunden über 90 % liegen"))
+        check = QPushButton("Leistung jetzt prüfen …", objectName="Secondary")
+        check.clicked.connect(lambda: getattr(self.ctx, "open_perf_check", lambda: None)())
+        form.addRow(check)
         page.note("Den Unschärfe-Effekt (Blur) rechnet schon jetzt die Grafikkarte. Den Rest zeichnet Windows immer mit dem "
                   "Prozessor, darum spart „Sparsam“ am meisten.")
         form = page.group("Windows entlasten", full=True)
@@ -1399,6 +2195,8 @@ class SettingsWindow(NativeWindow):
                               "1.1.1.1, ob Internet da ist; dabei werden keine Daten von dir übertragen. Hintergründe lädt PopWin nur von Links, "
                               "die du selbst einträgst. Der Speedtest spricht nur mit Cloudflare und nur, wenn du ihn startest "
                               "oder das stündliche Messen einschaltest. Fragst du im Explorer die KI, gehen Dateinamen aus dem offenen Ordner an Google."))
+        form.addRow(page.text("Wählst du unter KI & Modelle für die Suche oder Nova einen anderen Anbieter, etwa OpenAI oder "
+                              "Claude, gehen dein Text und die Bildschirmfotos stattdessen dorthin. Aufnahmen und Vorlesen bleiben bei Google Gemini."))
         form.addRow(page.text("Erweiterungen sind fremder Code und dürfen alles, was PopWin darf. Füge nur welche hinzu, denen du vertraust."))
         form = page.group("Zwischenablage")
         form.addRow(self._check("privacy.clipboard_history", "Verlauf der Zwischenablage merken (in der Suche mit „v “)"))
@@ -1410,7 +2208,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.allow_input", "Maus und Tastatur benutzen, nach deiner Erlaubnis"))
         forget = QPushButton("Novas Gedächtnis löschen", objectName="Danger")
         forget.clicked.connect(self._forget_memory)
-        chat = QPushButton("Chat-Verlauf löschen", objectName="Secondary")
+        chat = QPushButton("Alle Nova-Chats löschen", objectName="Secondary")
         chat.clicked.connect(self._forget_chat)
         form.addRow(forget)
         form.addRow(chat)
@@ -1427,11 +2225,12 @@ class SettingsWindow(NativeWindow):
             self.ctx.nova.memory.clear()
 
     def _forget_chat(self) -> None:
-        if QMessageBox.question(self, "PopWin", "Den Chat-Verlauf mit Nova löschen?") == QMessageBox.StandardButton.Yes:
-            self.ctx.nova.new_chat()
+        if QMessageBox.question(self, "PopWin", "Alle Chats mit Nova löschen? Das lässt sich nicht rückgängig machen.") == QMessageBox.StandardButton.Yes:
+            self.ctx.nova.forget_all_chats()
 
     def _beta_page(self) -> Page:
         page = Page()
+        self._rust_core_group(page)
         form = page.group("Desktop-System")
         form.addRow("Desktop-Gruppen", self._combo("desktop_groups.style", desktop_groups.STYLES))
         page.note("Der Desktop wie am Handy: Zieh ein Icon auf ein anderes, dann entsteht eine Gruppe. Zu zeigt sie kleine Icons, "
@@ -1441,7 +2240,6 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("keep_icons_off_widgets", "Desktop-Symbole von Widgets fernhalten"))
         form.addRow(self._check("launcher.override_win_s", "Win + S übernehmen (ersetzt die Windows-Suche)"))
         form.addRow(self._check("network.hourly_test", "Jede Stunde automatisch einen Speedtest machen"))
-        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         tools = QPushButton("Symbolleiste über der Taskbar einstellen", objectName="Secondary")
         tools.setToolTip("Home, Suche, Nova und mehr schweben in einer eigenen Leiste über der Taskbar. Pro Monitor im Tab Taskbar.")
         tools.clicked.connect(lambda: self.open_named("Taskbar"))
@@ -1477,6 +2275,29 @@ class SettingsWindow(NativeWindow):
                                      "Beide Einstellungen lassen sich hier jederzeit rückgängig machen.")
         return page
 
+    def _rust_core_group(self, page: Page) -> None:
+        form = page.group("Rust-Core")
+        box = self._check(native.CONFIG_KEY, "Rust-Core aktivieren")
+        box.setEnabled(native.available() or bool(self.ctx.config.get(native.CONFIG_KEY)))
+        box.toggled.connect(self._rust_core_toggled)
+        form.addRow(box)
+        if not native.available():
+            status = i18n.translate("In diesem PopWin ist Rust-Core noch nicht enthalten. Er kommt mit dem nächsten Build.")
+        elif native.active():
+            status = i18n.translate("Läuft gerade: Rust ({})").replace("{}", native.version())
+        else:
+            status = i18n.translate("Läuft gerade: Python")
+        form.addRow(page.text(status))
+        page.note("Maus- und Tastatur-Hooks, die Fensterliste der Taskbar und die Vollbild-Erkennung laufen in Rust "
+                  "statt in Python, damit nichts auf Python warten muss. Wirkt nach einem Neustart von PopWin. "
+                  "Wie lange die Abfragen dauern, steht unter „Leistung“ in popwin.log.")
+
+    def _rust_core_toggled(self, _on: bool) -> None:
+        if QMessageBox.question(self, "PopWin", i18n.translate("Rust-Core wirkt nach einem Neustart. PopWin jetzt neu starten?")) \
+                == QMessageBox.StandardButton.Yes:
+            self.ctx.config.save()
+            getattr(self.ctx, "restart_ui", lambda: None)()
+
     def _hardware_group(self, page: Page) -> None:
         form = page.group("Dieser PC")
         form.addRow(self._check("hide_missing_hardware", "Nur anzeigen, was dieser PC kann"))
@@ -1489,13 +2310,22 @@ class SettingsWindow(NativeWindow):
                  for key, label in hardware.FEATURES.items() if key in state["hardware"]]
         self.hardware_list.setText("\n".join(lines) or "Wird erkannt …")
 
-    def _bars_page(self) -> Page:
-        page = self.taskbar_page = Page()
-        self.taskbar_monitors = QWidget()
-        ColumnLayout(self.taskbar_monitors)
-        page.box.add_full(self.taskbar_monitors)
+    def _taskbar_pages(self) -> None:
+        """Kategorie Taskbar: oben Bildschirm-Karte, Theme und wo sie steht; darunter Kacheln zu den Unterseiten."""
+        tabs = self.tabs
+        buttons, apps, position, tools, player, windows, live = Page(), Page(), Page(), Page(), Page(), Page(), Page()
+        self._taskbar_hosts = self.taskbar_monitors = MonitorHosts(
+            {"top": self.taskbar_page.top_layout(), "buttons": self._host(buttons), "apps": self._host(apps),
+             "position": self._host(position), "tools": self._host(tools)})
+        tabs.addTab(buttons, "Knöpfe und Elemente", G.APP, "Home, Suche, Player, Papierkorb, Nova und ihre Reihenfolge")
+        tabs.addTab(apps, "Apps und Anheften", G.LIST, "Angeheftete Apps, Icons, Anzeige offener Apps, mehrere Bildschirme")
+        tabs.addTab(position, "Position und Verhalten", G.DISPLAY, "Wo die Taskbar steht, Breite, Höhe, schwebendes Dock")
+        tabs.addTab(tools, "Symbolleiste (Beta)", G.DEV, "Knöpfe in einer eigenen Leiste über den Apps")
+        tabs.addTab(player, "Player (One UI)", G.VOLUME, "Aufgeklappte Karte, Öffnen, Knöpfe")
+        tabs.addTab(live, "Live-Bild", G.APP, "Bild-im-Bild einer App: Ecken, Einrasten, wenn die App vorne ist")
+        tabs.addTab(windows, "Windows-Taskleiste", G.WINDOWS, "Die echte Taskleiste von Windows anpassen")
         self._fill_taskbar_monitors()
-        form = page.group("Für alle Bildschirme")
+        form = apps.group("Für alle Bildschirme")
         sync = self._check("taskbar.sync_icons", "Icons auf allen Taskbars synchronisieren")
         sync.toggled.connect(lambda _on: QTimer.singleShot(0, self._refresh_monitor_pages))
         form.addRow(sync)
@@ -1508,19 +2338,104 @@ class SettingsWindow(NativeWindow):
             "primary": "Jeder Monitor zeigt nur seine eigenen Apps"}))
         form.addRow(self._check("taskbar.preview", "Vorschau beim Draufbleiben auf einem Task"))
         form.addRow(self._check("taskbar.drag_switch", "Beim Ziehen über einem Task hinhalten wechselt zur App"))
+        form.addRow(self._check("taskbar.magnify", "Taskbar-Icons wachsen unter der Maus (wie am Mac)"))
         take_over = QPushButton("Apps der Windows-Taskleiste übernehmen", objectName="Secondary")
         take_over.clicked.connect(self.ctx.import_windows_pins)
         form.addRow(take_over)
-        page.note(
+        apps.note(
             "Rechtsklick und Drag and Drop heften an die Taskbar des jeweiligen Monitors an. "
             "Tasks verschiebst du einfach mit der Maus. "
-            "Theme und Bildschirme stellst du oben auf dieser Seite ein.")
-        form = page.group("Echte Windows-Taskleiste")
+            "Theme und Bildschirme stellst du oben auf der Seite „Taskbar“ ein.")
+        form = apps.group("Ordner")
+        form.addRow(self._check("taskbar.folders_per_monitor", "Ordner je Bildschirm (sonst auf allen Taskbars gleich)"))
+        apps.note("Ordner fassen Apps zusammen, die Apps laufen weiter. Anlegen: Rechtsklick auf eine App › „In Ordner …“, "
+                  "mehrere mit Strg+Klick markieren und „Als Ordner gruppieren“, oder ein Icon auf die Mitte eines anderen "
+                  "ziehen und kurz halten. Rechtsklick auf den Ordner: Name, Symbol, Farbe und Aussehen.")
+        form = player.group("Player in der Taskbar (One UI)")
+        form.addRow("Aufgeklappte Karte", self._combo("player.card", {
+            "waves": "One UI Wellen", "color": "Farbkarte", "compact": "Kompakt"}))
+        form.addRow(self._check("player.stacked", "Mehrere Apps gestapelt zeigen"))
+        form.addRow(self._check("player.open_click", "Öffnen per Klick"))
+        form.addRow(self._check("player.open_hover", "Öffnen beim Verweilen"))
+        form.addRow(self._check("player.open_drag", "Öffnen durch Hochziehen"))
+        form.addRow(self._check("player.seek", "Spul-Leiste mit Zeiten"))
+        form.addRow(self._check("player.shuffle", "Knopf Zufallswiedergabe"))
+        form.addRow(self._check("player.repeat", "Knopf Wiederholen"))
+        form.addRow(self._check("player.plus", "Knopf „+“ (zur Playlist)"))
+        form.addRow(self._check("player.device", "Audiogerät oben in der Karte"))
+        form.addRow("Knöpfe, die die App nicht kann", self._combo("player.missing", {
+            "grey": "Ausgegraut zeigen", "hide": "Ausblenden"}))
+        player.note("Welche Knöpfe eine App unterstützt, meldet sie selbst an Windows. „+“ bietet Windows nie an, "
+                  "der Knopf ist deshalb immer ausgegraut oder ausgeblendet.")
+        form = player.group("Songtexte")
+        form.addRow(self._check("lyrics.enabled", "Songtext zum laufenden Song zeigen"))
+        form.addRow(self._check("lyrics.online", "Songtexte online bei LRCLIB suchen"))
+        form.addRow(self._check("lyrics.card", "Songtext in der Player-Karte"))
+        form.addRow(self._check("lyrics.blur", "Andere Zeilen unscharf"))
+        form.addRow("Songtext verschieben", self._spin("lyrics.offset_ms", -3000, 3000, " ms"))
+        forget = QPushButton("Gemerkte Songtexte löschen", objectName="Secondary")
+        forget.clicked.connect(self.ctx.lyrics.forget)
+        form.addRow(forget)
+        player.note("Songtexte erscheinen im Medien-Widget, im Widget „Songtext“ und in der Player-Karte, nur bei Musik. "
+                    "An LRCLIB (lrclib.net) gehen dafür Titel und Künstler; gefundene Texte bleiben auf diesem PC. "
+                    "Plus verschiebt den Text nach vorn, wenn er hinterherhinkt. Ein Klick auf eine Zeile springt dorthin.")
+        form = player.group("Musik-Verlauf")
+        form.addRow(self._check("music_history.enabled", "Musik-Verlauf aufzeichnen"))
+        wipe = QPushButton("Verlauf löschen", objectName="Secondary")
+        wipe.clicked.connect(self._clear_music_history)
+        form.addRow(wipe)
+        player.note("PopWin merkt sich Songs, die mindestens 30 Sekunden liefen (Titel, Künstler, Uhrzeit), und zeigt sie "
+                    "in der Player-Karte (Uhr-Knopf) und im Widget „Musik-Verlauf“. Alles bleibt auf diesem PC; "
+                    "Einträge älter als 400 Tage räumt PopWin selbst weg.")
+        form = live.group("Live-Bild")
+        form.addRow("Ecken", self._combo("live_view.corners", {
+            "round": "Rund", "small": "Leicht rund", "square": "Eckig"}))
+        form.addRow("Ist die App selbst vorne", self._combo("live_view.when_front", {
+            "badge": "Abdunkeln mit Symbol", "hide": "Live-Bild ausblenden", "none": "Nichts ändern"}))
+        form.addRow(self._check("live_view.on_top", "Live-Bild immer oben"))
+        form.addRow(self._check("live_view.snap", "An Bildschirmrändern einrasten"))
+        form.addRow(self._check("live_view.zones", "Zielfelder beim Ziehen zeigen"))
+        form.addRow("Abstand zum Rand", self._spin("live_view.gap", 0, 32, " px"))
+        form.addRow(self._check("live_view.tuck", "Am Rand einklappen"))
+        live.note("Rechtsklick auf eine App in der Taskbar › „Als Live-Bild anzeigen“. Fährt die Maus über das Bild, "
+                  "gleitet oben die Leiste herein. Ränder und Ecken ziehen ändert die Größe, Doppelklick holt die App "
+                  "nach vorn.")
+        live.note("Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer "
+                  "Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder "
+                  "rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.")
+        form = live.group("Im Spiel")
+        form.addRow("Alle Spiele", self._combo("live_view.game_input", GAME_INPUT_NAMES))
+        self.game_list = QListWidget()
+        self.game_list.setFixedHeight(110)
+        form.addRow(self.game_list)
+        self.game_app = FreshCombo(self._fill_live_game_apps)
+        self.game_app.setEditable(True)
+        self.game_app.lineEdit().setPlaceholderText("Spiel, z. B. VALORANT-Win64-Shipping.exe")
+        self.game_mode = QComboBox()
+        for value, label in GAME_INPUT_NAMES.items():
+            self.game_mode.addItem(label, value)
+        form.addRow("Spiel", self.game_app)
+        form.addRow("Verhalten", self.game_mode)
+        row = QHBoxLayout()
+        add = QPushButton("Für dieses Spiel festlegen", objectName="Primary")
+        add.clicked.connect(self._add_live_game)
+        remove = QPushButton("Entfernen", objectName="Secondary")
+        remove.clicked.connect(self._remove_live_game)
+        for button in (add, remove):
+            row.addWidget(button)
+        form.addRow(row)
+        live.note("Spiele wie Valorant fangen die Maus und machen sie unsichtbar. Durchklickbar heißt: Klicks gehen "
+                  "durch das Live-Bild ins Spiel, nichts verschiebt sich oder geht auf. Weiterleiten heißt: Ein Klick "
+                  "aufs Bild drückt an dieser Stelle in der App im Bild, das Spiel behält den Fokus. Als Spiel zählt "
+                  "jedes Vollbild-Programm und jedes Programm mit eigener Einstellung hier.")
+        self._fill_live_games()
+        self.ctx.config.changed.connect(lambda key: key.startswith("live_view.games") and self._fill_live_games())
+        self._hide_taskbar_group(windows)
+        form = windows.group("Echte Windows-Taskleiste")
         form.addRow(WindowsPinEditor())
-        page.note(
+        windows.note(
             "Das ändert die Windows-Taskleiste selbst, nicht die PopWin-Taskbar. Anheften erlaubt Windows nur "
             "dem Explorer, deshalb öffnet „In Windows anheften“ den App-Ordner, dort geht es per Rechtsklick.")
-        return page
 
     def _notifications_page(self) -> Page:
         page = Page()
@@ -1529,6 +2444,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("notifications.width", 280, 700, " px"))
         form.addRow(self._check("notifications.group", "Nach App gruppieren"))
         form.addRow(self._check("notifications.show_count", "Anzahl neben der Glocke anzeigen"))
+        form.addRow(self._check("notifications.clear_on_open", "Beim Öffnen einer App ihre Benachrichtigungen entfernen"))
         restore = QPushButton("Gelöschte wieder anzeigen", objectName="Secondary")
         restore.clicked.connect(lambda: self.ctx.config.set("notifications.hidden", []))
         form.addRow(restore)
@@ -1604,10 +2520,9 @@ class SettingsWindow(NativeWindow):
     def _launcher_page(self) -> Page:
         page = Page()
         form = page.group("Suchleiste")
-        form.addRow("Tastenkürzel", self._line("launcher.hotkey"))
-        self.hotkey_status = QLabel(objectName="Muted")
-        self.hotkey_status.setWordWrap(True)
-        form.addRow(self.hotkey_status)
+        keys = QPushButton("Tastenkürzel ändern", objectName="Secondary")
+        keys.clicked.connect(lambda: self.open_named("Tastenkürzel"))
+        form.addRow("Tastenkürzel", keys)
         form.addRow(self._check("launcher.live_actions", "Aktionen schon beim Tippen vorschlagen"))
         form.addRow(self._check("launcher.situation_actions", "Vorschläge zur Situation beim Öffnen"))
         form.addRow(self._check("launcher.quick_answers", "Rechnen, Umrechnen und „timer 10“ direkt in der Suche"))
@@ -1632,6 +2547,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Platzhaltertext", self._line("launcher.placeholder"))
         form.addRow(self._check("launcher.show_icons", "Icons anzeigen"))
         form.addRow(self._check("launcher.show_commands", "Systembefehle wie bei Win + R anzeigen"))
+        form.addRow(self._check("game_library.enabled", "Spiele-Bibliothek (Home-Menü und Suche, Neustart von PopWin nötig)"))
         preview = QPushButton("Vorschau öffnen", objectName="Secondary")
         preview.clicked.connect(self.ctx.show_launcher)
         form.addRow(preview)
@@ -1639,32 +2555,142 @@ class SettingsWindow(NativeWindow):
 
     def _ai_page(self) -> Page:
         page = Page()
+        self._api_keys_group(page)
         form = page.group("KI in der Suche")
-        form.addRow(self._check("launcher.ai_fallback", "Gemini fragen, wenn nichts Lokales gefunden wird"))
+        form.addRow(self._check("launcher.ai_fallback", "Die KI fragen, wenn nichts Lokales gefunden wird"))
         form.addRow(self._check("launcher.ai_actions", "KI darf Aktionen vorschlagen, immer mit Bestätigung"))
         form.addRow("Aufgabenleiste", self._combo("launcher.task_side", {"right": "Rechts", "left": "Links"}))
         form.addRow("Sprachaufnahme höchstens", self._spin("launcher.voice_seconds", 3, 60, " s"))
         form = page.group("Modelle")
-        form.addRow("Suche", self._line("launcher.search_models"))
-        form.addRow("Reparatur", self._line("launcher.repair_models"))
+        rows: list[tuple[str, str, QWidget]] = []  # (Anbieter, Art, Feld): sichtbar ist nur die Kette des gewählten
+        for provider in ai_providers.PROVIDERS.values():
+            for kind, label in (("search", "PopWin"), ("nova", "Nova")):
+                path = ({"search": "launcher.search_models", "nova": "nova.models"}[kind] if provider.api == "gemini"
+                        else f"ai.models.{provider.id}.{kind}")
+                field = self._line(path)
+                form.addRow(f"{label} ({provider.name})", field)
+                rows.append((provider.id, kind, field))
+        repair = self._line("launcher.repair_models")
+        form.addRow("Reparatur (Gemini)", repair)
+        rows.append((ai_providers.GEMINI, "search", repair))  # eigene Kette nur, solange PopWin Gemini nutzt
+        form.addRow("Verbrauch von Nova", self._combo("nova.economy", {"sparsam": "Sparsam", "qualitaet": "Beste Qualität"}))
+
+        def show_chains() -> None:
+            wanted = {kind: self.ctx.config.get(f"ai.{kind}_provider") or ai_providers.GEMINI for kind in ("search", "nova")}
+            for provider_id, kind, field in rows:
+                form.setRowVisible(field, provider_id == ai_providers.provider(wanted[kind]).id)
+        for path in ("ai.search_provider", "ai.nova_provider"):
+            self._bind(path, show_chains)
+        show_chains()
         page.note(
             "Komma-getrennte Reihenfolge. Ist ein Modell ausgeschöpft oder nicht erreichbar, übernimmt das nächste. "
-            "Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme.")
+            "Die Spracheingabe schickt die Aufnahme an Google, das Mikrofon läuft nur während der Aufnahme. "
+            "Befehle und Dateiänderungen fragt Nova immer vorher. Was du schreibst und was sie ansieht, geht an den "
+            "gewählten Anbieter. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
+        self._refresh_nova()
         return page
 
-    def _nova_page(self) -> Page:
-        page = Page()
-        form = page.group("Nova")
+    def _api_keys_group(self, page: Page) -> None:
+        """Alle API-Keys kompakt nebeneinander in zwei Spalten; stand früher als einzelner Gemini-Block auf „Einrichtung“."""
+        form = page.group("API-Keys", full=True)
+        names = ai_providers.names()
+        choose = QHBoxLayout()
+        choose.setSpacing(10)
+        for path, label in (("ai.search_provider", "KI für PopWin"), ("ai.nova_provider", "KI für Nova")):
+            choose.addWidget(QLabel(label))
+            choose.addWidget(self._combo(path, names), 1)
+        form.addRow(choose)
+        form.addRow(page.text(
+            "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für "
+            "Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des "
+            "Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key "
+            "liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json."))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        self.key_fields: dict[str, QLineEdit] = {}
+        self.key_states: dict[str, QLabel] = {}
+        gemini_page = ai_providers.provider(ai_providers.GEMINI).key_page
+        entries = [(p.key_user, p.name, p.key_page) for p in ai_providers.PROVIDERS.values()]
+        entries.append((NOVA_KEY, "Gemini nur für Nova", gemini_page))
+        for index, (user, name, url) in enumerate(entries):
+            cell = QWidget()
+            column = QVBoxLayout(cell)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(4)
+            head = QHBoxLayout()
+            head.setSpacing(8)
+            title = QLabel(name)
+            font = title.font()
+            font.setBold(True)
+            title.setFont(font)
+            head.addWidget(title)
+            state = QLabel(objectName="Muted")
+            head.addWidget(state)
+            head.addStretch(1)
+            fetch = QPushButton("Key holen", objectName="Secondary")
+            fetch.clicked.connect(lambda _checked=False, url=url: win_api.shell_open(url))
+            head.addWidget(fetch)
+            column.addLayout(head)
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            field = QLineEdit()
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            field.setPlaceholderText("API-Key einfügen")
+            save = QPushButton("Speichern", objectName="Primary")
+            save.clicked.connect(lambda _checked=False, user=user: self._save_api_key(user))
+            field.returnPressed.connect(lambda user=user: self._save_api_key(user))
+            row.addWidget(field, 1)
+            row.addWidget(save)
+            column.addLayout(row)
+            grid.addWidget(cell, index // 2, index % 2)
+            self.key_fields[user], self.key_states[user] = field, state
+        holder = QWidget()
+        holder.setLayout(grid)
+        grid.setContentsMargins(0, 0, 0, 0)
+        form.addRow(holder)
+        self.key_input = self.key_fields[ai_providers.provider(ai_providers.GEMINI).key_user]
+        self.key_status = self.key_states[ai_providers.provider(ai_providers.GEMINI).key_user]
+        self.nova_key, self.nova_key_status = self.key_fields[NOVA_KEY], self.key_states[NOVA_KEY]
+        self._refresh_keys()
+
+    def _refresh_keys(self) -> None:
+        for user, state in getattr(self, "key_states", {}).items():
+            state.setText("✓ gespeichert" if self.ctx.config.api_key(user) else "kein Key")
+
+    def _save_api_key(self, user: str) -> None:
+        field = self.key_fields[user]
+        key = field.text().strip()
+        ok = self.ctx.config.set_api_key(key, user)
+        field.clear()
+        self._refresh_keys()
+        if not ok:
+            self.key_states[user].setText("nicht gespeichert")
+        elif not key:
+            self.key_states[user].setText("gelöscht")
+
+    def _nova_pages(self) -> None:
+        """Nova als Unterseite mit eigenen Kacheln: Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen.
+        Was Nova darf, steht nur noch unter Datenschutz; Modelle und API-Key unter „KI & Modelle“."""
+        hub = HubPage()
+        page = Page()  # wie bisher aufgebaut, danach auf die Unterseiten verteilt
+        form = hub.group("Nova", full=True)
         enabled = self._check("nova.enabled", "Nova einschalten (Knöpfe, Tastenkürzel und Fragen aus der Suche)")
         form.addRow(enabled)
         self.nova_off_note = QLabel("Nova ist ausgeschaltet. Mit dem Haken oben kommt sie zurück.", objectName="Muted", wordWrap=True)
         form.addRow(self.nova_off_note)
-        self._nova_groups_start = page.box.count()
+        rights = QPushButton("Was Nova darf (Datenschutz)", objectName="Secondary")
+        rights.clicked.connect(lambda: self.open_named("Datenschutz"))
+        form.addRow(rights)
         form = page.group("Chat")
         opener = QPushButton("Nova öffnen", objectName="Primary")
         opener.clicked.connect(self.ctx.nova_panel.reveal)
         form.addRow(opener)
-        form.addRow("Tastenkürzel", self._line("nova.hotkey"))
+        nova_keys = QPushButton("Tastenkürzel ändern", objectName="Secondary")
+        nova_keys.clicked.connect(lambda: self.open_named("Tastenkürzel"))
+        form.addRow("Tastenkürzel", nova_keys)
         form.addRow("Aussehen", self._combo("nova.look", {
             "popwin": "PopWin-Theme", **{name: f"Classic {name.capitalize()}" for name in NOVA_CLASSICS}}))
         form.addRow("Seite", self._combo("nova.side", {"right": "Rechts", "left": "Links"}))
@@ -1676,9 +2702,7 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("nova.width", 320, 800, " px"))
         form.addRow(self._check("nova.keep_open", "Bleibt offen, wenn man woanders klickt"))
         form.addRow(self._check("nova.from_search", "Fragen aus der Suche gehen an Nova"))
-        form = page.group("Was Nova darf")
-        form.addRow(self._check("nova.allow_screen", "Den Bildschirm ansehen"))
-        form.addRow(self._check("nova.allow_input", "Maus und Tastatur benutzen, nach deiner Erlaubnis"))
+        self._persona_group(page)
         # --- [Antigravity Start: Novas Persönlichkeit anpassen und zurücksetzen (Rest: Claude Code)] ---
         form = page.group("Persönlichkeit & Charakter")
         self.nova_persona_edit = QPlainTextEdit()
@@ -1701,7 +2725,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self.nova_persona_status)
         page.note("Hier kannst du festlegen, wie Nova sich verhält, spricht und reagiert. Ein Klick auf "
                   "„Auf Standard zurücksetzen“ stellt den Originalzustand wieder her.")
-        self.nova_page = page
+        self.nova_page = hub
         enabled.toggled.connect(lambda _on: QTimer.singleShot(0, self, self._show_nova_groups))
         QTimer.singleShot(0, self, self._show_nova_groups)
         # --- [Antigravity Ende] ---
@@ -1727,6 +2751,10 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.listen_live", "Live zeigen, was Nova verstanden hat"))
         form.addRow(self._check("nova.listen_followup", "Fragt Nova zurück, hört sie gleich wieder zu"))
         page.note("Das Mikrofon ist nur offen, solange du sprichst. Ein Klick auf das Mikrofon heißt: fertig gesprochen.")
+        form = page.group("Chats")
+        form.addRow(self._check("nova.summarize", "Lange Chats zusammenfassen"))
+        page.note("Das Plus beginnt einen neuen Chat, der alte bleibt im Tab „Verlauf“. Wird ein Chat lang, fasst Nova den "
+                  "älteren Teil kurz zusammen und weiß so noch, worum es ging. Alle Nachrichten bleiben lesbar und auf diesem PC.")
         form = page.group("Artefakte")
         form.addRow(self._check("nova.artifacts_tab", "Tab „Artefakte“ im Nova-Panel"))
         form.addRow(self._check("nova.artifacts_notify", "Hinweis zeigen, wenn eine Überwachung etwas Neues findet"))
@@ -1739,25 +2767,31 @@ class SettingsWindow(NativeWindow):
         self._fill_connections()
         page.note("Verbindungen zu Diensten wie OVH legt Nova mit dir an. Die Keys trägst du hier ein; sie bleiben im "
                   "Windows-Anmeldespeicher, Nova sieht sie nie.")
-        form = page.group("KI")
-        form.addRow("Verbrauch", self._combo("nova.economy", {"sparsam": "Sparsam", "qualitaet": "Beste Qualität"}))
-        form.addRow("Modelle", self._line("nova.models"))
-        form = page.group("Eigener API-Key für Nova")
-        self.nova_key = QLineEdit()
-        self.nova_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.nova_key.setPlaceholderText("API-Key einfügen")
-        save = QPushButton("Speichern", objectName="Primary")
-        save.clicked.connect(self._save_nova_key)
-        self.nova_key_status = QLabel(objectName="Muted")
-        row = QHBoxLayout()
-        row.addWidget(self.nova_key, 1)
-        row.addWidget(save)
-        form.addRow(row)
-        form.addRow(self.nova_key_status)
-        page.note("Ohne eigenen Key benutzt Nova den Key aus dem Setup. Befehle und Dateiänderungen fragt sie immer vorher. "
-                  "Was du schreibst und was sie ansieht, geht an Google. Ihr Gedächtnis und der Chat bleiben auf diesem PC.")
-        self._refresh_nova()
-        return page
+        nova = self.tabs.addTab(hub, "Nova", G.NOVA, "Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen")
+        for title, glyph, note, groups in (
+                ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche", ("Chat", "Chats")),
+                ("Stimme und Sprechen", G.VOLUME, "Ob und wie Nova spricht und zuhört", ("Stimme", "Sprechen")),
+                ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeiten", "Persönlichkeit & Charakter")),
+                ("Artefakte und Verbindungen", G.LIST, "Aufgaben, Notizen, Überwachungen und Dienste",
+                 ("Artefakte", "Verbindungen"))):
+            target = Page()
+            self._move_groups(page, target, groups)
+            self.tabs.addTab(target, title, glyph, note, parent=nova)
+        page.deleteLater()
+
+    @staticmethod
+    def _move_groups(source: Page, target: Page, titles: tuple[str, ...]) -> None:
+        """Blöcke mit diesen Titeln samt ihren Hinweisen auf eine andere Seite umziehen, Reihenfolge wie bisher."""
+        layout = source.box
+        index = 0
+        while index < layout.count():
+            widget = layout.itemAt(index).widget()
+            if isinstance(widget, QGroupBox) and widget.title().replace("&&", "&") in titles:
+                full = widget in layout._full
+                layout.takeAt(index)
+                (target.box.add_full if full else target.box.addWidget)(widget)
+            else:
+                index += 1
 
     def _fill_connections(self) -> None:
         form = self.connections_group
@@ -1770,13 +2804,174 @@ class SettingsWindow(NativeWindow):
             form.addRow(QLabel("Noch keine. Sag Nova zum Beispiel: „Verbinde dich mit meinem OVH-Konto.“", objectName="Muted"))
 
     def _refresh_nova(self) -> None:
-        saved = bool(self.ctx.config.api_key(NOVA_KEY))
-        self.nova_key_status.setText("Ein eigener Key ist gespeichert." if saved else "Noch kein eigener Key gespeichert.")
+        self._refresh_keys()
         # --- [Antigravity Start: Status der Persönlichkeit aktualisieren] ---
         if hasattr(self, "nova_persona_status"):
             is_custom = nova_brain.is_custom_persona()
             self.nova_persona_status.setText("Individuelle Persönlichkeit aktiv." if is_custom else "Standard-Persönlichkeit aktiv.")
         # --- [Antigravity Ende] ---
+
+    # --- KI-Persönlichkeiten: Nova und eigene, je mit Name, Text, Stimme, Farbe und Symbol ----------------------
+    def _persona_group(self, page: Page) -> None:
+        from core import nova_brain, taskbar_folders
+        from core.nova_voice import VOICES
+        form = page.group("Persönlichkeiten")
+        self.persona_active = QComboBox()
+        self.persona_active.currentIndexChanged.connect(self._persona_activated)
+        form.addRow("Aktiv", self.persona_active)
+        self.persona_pick = QComboBox()
+        self.persona_pick.currentIndexChanged.connect(self._persona_load)
+        form.addRow("Bearbeiten", self.persona_pick)
+        self.persona_name = QLineEdit()
+        form.addRow("Name", self.persona_name)
+        self.persona_symbol = QComboBox()
+        self.persona_symbol.addItem("Keins", "")
+        for symbol in taskbar_folders.SYMBOLS:
+            self.persona_symbol.addItem(symbol, symbol)
+        form.addRow("Symbol", self.persona_symbol)
+        self.persona_color = QComboBox()
+        self.persona_color.addItem("Wie das Theme", "")
+        for color in taskbar_folders.COLORS:
+            self.persona_color.addItem(color, color)
+            self.persona_color.setItemData(self.persona_color.count() - 1, QColor(color), Qt.ItemDataRole.DecorationRole)
+        form.addRow("Farbe", self.persona_color)
+        self.persona_voice = QComboBox()
+        self.persona_voice.addItem("Wie bisher", "")
+        for voice, sound in VOICES.items():
+            self.persona_voice.addItem(f"{voice} ({sound})", voice)
+        form.addRow("Stimme", self.persona_voice)
+        self.persona_style = QLineEdit()
+        self.persona_style.setPlaceholderText("etwa „ruhig und etwas langsamer“")
+        form.addRow("Sprechweise", self.persona_style)
+        self.persona_text = QPlainTextEdit()
+        self.persona_text.setFixedHeight(130)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …")
+        form.addRow(self.persona_text)
+        buttons = QWidget()
+        row = QHBoxLayout(buttons)
+        row.setContentsMargins(0, 0, 0, 0)
+        for label, slot, style in (("Speichern", self._persona_save, "Primary"), ("Neu", self._persona_new, "Secondary"),
+                                   ("Duplizieren", self._persona_duplicate, "Secondary"),
+                                   ("Löschen", self._persona_delete, "Secondary")):
+            button = QPushButton(label, objectName=style)
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        row.addStretch(1)
+        form.addRow(buttons)
+        page.note("Statt Nova kann auch eine andere KI-Persönlichkeit antworten, mit eigenem Namen, eigener Art und Stimme. "
+                  "Wechseln geht auch mit einem Klick auf den Namen oben im Panel oder im Chat („wechsle zu Max“). "
+                  "Gedächtnis und Verlauf teilen sich alle. Novas eigenen Text bearbeitest du darunter.")
+        self._nova_brain = nova_brain
+        self._persona_fill()
+
+    def _persona_settings(self) -> dict:
+        return self.ctx.config.get("nova")
+
+    def _persona_fill(self, select: str | None = None) -> None:
+        brain = self._nova_brain
+        personas = brain.all_personas(self._persona_settings())
+        active = brain.active_persona(self._persona_settings())["id"]
+        current = self.persona_pick.currentData() if select is None else select
+        for combo, chosen in ((self.persona_active, active), (self.persona_pick, current if current is not None else active)):
+            combo.blockSignals(True)
+            combo.clear()
+            for persona in personas:
+                symbol = persona.get("symbol") or ""
+                combo.addItem(f"{symbol} {persona['name']}" if symbol else persona["name"], persona["id"])
+            combo.setCurrentIndex(max(0, combo.findData(chosen)))
+            combo.blockSignals(False)
+        self._persona_load()
+
+    def _persona_load(self, _index: int = 0) -> None:
+        brain = self._nova_brain
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is None:
+            return
+        own = bool(persona_id)
+        self.persona_name.setText(persona["name"])
+        self.persona_name.setEnabled(own)  # Nova heißt Nova; wer anders heißen soll, legt eine eigene an
+        # Feld bleibt immer sichtbar (Ein-/Ausblenden ließ die Gruppe falsch hoch); Novas Text steht weiter unten
+        self.persona_text.setPlainText(persona.get("text", "") if own else "")
+        self.persona_text.setEnabled(own)
+        self.persona_text.setPlaceholderText("Wer ist sie oder er, wie spricht sie, was ist ihr wichtig …" if own else
+                                             "Novas Text bearbeitest du unten unter „Persönlichkeit & Charakter“.")
+        active = persona_id == brain.active_persona(self._persona_settings())["id"]
+        voice = self._persona_settings()["voice"] if active else persona.get("voice", "")
+        style = self._persona_settings()["voice_style"] if active else persona.get("voice_style", "")
+        for combo, value in ((self.persona_symbol, persona.get("symbol", "")), (self.persona_color, persona.get("color", "")),
+                             (self.persona_voice, voice)):
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+        self.persona_style.setText(style)
+
+    def _persona_save(self) -> None:
+        config = self.ctx.config
+        persona_id = self.persona_pick.currentData() or ""
+        settings = self._persona_settings()
+        fields = {"symbol": self.persona_symbol.currentData(), "color": self.persona_color.currentData(),
+                  "voice": self.persona_voice.currentData(), "voice_style": self.persona_style.text().strip()[:200]}
+        if persona_id:
+            personas = [dict(p) for p in settings.get("personas") or []]
+            for persona in personas:
+                if persona["id"] == persona_id:
+                    persona.update(fields, name=self.persona_name.text().strip() or persona["name"],
+                                   text=self.persona_text.toPlainText().strip())
+            config.set("nova.personas", personas)
+        else:
+            config.set("nova.nova_symbol", fields["symbol"])
+            config.set("nova.nova_color", fields["color"])
+            config.set("nova.nova_voice", fields["voice"])
+            config.set("nova.nova_voice_style", fields["voice_style"])
+        if persona_id == self._nova_brain.active_persona(self._persona_settings())["id"]:
+            if fields["voice"]:  # die aktive spricht gleich mit der neuen Stimme
+                config.set("nova.voice", fields["voice"])
+            config.set("nova.voice_style", fields["voice_style"])
+        self._persona_announce()
+        self._persona_fill(persona_id)
+
+    def _persona_new(self, base: dict | None = None) -> None:
+        settings = self._persona_settings()
+        personas = list(settings.get("personas") or [])
+        persona = self._nova_brain.new_persona(i18n.translate("Neue Persönlichkeit"), personas)
+        if base:
+            persona.update({k: v for k, v in base.items() if k != "id"}, name=f"{base['name']} 2")
+        self.ctx.config.set("nova.personas", personas + [persona])
+        self._persona_fill(persona["id"])
+        self.persona_name.setFocus()
+        self.persona_name.selectAll()
+
+    def _persona_duplicate(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        persona = next((p for p in self._nova_brain.all_personas(self._persona_settings()) if p["id"] == persona_id), None)
+        if persona is not None:
+            self._persona_new(persona)
+
+    def _persona_delete(self) -> None:
+        persona_id = self.persona_pick.currentData() or ""
+        if not persona_id:
+            return  # Nova bleibt immer
+        if self._nova_brain.active_persona(self._persona_settings())["id"] == persona_id:
+            self._persona_switch("")
+        personas = [p for p in self._persona_settings().get("personas") or [] if p["id"] != persona_id]
+        self.ctx.config.set("nova.personas", personas)
+        self._persona_fill("")
+
+    def _persona_activated(self, _index: int) -> None:
+        self._persona_switch(self.persona_active.currentData() or "")
+        self._persona_fill()
+
+    def _persona_switch(self, persona_id: str) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "switch_persona"):
+            nova.switch_persona(persona_id)
+        else:
+            for field, value in self._nova_brain.persona_switch(self._persona_settings(), persona_id).items():
+                self.ctx.config.set(f"nova.{field}", value)
+
+    def _persona_announce(self) -> None:
+        nova = getattr(self.ctx, "nova", None)
+        if nova is not None and hasattr(nova, "persona_changed"):
+            nova.persona_changed.emit()  # Name, Farbe und Symbol oben im Panel gleich anpassen
 
     # --- [Antigravity Start: Persönlichkeit speichern / zurücksetzen] ---
     def _save_nova_persona(self) -> None:
@@ -1788,11 +2983,6 @@ class SettingsWindow(NativeWindow):
         self.nova_persona_edit.setPlainText(nova_brain.default_persona())
         self._refresh_nova()
     # --- [Antigravity Ende] ---
-
-    def _save_nova_key(self) -> None:
-        self.ctx.config.set_api_key(self.nova_key.text().strip(), NOVA_KEY)
-        self.nova_key.clear()
-        self._refresh_nova()
 
     def show_active_hotkey(self, active: str) -> None:
         wanted = self.ctx.config.get("launcher.hotkey")
@@ -1877,16 +3067,12 @@ class SettingsWindow(NativeWindow):
         """Ohne Nova bleibt auf ihrer Seite nur der Schalter zum Wiedereinschalten."""
         on = self.ctx.nova_enabled()
         self.nova_off_note.setVisible(not on)
-        box = self.nova_page.box
-        for index in range(self._nova_groups_start, box.count()):
-            widget = box.itemAt(index).widget()
-            if widget is not None:
-                widget.setVisible(on)
+        for tile in self.nova_page.tiles:
+            tile.setVisible(on)
 
     # --- Übersicht -------------------------------------------------------------------
-    def _overview_page(self) -> Page:
-        """Startseite des neuen Menüs: das Wichtigste zum Antippen, dazu Sprünge zu den großen Seiten."""
-        page = Page()
+    def _overview_page(self, page: Page) -> Page:
+        """Startseite: das Wichtigste zum Antippen, Sprünge zu den großen Seiten und die Einrichtung zum erneut Durchlaufen."""
         from ui.base import themed_menu
         from ui.theme_page import ThemeQuickPick
         form = page.group("Dein Design", full=True)
@@ -1920,36 +3106,34 @@ class SettingsWindow(NativeWindow):
         form = page.group("Häufig gebraucht", full=True)
         jumps = QGridLayout()
         jumps.setSpacing(8)
-        for number, label in enumerate(("Themes", "Topbar", "Taskbar", "Hintergrund", "Teilen & Presets", "Nova")):
-            button = QPushButton(label, objectName="Secondary")
+        for number, label in enumerate(("Themes", "Topbar", "Taskbar", "Hintergrund", "Profile", "Nova")):
+            button = QPushButton(i18n.translate(label).replace("&", "&&"), objectName="Secondary")  # „&“ sonst Kürzel
             button.setMinimumHeight(40)
             button.clicked.connect(lambda _=False, name=label: self.open_named(name))
             jumps.addWidget(button, number // 3, number % 3)
         form.addRow(jumps)
+        form = page.group("Einrichtung", full=True)
+        row = QHBoxLayout()
+        again = QPushButton("Einrichtung erneut starten", objectName="Primary")
+        again.clicked.connect(lambda: self.ctx.show_setup())
+        news = QPushButton("Was ist neu?", objectName="Secondary")
+        news.clicked.connect(lambda: self.ctx.show_whats_new(force=True))
+        row.addWidget(again)
+        row.addWidget(news)
+        row.addStretch(1)
+        form.addRow(row)
+        page.note("Theme, Leisten, Nova und Leistung in einem schönen Durchgang. Nichts geht dabei verloren.")
         return page
 
     def _share_page(self) -> Page:
-        """Eigene Einstellungen als Preset merken oder als Datei an Freunde weitergeben."""
+        """Einstellungen als Datei weitergeben und automatische Sicherungen. Gespeicherte Stände sind jetzt Profile."""
         page = Page()
-        form = page.group("Presets")
-        self.preset_name = QLineEdit()
-        self.preset_name.setPlaceholderText("Name, z. B. „Gaming“ oder „Arbeit“")
-        save = QPushButton("Aktuelle Einstellungen als Preset speichern", objectName="Primary")
-        save.clicked.connect(self._save_preset)
-        form.addRow("Name", self.preset_name)
-        form.addRow(save)
-        self.preset_list = QListWidget()
-        self.preset_list.setFixedHeight(150)
-        self.preset_list.itemDoubleClicked.connect(lambda _item: self._load_preset())
-        form.addRow(self.preset_list)
-        row = QHBoxLayout()
-        for label, handler in (("Laden", self._load_preset), ("Exportieren …", self._export_preset),
-                               ("Löschen", self._delete_preset)):
-            button = QPushButton(label, objectName="Secondary")
-            button.clicked.connect(handler)
-            row.addWidget(button)
-        form.addRow(row)
-        self._fill_presets()
+        form = page.group("Gespeicherte Einstellungen")
+        form.addRow(page.text("Was früher ein Preset war, ist jetzt ein Profil mit „Alle Einstellungen“. Dort lässt es sich "
+                              "auch fest übernehmen, exportieren und importieren."))
+        profiles_button = QPushButton("Zu den Profilen", objectName="Secondary")
+        profiles_button.clicked.connect(lambda: self.open_named("Profile"))
+        form.addRow(profiles_button)
 
         form = page.group("Mit anderen teilen")
         export = QPushButton("Einstellungen exportieren …", objectName="Secondary")
@@ -1992,35 +3176,9 @@ class SettingsWindow(NativeWindow):
             return
         self.ctx.restart_ui()
 
-    def _fill_presets(self) -> None:
-        self.preset_list.clear()
-        for name in config_manager.list_presets():
-            self.preset_list.addItem(name)
-
-    def _picked_preset(self) -> str:
-        item = self.preset_list.currentItem()
-        if item is None:
-            QMessageBox.information(self, "PopWin", "Bitte wähle zuerst ein Preset aus der Liste.")
-            return ""
-        return item.text()
-
-    def _save_preset(self) -> None:
-        name = self.preset_name.text()
-        try:
-            path = config_manager.preset_file(name)
-        except ValueError as exc:
-            QMessageBox.information(self, "PopWin", str(exc))
-            return
-        if path.exists() and QMessageBox.question(
-                self, "PopWin", f"Das Preset „{path.stem}“ gibt es schon. Überschreiben?") != QMessageBox.StandardButton.Yes:
-            return
-        config_manager.save_preset(self.ctx.config, name)
-        self.preset_name.clear()
-        self._fill_presets()
-
     def _apply_file(self, path: Path, what: str) -> None:
         if QMessageBox.question(self, "PopWin", f"{what} übernehmen? Deine jetzigen Einstellungen werden dabei ersetzt. "
-                                "Tipp: Speichere sie vorher als Preset.") != QMessageBox.StandardButton.Yes:
+                                "Tipp: Leg vorher ein Profil mit „Alle Einstellungen“ an.") != QMessageBox.StandardButton.Yes:
             return
         try:
             config_manager.import_settings(self.ctx.config, path)
@@ -2031,26 +3189,6 @@ class SettingsWindow(NativeWindow):
         self._refresh_monitor_pages()
         if QMessageBox.question(self, "PopWin", "Übernommen. PopWin jetzt neu starten, damit wirklich alles passt?")                 == QMessageBox.StandardButton.Yes:
             self.ctx.restart_ui()
-
-    def _load_preset(self) -> None:
-        name = self._picked_preset()
-        if name:
-            self._apply_file(config_manager.preset_file(name), f"Preset „{name}“")
-
-    def _delete_preset(self) -> None:
-        name = self._picked_preset()
-        if name and QMessageBox.question(self, "PopWin", f"Preset „{name}“ löschen?") == QMessageBox.StandardButton.Yes:
-            config_manager.delete_preset(name)
-            self._fill_presets()
-
-    def _export_preset(self) -> None:
-        name = self._picked_preset()
-        if not name:
-            return
-        target, _ = QFileDialog.getSaveFileName(self, "Preset exportieren", str(Path.home() / f"PopWin {name}.json"),
-                                                "PopWin-Einstellungen (*.json)")
-        if target:
-            Path(target).write_bytes(config_manager.preset_file(name).read_bytes())
 
     def _export_settings(self) -> None:
         target, _ = QFileDialog.getSaveFileName(self, "Einstellungen exportieren", str(Path.home() / "PopWin Einstellungen.json"),
@@ -2064,44 +3202,16 @@ class SettingsWindow(NativeWindow):
         if source:
             self._apply_file(Path(source), "Diese Einstellungen")
 
-    def _setup_page(self) -> Page:
+    def _start_updates_page(self) -> Page:
+        """Was früher auf „Einrichtung“ stand und sonst nirgends hinpasst: Autostart, Updates, Neustart und Deaktivieren.
+        Den Einrichtungs-Durchgang selbst startet ein Knopf auf der Startseite."""
         page = Page()
-        page.note("In vier Schritten ist PopWin eingerichtet. Jeder Schritt lässt sich "
-                                     "jederzeit rückgängig machen.")
-
-        form = page.group("1. Autostart einrichten")
+        form = page.group("Autostart")
         form.addRow(page.text("PopWin startet dann automatisch mit Windows. Dafür wird eine Verknüpfung "
                               "im Ordner shell:startup angelegt."))
         self.autostart = QCheckBox("Mit Windows starten")
         self.autostart.toggled.connect(lambda v: win_api.set_autostart(v, *app_shortcut("main")))
         form.addRow(self.autostart)
-
-        form = page.group("2. Wallpaper Engine")
-        form.addRow(page.text(
-            "PopWin fasst den Hintergrund nicht an, Wallpaper Engine läuft darunter unverändert weiter. "
-            "Für beste Ergebnisse: In Wallpaper Engine unter Einstellungen → Leistung bei "
-            "<b>Andere Anwendung im Vordergrund</b> auf <b>Weiter ausführen</b> stellen, damit das "
-            "Hintergrundbild neben den Leisten nicht anhält. Unter Einstellungen → Allgemein "
-            "<b>Mit Windows starten</b> aktivieren."))
-
-        form = page.group("3. Windows-Taskleiste ausblenden")
-        form.addRow(page.text(
-            "Die normale Taskleiste ist ausgeblendet, solange PopWin läuft und eine eigene Taskbar aktiv ist. "
-            "Beim Beenden kommt sie automatisch zurück, auch nach einem Absturz. Notfall: "
-            "Strg + Alt + Umschalt + K beendet PopWin sofort, und der Startmenü-Eintrag "
-            "<b>Windows-Taskleiste wiederherstellen</b> holt sie von Hand zurück."))
-        self.hide_taskbar = QCheckBox("Windows-Taskleiste ausblenden")
-        self.hide_taskbar.toggled.connect(self.ctx.set_native_taskbar_hidden)
-        form.addRow(self.hide_taskbar)
-
-        form = page.group("Einrichtung")
-        again = QPushButton("Einrichtung erneut starten", objectName="Primary")
-        again.clicked.connect(lambda: self.ctx.show_setup())
-        news = QPushButton("Was ist neu?", objectName="Secondary")
-        news.clicked.connect(lambda: self.ctx.show_whats_new(force=True))
-        form.addRow(again)
-        form.addRow(news)
-        page.note("Theme, Leisten, Nova und Leistung in einem schönen Durchgang. Nichts geht dabei verloren.")
 
         form = page.group("Updates")
         form.addRow(page.text(f"Installiert: PopWin {VERSION}" + ("" if REPO else " · Für diese Ausgabe gibt es noch keine Update-Quelle.")))
@@ -2118,24 +3228,27 @@ class SettingsWindow(NativeWindow):
                 dev.clicked.connect(self._open_dev_menu)
                 form.addRow(dev)
 
-        form = page.group("4. Gemini API-Key (optional)")
-        form.addRow(page.text(
-            "Für die KI im Launcher. Den Schlüssel erstellst du im Google AI Studio über „Create API key“. "
-            "Er wird im Windows-Anmeldeinformationsspeicher abgelegt und nicht in settings.json."))
-        studio = QPushButton("Google AI Studio öffnen", objectName="Secondary")
-        studio.clicked.connect(lambda: win_api.shell_open("https://aistudio.google.com/apikey"))
-        form.addRow(studio)
-        self.key_input = QLineEdit()
-        self.key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_input.setPlaceholderText("API-Key einfügen")
-        save = QPushButton("Speichern", objectName="Primary")
-        save.clicked.connect(self._save_key)
-        self.key_status = QLabel(objectName="Muted")
-        row = QHBoxLayout()
-        row.addWidget(self.key_input, 1)
-        row.addWidget(save)
-        form.addRow(row)
-        form.addRow(self.key_status)
+        form = page.group("Pakete")
+        form.addRow(page.text("Ein Paket bringt neue oder geänderte Teile von PopWin, etwa eine Vorabversion eines "
+                              "Features. Von PopWin signierte Pakete sind geprüft; andere nur aus vertrauenswürdiger Quelle."))
+        importing = QPushButton("Paket importieren …", objectName="Primary")
+        importing.clicked.connect(lambda: self.ctx.import_package())
+        form.addRow(importing)
+        undoing = QPushButton("Letzten Import rückgängig", objectName="Secondary")
+        undoing.clicked.connect(lambda: self.ctx.undo_package())
+        form.addRow(undoing)
+        form.addRow(self._check("packages.delete_source", "Original-Paket nach dem Import löschen"))
+        from core import package_import
+        from core.paths import PACKAGE_BACKUPS
+        waiting = package_import.restart_pending(PACKAGE_BACKUPS)
+        if waiting:  # importiert, aber PopWin läuft noch mit dem alten Stand
+            form.addRow(page.text(i18n.translate("Importiert, wirkt nach dem Neustart von PopWin: {}").replace(
+                "{}", ", ".join(waiting))))
+            now = QPushButton("Jetzt neu starten", objectName="Primary")
+            now.clicked.connect(self.ctx.restart_ui)
+            form.addRow(now)
+        page.note("Mehrere Pakete auf einmal: im Dateidialog mehrere wählen, weitere doppelklicken oder auf den "
+                  "Import-Dialog ziehen. PopWin sortiert sie so, wie sie aufeinander aufbauen.")
 
         form = page.group("Beenden")
         restart = QPushButton("PopWin neu starten", objectName="Secondary")
@@ -2144,8 +3257,18 @@ class SettingsWindow(NativeWindow):
         stop = QPushButton("PopWin deaktivieren", objectName="Danger")
         stop.clicked.connect(self.ctx.disable_ui)
         form.addRow(stop)
-        self._refresh_setup()
         return page
+
+    def _hide_taskbar_group(self, page: Page) -> None:
+        form = page.group("Windows-Taskleiste ausblenden")
+        form.addRow(page.text(
+            "Die normale Taskleiste ist ausgeblendet, solange PopWin läuft und eine eigene Taskbar aktiv ist. "
+            "Beim Beenden kommt sie automatisch zurück, auch nach einem Absturz. Notfall: "
+            "Strg + Alt + Umschalt + K beendet PopWin sofort, und der Startmenü-Eintrag "
+            "<b>Windows-Taskleiste wiederherstellen</b> holt sie von Hand zurück."))
+        self.hide_taskbar = QCheckBox("Windows-Taskleiste ausblenden")
+        self.hide_taskbar.toggled.connect(self.ctx.set_native_taskbar_hidden)
+        form.addRow(self.hide_taskbar)
 
     def _refresh_setup(self) -> None:
         for box, value in ((self.autostart, win_api.autostart_enabled()),
@@ -2153,13 +3276,29 @@ class SettingsWindow(NativeWindow):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
-        self.key_status.setText("Ein Key ist gespeichert." if self.ctx.config.api_key() else "Noch kein Key gespeichert.")
+        self._refresh_keys()
 
-    def _save_key(self) -> None:
-        key = self.key_input.text().strip()
-        ok = self.ctx.config.set_api_key(key)
-        self.key_input.clear()
-        if ok:
-            self.key_status.setText("Key gespeichert." if key else "Key gelöscht.")
+
+
+class WeatherPlaceNote(QLabel):
+    """Zeigt unter dem Eingabefeld, welchen Ort Open-Meteo zum eingegebenen Namen gefunden hat."""
+
+    def __init__(self, ctx):
+        super().__init__(objectName="Muted", wordWrap=True)
+        from core import weather
+        self.ctx = ctx
+        service = weather.service(ctx)
+        service.changed.connect(self.refresh)  # Methode eines QObjects: Qt trennt das beim Löschen der Seite selbst
+        self.refresh(service.state)
+
+    def refresh(self, state: dict | None = None) -> None:
+        config = self.ctx.config
+        place, city = config.get("weather.place") or "", config.get("weather.city") or ""
+        if not city:
+            self.setText("Stadtname eingeben, zum Beispiel Berlin. Das Wetter kommt von Open-Meteo, ohne Konto.")
+        elif (state or {}).get("status") == "missing":
+            self.setText("Diesen Ort gibt es bei Open-Meteo nicht.")
+        elif place and (config.get("weather.found_for") or "").casefold() == city.casefold():
+            self.setText(f"Gefunden: {place}")
         else:
-            self.key_status.setText("Der Key konnte nicht gespeichert werden.")
+            self.setText("Ort wird gesucht …")

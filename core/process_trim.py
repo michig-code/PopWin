@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer
 
 log = logging.getLogger(__name__)
 CHECK_MS = 60_000
+MAX_WAIT_S = 30 * 60  # so lange lässt PopWin ein Programm höchstens in Ruhe, das Windows immer wieder startet
 
 
 @dataclass(frozen=True)
@@ -69,18 +72,22 @@ def _session_of(pid: int) -> int:
     return session.value
 
 
-def trim(enabled: dict) -> list[str]:
-    """Beendet die gewählten Programme einmal; gibt zurück, was beendet wurde."""
+def trim(enabled: dict, skip: frozenset[str] | set[str] = frozenset()) -> list[str]:
+    """Beendet die gewählten Programme einmal, außer `skip`; gibt zurück, was beendet wurde."""
     import psutil
-    names = wanted_names(enabled)
+    from core.system_status import snapshot_processes
+    names = wanted_names(enabled) - skip
     if not names:
         return []
     session = _session_of(os.getpid())
     processes = []
-    for process in psutil.process_iter(["name"]):
+    for pid, name, _cpu, _memory in snapshot_processes():  # ein Aufruf für alle statt einer je Prozess
+        if name.lower() not in names:
+            continue
         try:
-            process.info["session"] = _session_of(process.pid) if (process.info.get("name") or "").lower() in names else session
-        except Exception:
+            process = psutil.Process(pid)
+            process.info = {"name": name, "session": _session_of(pid)}
+        except Exception:  # schon wieder weg
             continue
         processes.append(process)
     stopped = []
@@ -96,13 +103,17 @@ def trim(enabled: dict) -> list[str]:
 
 
 class ProcessTrimmer(QObject):
-    """Schaut jede Minute nach, aber nur, solange mindestens ein Haken gesetzt ist."""
+    """Schaut jede Minute nach, aber nur, solange mindestens ein Haken gesetzt ist. Startet Windows ein Programm jedes Mal
+    sofort neu (WidgetService), verdoppelt sich der Abstand bis 30 Minuten: Beenden und Neustarten im Minutentakt kostet
+    mehr Leistung, als es spart."""
 
     def __init__(self, config, parent=None):
         super().__init__(parent)
         self.config = config
         self.timer = QTimer(self, interval=CHECK_MS)
         self.timer.timeout.connect(self.run)
+        self._busy = False
+        self._waits: dict[str, tuple[float, float]] = {}  # Programm -> (wieder erlaubt ab, aktueller Abstand)
         config.changed.connect(lambda key: key.startswith("windows_trim") and self.sync())
 
     def enabled(self) -> dict:
@@ -115,5 +126,26 @@ class ProcessTrimmer(QObject):
         else:
             self.timer.stop()
 
-    def run(self) -> list[str]:
-        return trim(self.enabled())
+    def resting(self, now: float) -> set[str]:
+        return {name for name, (until, _wait) in self._waits.items() if now < until}
+
+    def note_stopped(self, stopped: list[str], now: float) -> None:
+        for name in {name.lower() for name in stopped}:
+            until, wait = self._waits.get(name, (0.0, 0.0))
+            again = wait and now - until < 2 * CHECK_MS / 1000  # gleich nach der Pause schon wieder da
+            wait = min(MAX_WAIT_S, wait * 2) if again else CHECK_MS / 1000
+            self._waits[name] = (now + wait - 5, wait)  # 5 s Spielraum, sonst verpasst der Minutentakt den Zeitpunkt
+
+    def run(self) -> None:
+        if not self._busy:
+            self._busy = True
+            threading.Thread(target=self._work, args=(dict(self.enabled()),), name="PopWin-Entlasten", daemon=True).start()
+
+    def _work(self, enabled: dict) -> None:
+        try:
+            now = time.monotonic()
+            self.note_stopped(trim(enabled, self.resting(now)), now)
+        except Exception:
+            log.debug("Entlasten fehlgeschlagen", exc_info=True)
+        finally:
+            self._busy = False

@@ -8,9 +8,11 @@ import ctypes
 import logging
 import logging.handlers
 import os
+import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -19,6 +21,11 @@ if __name__ == "__main__":
     # Installiert ist alles eine PopWin.exe: Die Apps dürfen PopWin selbst nicht mitstarten.
     from core.paths import app_from_arguments
     _app, _arguments = app_from_arguments(sys.argv[1:])
+    # Importierte Pakete der EXE zuerst laden (core/overlay.py), vor allen anderen PopWin-Modulen.
+    from core import overlay as _overlay
+    _overlay.install(guard=_app == "main")
+    if _app == "main" and _overlay.run_newer_main(__file__):
+        sys.exit(0)
     if _app != "main":
         import importlib
         sys.argv = sys.argv[:1] + _arguments
@@ -31,19 +38,29 @@ if __name__ == "__main__":
 # Beim ersten Import in einem Hintergrund-Thread entzieht das Qt die COM-Initialisierung -> Absturz.
 import comtypes  # noqa: E402,F401
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QObject, QTimer  # noqa: E402
+from PySide6.QtCore import QObject, QTimer, QtMsgType, qInstallMessageHandler  # noqa: E402
 from PySide6.QtGui import QCursor, QFont, QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E402
-from core import hardware, i18n, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
+from core import hardware, i18n, native, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
 from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
+from core.music_history import MusicHistory  # noqa: E402
+from core import new_features  # noqa: E402
+from core.game_library import GameLibrary  # noqa: E402
+from core.window_placer import WindowPlacer  # noqa: E402
+from core.profile_manager import ProfileManager  # noqa: E402
+from core import shortcuts  # noqa: E402
+from core.diagnostics import SESSION_MARK, DiagnosticHub  # noqa: E402
+from core.fullscreen import FullscreenWatch  # noqa: E402
+from ui.error_hint import ErrorHint  # noqa: E402
 from core.schedule import mode_for, parse_clock  # noqa: E402
 from config import config_manager  # noqa: E402
 from core.version import VERSION  # noqa: E402
-from core.paths import LOG_DIR, app_command, app_shortcut  # noqa: E402
+from core.paths import DATA_DIR, LOG_DIR, app_command, app_shortcut  # noqa: E402
 from core.app_index import AppIndex  # noqa: E402
 from core.media_controller import MediaController  # noqa: E402
+from core.lyrics import LyricsService  # noqa: E402
 from core.process_trim import ProcessTrimmer  # noqa: E402
 from core.monitor_manager import MonitorManager, native_rect, screen_key  # noqa: E402
 from core.nova_controller import NovaController  # noqa: E402
@@ -59,8 +76,10 @@ from ui.context_menu import ContextMenu  # noqa: E402
 from ui.desktop_groups import DesktopGroups  # noqa: E402
 from ui.search_launcher import SearchLauncher  # noqa: E402
 from core.notifications import NotificationWatcher  # noqa: E402
+from core.task_progress import TaskProgressWatcher  # noqa: E402
 from extensions import ExtensionManager  # noqa: E402
 from ui.notification_panel import NotificationPanel  # noqa: E402
+from ui.calendar_panel import CalendarPanel  # noqa: E402
 from ui.settings_window import SettingsWindow  # noqa: E402
 from ui.update_dialog import UpdateDialog  # noqa: E402
 from core.updater import UpdateChecker  # noqa: E402
@@ -81,6 +100,8 @@ UPDATE_DELAY_MS = 20000  # erst wenn alles steht; die Suche fragt GitHub
 TASKBAR_GUARD_FAST_MS = 250
 TASKBAR_GUARD_SLOW_MS = 500  # länger lag die Windows-Taskleiste spürbar über dem Dock und fing Klicks ab
 TASKBAR_GUARD_CALM_TICKS = 4
+TASKBAR_GUARD_GAME_MS = 2000  # ein Vollbild-Spiel liegt ohnehin darüber
+GC_SETTLE_MS = 25_000  # wenn der Start durch ist, siehe core/main_thread_gc.settle
 ERROR_ALREADY_EXISTS = 183
 
 
@@ -90,12 +111,16 @@ class PopWinApp(QObject):
     def __init__(self, config: ConfigManager | None = None):
         super().__init__()
         self.config = config or ConfigManager(debounce_ms=DEFAULT_DEBOUNCE_MS)
+        # Rust-Core (Beta): gilt für diesen Start; der Schalter wirkt nach einem Neustart (core/native.py)
+        native.activate(bool(self.config.get(native.CONFIG_KEY)))
         i18n.install(QApplication.instance(), self.config.get("language"))
         self.theme = ThemeManager(self.config)
         self.monitors = MonitorManager()
         self.status = SystemStatus(self)
         self.status.check_online = lambda: self.config.get("privacy.online_check")
+        self.status.want_gpu = self._wants_gpu
         self.media = MediaController(self)
+        self.lyrics = LyricsService(self.config, parent=self)  # Songtext zum laufenden Song (core/lyrics.py)
         self.apps = AppIndex(self)
         self.focus = FocusTimer(self)
         self.last_media: dict | None = None
@@ -109,11 +134,22 @@ class PopWinApp(QObject):
         self._started = False
         self._taskbar_hidden = False
         self._windows_cache: list[win_api.WindowInfo] = []
+        self.shortcut_problems: dict[str, str] = {}  # Kürzel -> warum es nicht geht (für die Einstellungsseite)
+        self._shortcut_entries: list[tuple[str, str, str]] = []
         self._windows_time = 0.0
-        self._fullscreen_cache: dict[tuple, tuple[float, bool]] = {}
+        # Ein einziger Vollbild-Wächter für alle Monitore (core/fullscreen.py); die Leisten fragen nur ihn.
+        self.fullscreen = FullscreenWatch(self)
+        # Gleich danach, nicht mittendrin: Der Wächter meldet sich auch, während die Leisten ihn gerade fragen.
+        self.fullscreen.changed.connect(lambda _monitor, _on: QTimer.singleShot(0, self._sync_bars))
+        self.fullscreen.game_focused.connect(self._game_focused_on)
+        from ui.fps_overlay import FpsOverlay
+        self.fps_overlay = FpsOverlay(self)  # FPS- und Leistungs-Overlay über Spielen
 
         self.config.set("mode", win_api.system_mode(), notify=False)
         self.media.updated.connect(self._remember_media)
+        self.media.updated.connect(self.lyrics.follow)
+        self.music_history = MusicHistory(lambda: self.config.get("music_history.enabled"))
+        self.media.updated.connect(self.music_history.follow)
         self.status.updated.connect(self._follow_system_mode)
 
         # Dateisuche und Zwischenablage-Verlauf der Suche; beide bleiben leer, solange ihre Einstellung aus ist.
@@ -123,9 +159,13 @@ class PopWinApp(QObject):
         self.task_preview = TaskPreview(self)
         self.tasks = TaskController(self)
         self.nova = NovaController(self)
+        self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py), vor Suche und Home-Menü
+        self.games_window = None
         self.launcher = SearchLauncher(self)
         self.notifications = NotificationWatcher(self)
+        self.task_progress = TaskProgressWatcher(self)  # startet erst, wenn eine Taskbar Fortschritt anzeigen will
         self.notification_panel = NotificationPanel(self)
+        self.calendar = CalendarPanel(self)
         self.nova_panel = NovaPanel(self)
         self.start_menu = StartMenu(self)
         self.context_menu = ContextMenu(self)
@@ -151,6 +191,24 @@ class PopWinApp(QObject):
         self._window_hook = 0
 
         self.wallpaper = wallpapers.WallpaperPlayer(self)
+        self.placer = WindowPlacer(self)  # Fenster-Regeln und „nicht unter die Leisten“
+        self.profiles = ProfileManager(self)
+        # Fehler nicht still verschlucken: sammeln für die Diagnose-Seite und kurz darauf hinweisen
+        self.diagnostics = DiagnosticHub(self)
+        logging.getLogger().addHandler(self.diagnostics.handler)
+        self.error_hint = ErrorHint(self)
+        self.diagnostics.error.connect(self.error_hint.show_error)
+        # Länger überlastet (CPU oder RAM): Hinweis unten rechts, Prüfung mit KI auf Klick
+        from core.perf_watch import OverloadWatch
+        from ui.perf_hint import PerfHint
+        self.overload = OverloadWatch()
+        self.perf_hint = PerfHint(self)
+        self.perf_check = None
+        self.status.updated.connect(self._watch_load)
+        self.freeze_watch = None  # Hänger der Oberfläche finden (Diagnose), siehe core/diagnostics.FreezeWatch
+        if self.config.get("diagnostics.freeze_watch", True):
+            from core.diagnostics import FreezeWatch
+            self.freeze_watch = FreezeWatch(paths.ROOT, self)
         self._scheduled_mode = ""  # was die Uhr zuletzt verlangt hat; nur ein Wechsel davon schaltet um
         self._mode_timer = QTimer(self, interval=60_000)
         self._mode_timer.timeout.connect(self._follow_clock)
@@ -170,8 +228,21 @@ class PopWinApp(QObject):
         try:
             win_api.ensure_start_menu_entry(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
             win_api.move_autostart_link(*app_shortcut("main"))
+            win_api.register_package_type(*app_shortcut("main"), str(ROOT / "assets" / "popwin.ico"))
+            from core import package_import
+            from core.paths import PACKAGE_BACKUPS
+            package_import.clear_restart_pending(PACKAGE_BACKUPS)  # jetzt läuft der neue Stand
+            from core.dev import is_dev
+            if is_dev():
+                self._take_build_sync()
         except Exception as exc:  # die Oberfläche darf daran nie scheitern
             log.warning("Startmenü-Eintrag nicht anlegbar: %s", exc)
+        try:  # Doppelklick auf ein Paket, während PopWin läuft
+            from core.package_handoff import Receiver
+            self.package_receiver = Receiver(self)
+            self.package_receiver.received.connect(self.import_package)
+        except Exception as exc:
+            log.info("Paket-Übergabe nicht verfügbar: %s", exc)
         config_manager.backup_settings(self.config.path)  # ein Stand pro Start, die letzten fünf bleiben
         self._sync_mode_clock()
         self.status.start()
@@ -193,6 +264,8 @@ class PopWinApp(QObject):
         self._bar_sync_timer.start()
         self._window_hook = win_api.watch_window_changes(self._on_window_change,
                                                          lambda: {w.hwnd for w in self._windows_cache})
+        self.placer.start()
+        self.profiles.start()
         for bar in self.bars:
             if hasattr(bar, "_fullscreen_timer"):
                 bar._fullscreen_timer.stop()
@@ -202,18 +275,27 @@ class PopWinApp(QObject):
         self.trimmer.sync()
         self.desktop_groups.sync()
         self.extensions.start()
+        ForegroundWatch.get().changed.connect(self.fullscreen.on_foreground)
+        self.fullscreen.start()
+        self.fps_overlay.start()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
+        # Läuft beim Start schon ein Spiel, kommt dafür kein Fokuswechsel mehr
+        self._follow_game(win_api.is_fullscreen_window(win_api.foreground_window()))
+        collector = getattr(QApplication.instance(), "main_thread_gc", None)
+        if collector is not None:
+            QTimer.singleShot(GC_SETTLE_MS, collector.settle)
         QTimer.singleShot(UPDATE_DELAY_MS, self.updates.check)  # auch nach "PopWin neu starten"
         if self.config.get("first_run"):
             self.config.set("first_run", False, notify=False)
             self.config.set("updates.seen", VERSION, notify=False)
+            new_features.mark_seen(self.config, new_features.BIG_FEATURES)  # neue Installation: nichts nachfragen
             QTimer.singleShot(600, self.show_setup)
         else:
             QTimer.singleShot(1500, self.show_whats_new)
 
     def show_setup(self) -> None:
-        """Die animierte Einrichtung; auch später über Einstellungen → Setup zu öffnen."""
+        """Die animierte Einrichtung; auch später über Einstellungen → Start zu öffnen."""
         from ui.intro_screens import SetupWizard
         if getattr(self, "_intro", None) is not None and self._intro.isVisible():
             self._intro.raise_()
@@ -226,17 +308,22 @@ class PopWinApp(QObject):
         """Nach einem Update einmal die Neuerungen in kurzen Stichpunkten; `force` zeigt die neueste Version erneut."""
         from ui.intro_screens import WhatsNew, changelog_sections, sections_since
         seen = self.config.get("updates.seen", "")
-        if seen == VERSION and not force:
+        # Große neue Funktionen fragt PopWin einmal ab, auch wenn sie mit einem Paket ohne neue Versionsnummer kamen
+        features = new_features.pending(self.config.get(new_features.SEEN_KEY))
+        if seen == VERSION and not force and not features:
             return False
         self.config.set("updates.seen", VERSION, notify=False)
-        try:
-            text = (paths.ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
-        except OSError:
+        new_features.mark_seen(self.config, features)
+        sections = []
+        if seen != VERSION or force:
+            try:
+                text = (paths.ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
+            except OSError:
+                text = ""
+            sections = sections_since(changelog_sections(text), "" if force else seen)
+        if not sections and not features:
             return False
-        sections = sections_since(changelog_sections(text), "" if force else seen)
-        if not sections:
-            return False
-        self._news = WhatsNew(self, sections)
+        self._news = WhatsNew(self, sections, features)
         self._news.present()
         return True
 
@@ -294,6 +381,7 @@ class PopWinApp(QObject):
 
     def _on_screens_changed(self) -> None:
         win_api.invalidate_monitor_cache()
+        self.fullscreen.reset()  # andere Monitore: Die neuen Leisten fragen gleich selbst
         self.rebuild_bars(recreate=True)
         self._apply_native_taskbar()
 
@@ -304,14 +392,9 @@ class PopWinApp(QObject):
                 if shiboken6.isValid(bar) and getattr(bar, "_registered", False)]
         if not live:
             return
-        monitors = list(dict.fromkeys(monitor for _bar, monitor in live))
-        fullscreen_map = win_api.fullscreen_monitors(monitors)
-        has_dock = False
         for bar, monitor in live:
-            bar.apply_fullscreen_state(fullscreen_map.get(monitor, False))
-            if isinstance(bar, Dock):
-                has_dock = True
-        if has_dock:
+            bar.apply_fullscreen_state(self.fullscreen.is_fullscreen(monitor))
+        if any(isinstance(bar, Dock) and not bar.behind_game() for bar, _monitor in live):
             self.windows()
             for bar, _monitor in live:
                 if isinstance(bar, Dock):
@@ -324,6 +407,7 @@ class PopWinApp(QObject):
     def _windows_changed(self) -> None:
         self._windows_time = 0.0  # Zwischenspeicher verwerfen, sonst zeigte die Taskbar das Fenster noch bis zu 1 s
         self._sync_bars()
+        self.profiles.poke()  # „App läuft“-Auslöser
 
     def windows(self) -> list[win_api.WindowInfo]:
         """Kurz zwischengespeichert: Jedes Dock fragt das sonst pro Monitor einzeln ab."""
@@ -334,16 +418,20 @@ class PopWinApp(QObject):
         return self._windows_cache
 
     def fullscreen_on(self, monitor: tuple[int, int, int, int]) -> bool:
-        """Kurz zwischengespeichert: Topbar und Taskbar eines Monitors prüfen sonst beide alle 0,7 s jedes Fenster."""
-        now = time.monotonic()
-        cached = self._fullscreen_cache.get(monitor)
-        if cached is None or now - cached[0] > 0.25:
-            cached = self._fullscreen_cache[monitor] = (now, win_api.fullscreen_on(monitor))
-        return cached[1]
+        """Liegt auf diesem Monitor ein Vollbild vorn? Antwort des Vollbild-Wächters, ohne neuen Durchlauf."""
+        return self.fullscreen.is_fullscreen(monitor)
+
+    def _game_focused_on(self, monitor: tuple[int, int, int, int]) -> None:
+        """Das Spiel hat wieder den Fokus: Die Leisten dieses Monitors gehen sofort dahinter, Hereinschauen endet."""
+        for bar in list(self.bars):
+            if shiboken6.isValid(bar) and getattr(bar, "_registered", False) and native_rect(bar.bar_screen) == monitor:
+                bar.release_to_game()
 
     def _own_windows(self) -> list[win_api.WindowInfo]:
         """list_windows lässt PopWin aus, die Einstellungen sollen aber wie eine App in der Taskbar stehen."""
-        windows = [("settings", self.settings), ("widgets", self.widgets.gallery)]
+        # getattr: Seiten der Einstellungen können schon fragen, während das Fenster selbst noch gebaut wird
+        widgets = getattr(self, "widgets", None)
+        windows = [("settings", getattr(self, "settings", None)), ("widgets", getattr(widgets, "gallery", None))]
         # --- [Antigravity Start] Dev-Menü auf der Taskbar anzeigen ---
         dev_menu = open_dev_window()  # None ohne den privaten Dev-Teil
         if dev_menu is not None:
@@ -357,16 +445,24 @@ class PopWinApp(QObject):
             self.rebuild_bars()
             self._apply_native_taskbar()
         elif key in ("launcher.hotkey", "launcher.override_win_s", "context_menu.enabled", "start_menu.win_key",
-                     "nova.hotkey", "nova.enabled"):
+                     "nova.hotkey", "nova.enabled") or key.startswith("shortcuts"):
             self._hook_timer.start()
 
     def _restart_hooks(self) -> None:
         if self.hooks:
             self.hooks.stop()
+        settings = self.config.get("shortcuts") or {}
+        found = shortcuts.entries(settings)
+        self.shortcut_problems = shortcuts.conflicts(found, self.reserved_hotkeys())
+        self._shortcut_entries = shortcuts.without_conflicts(found, self.shortcut_problems)
         self.hooks = ShellHooks(self.config.get("launcher.hotkey"), self.config.get("context_menu.enabled"),
                                 self.config.get("launcher.override_win_s"),
                                 self.config.get("start_menu.win_key") != "windows",
-                                self.config.get("nova.hotkey") if self.nova_enabled() else "", self)
+                                self.config.get("nova.hotkey") if self.nova_enabled() else "", self,
+                                extra_hotkeys=[keys for keys, _kind, _target in self._shortcut_entries])
+        self.hooks.shortcut.connect(lambda index: self.run_shortcut(*self._shortcut_entries[index][1:])
+                                    if index < len(self._shortcut_entries) else None)
+        self.hooks.shortcuts_failed.connect(self._shortcuts_failed)
         self.hooks.launcher_requested.connect(self.launcher.toggle)
         self.hooks.win_key_tapped.connect(self._on_win_key)
         self.hooks.nova_requested.connect(self.nova.toggle)
@@ -376,11 +472,131 @@ class PopWinApp(QObject):
         self.hooks.pause_mouse(self._game_focused)
         self.hooks.start()
 
+    # --- Frei belegte Tastenkürzel ------------------------------------------------------
+    def reserved_hotkeys(self) -> dict[str, str]:
+        """Kürzel, die PopWin selbst schon nutzt; die Einstellungsseite meldet Treffer darauf als Konflikt."""
+        reserved = {self.config.get("launcher.hotkey") or "": "Suche", "ctrl+alt+shift+k": "Notfall-Beenden"}
+        if self.nova_enabled():
+            reserved[self.config.get("nova.hotkey") or ""] = "Nova"
+        tts = self.config.get("extensions.tts_for_windows.hotkey")
+        if tts:
+            reserved[tts] = "TexttoSpeech for Windows"
+        return {keys: label for keys, label in reserved.items() if keys}
+
+    def _shortcuts_failed(self, failed: list) -> None:
+        for keys in failed:
+            self.shortcut_problems.setdefault(shortcuts.normalize(keys), "von Windows oder einem anderen Programm belegt")
+        page = getattr(self.settings, "show_shortcut_problems", None)
+        if page is not None:
+            page()
+
+    def run_shortcut(self, kind: str, target: str) -> None:
+        """Führt ein frei belegtes Kürzel aus. Fehler landen im Log und in der Diagnose, nie als Absturz."""
+        try:
+            if kind == "app":
+                from core.replacements import launch
+                launch(self, target)
+            elif kind == "text":
+                self._type_when_released(target, 0)
+            else:
+                self._shortcut_action(target)
+        except Exception:
+            log.exception("Tastenkürzel %s nicht ausgeführt", target)
+
+    def _type_when_released(self, text: str, waited: int) -> None:
+        """Erst tippen, wenn Strg/Alt/Win losgelassen sind; sonst würde aus dem Text ein Kürzel nach dem anderen."""
+        if win_api.modifiers_down() and waited < 1500:
+            QTimer.singleShot(30, lambda: self._type_when_released(text, waited + 30))
+            return
+        win_api.type_text(text)
+
+    def _target_window(self) -> int:
+        hwnd = win_api.foreground_window()
+        return 0 if not hwnd or win_api.own_window(hwnd) else hwnd
+
+    def _shortcut_action(self, action: str) -> None:
+        from core import quick_settings, system_status
+        if action.startswith("tile_"):
+            hwnd = self._target_window()
+            if hwnd:
+                win_api.tile_window(hwnd, action.removeprefix("tile_"))
+            return
+        if action.startswith("desktop_") and action[8:].isdigit():
+            count, current = win_api.virtual_desktops()
+            wanted = int(action[8:]) - 1
+            if wanted < count:
+                win_api.switch_virtual_desktop(wanted - current)
+            return
+        if action == "live_view":
+            hwnd = self._target_window()
+            if hwnd:
+                self.show_live_view(hwnd)
+        elif action in ("live_view_next_corner", "live_view_next_screen"):
+            live = getattr(self, "live", None)
+            if live is not None:
+                live.next_corner() if action == "live_view_next_corner" else live.next_screen()
+        elif action == "next_monitor":
+            hwnd = self._target_window()
+            if hwnd:
+                self.placer.move_to_next_monitor(hwnd)
+        elif action == "on_top":
+            hwnd = self._target_window()
+            if hwnd:
+                win_api.toggle_topmost(hwnd)
+        elif action == "audio_next":
+            outputs = system_status.audio_outputs()
+            if len(outputs) > 1:
+                current = next((index for index, output in enumerate(outputs) if output.active), 0)
+                system_status.set_audio_output(outputs[(current + 1) % len(outputs)].id)
+        elif action == "mic_mute":
+            state = system_status.read_mic_volume()
+            if state is not None:
+                system_status.set_mic_muted(not state[1])
+        else:
+            simple = {
+                "search": self.launcher.toggle, "nova": self.nova.toggle, "settings": self.open_settings,
+                "home": lambda: self.toggle_start_menu(None),
+                "dark": lambda: self.set_dark_mode("light" if self.theme.mode == "dark" else "dark"),
+                "widgets": lambda: self.widgets.set_visible(not self.config.get("widgets_visible")),
+                "quiet": lambda: quick_settings.set_do_not_disturb(not quick_settings.do_not_disturb()),
+                "profile_next": lambda: getattr(self, "profiles", None) and self.profiles.next_profile(),
+                "fps_overlay": self.fps_overlay.toggle,
+                "play_pause": self.media.play_pause, "media_next": self.media.next, "media_previous": self.media.previous,
+                "volume_up": lambda: win_api.send_internal_keys(0xAF), "volume_down": lambda: win_api.send_internal_keys(0xAE),
+                "desktop_next": lambda: win_api.switch_virtual_desktop(1),
+                "desktop_previous": lambda: win_api.switch_virtual_desktop(-1),
+                "screenshot": win_api.open_snipping, "project": win_api.open_projection,
+                "record": lambda: win_api.send_internal_keys(0x5B, 0x10, ord("R")),  # Win+Umschalt+R: Aufnahme im Snipping Tool
+                "lock": win_api.lock_workstation, "sleep": win_api.sleep_system,
+                "taskmgr": lambda: win_api.shell_open("taskmgr.exe"), "empty_trash": lambda: win_api.empty_recycle_bin(0),
+            }
+            run = simple.get(action)
+            if run is not None:
+                run()
+
     def _on_foreground(self, hwnd: int) -> None:
         """Hat ein Vollbild-Spiel den Fokus, läuft keine einzige Mausbewegung mehr durch PopWin."""
-        self._game_focused = win_api.is_fullscreen_window(hwnd)
+        self._follow_game(win_api.is_fullscreen_window(hwnd))
+        self.placer.on_foreground(hwnd)
+
+    def _follow_game(self, focused: bool) -> None:
+        changed, self._game_focused = focused != self._game_focused, focused
         if self.hooks:
-            self.hooks.pause_mouse(self._game_focused)
+            self.hooks.pause_mouse(focused)
+        if not changed:
+            return
+        resting = focused and bool(self.config.get("performance.game_mode", True))
+        if self.freeze_watch is not None:
+            self.freeze_watch.pause(resting)
+        if not focused:  # zurück am Desktop: gleich wieder schnell nachsehen
+            self._taskbar_guard_calm = 0
+            self._taskbar_guard.setInterval(TASKBAR_GUARD_FAST_MS)
+
+    def _wants_gpu(self) -> bool:
+        """Zeigt gerade jemand die GPU-Last? Im Spiel nur das Overlay oder ein GPU-Widget auf einem anderen Monitor."""
+        if not self._game_focused or self.config.get("fps_overlay.enabled"):
+            return True
+        return any(spec.get("type") in ("gpu", "sysmon") for spec in self.config.get("widgets") or [])
 
     def _screens_settled(self) -> None:
         """Spiele mit eigener Auflösung (etwa „gestreckt“ in Fortnite) melden das als Monitorwechsel.
@@ -390,6 +606,7 @@ class PopWinApp(QObject):
             self._screens_timer.start()
             return
         self._on_screens_changed()  # Monitor-Cache leeren, Leisten neu, Windows-Taskleiste abgleichen
+        self.profiles.poke()  # „Bildschirm-Aufbau“-Auslöser
 
     # --- Aktionen für die Module -----------------------------------------------
     def show_launcher(self) -> None:
@@ -442,6 +659,61 @@ class PopWinApp(QObject):
     def has_feature(self, name: str) -> bool:
         return not self.config.get("hide_missing_hardware") or hardware.available(self.status.state["hardware"], name)
 
+    def import_package(self, path: str = "") -> None:
+        """„Paket importieren“: Datei wählen (oder `path`), Vorschau, Import, Neustart. Siehe ui/package_dialog.py."""
+        from ui.package_dialog import open_package
+        open_package(self, None, path)
+
+    def show_live_view(self, hwnd: int) -> None:
+        """Live-Bild (Bild-im-Bild) einer App, siehe ui/live_view.py."""
+        if getattr(self, "live", None) is None:
+            from ui.live_view import LiveViews
+            self.live = LiveViews(self)
+        self.live.show(hwnd)
+
+    def sync_builds(self) -> None:
+        """Dev-Menü: mit dem anderen Devbuild abgleichen (ui/build_sync_dialog.py)."""
+        from ui.build_sync_dialog import open_build_sync
+        open_build_sync(self)
+
+    def _take_build_sync(self) -> None:
+        """Beim Start: Einstellungen und Hinweis, die der andere Devbuild beim Abgleich hierher geschickt hat."""
+        from core import build_sync
+        from core.paths import ROOT as root
+        settings, notes = build_sync.take_inbox(build_sync.Build(root))
+        for path, value in settings.items():
+            self.config.set(path, value)
+        if settings or notes:
+            log.info("Vom anderen Build übernommen: %s", ", ".join(notes) or f"{len(settings)} Einstellungen")
+
+    def undo_package(self) -> None:
+        from ui.package_dialog import undo_last
+        undo_last(self)
+
+    def _watch_load(self, state: dict) -> None:
+        quiet = (not self.config.get("performance.overload_hint", True) or self._game_focused
+                 or self.is_exiting())
+        cpu, ram = float(state.get("cpu") or 0), float(state.get("ram") or 0)
+        kind = self.overload.feed(time.monotonic(), cpu, ram, quiet)
+        if kind:
+            self.perf_hint.show_overload(kind, cpu if kind == "cpu" else ram)
+
+    def open_perf_check(self) -> None:
+        """Leistung prüfen: größte Verbraucher und KI-Einschätzung (Key der Suche)."""
+        from ui.perf_check import PerfCheckWindow
+        if self.perf_check is None:
+            self.perf_check = PerfCheckWindow(self)
+        self.perf_check.present()
+
+    def open_games(self) -> None:
+        """Spiele-Bibliothek (ui/games_window.py), eigenes Fenster."""
+        if not self.games.enabled:
+            return
+        from ui.games_window import GamesWindow
+        if self.games_window is None:
+            self.games_window = GamesWindow(self)
+        self.games_window.present()
+
     def open_settings_at(self, page: str) -> None:
         self.settings.open_named(page)
 
@@ -483,6 +755,8 @@ class PopWinApp(QObject):
         """Hell und Dunkel nach Uhrzeit. Geschaltet wird nur, wenn die Uhr die Seite wechselt: Wer zwischendurch
         von Hand umstellt, behält das bis zum nächsten Wechsel."""
         settings = self.config.get("auto_mode")
+        if self.profiles.sets_mode():
+            return  # ein Profil bestimmt gerade Hell oder Dunkel
         now = time.localtime()
         mode = mode_for(now.tm_hour * 60 + now.tm_min, parse_clock(settings["light_from"], 7 * 60),
                         parse_clock(settings["dark_from"], 19 * 60))
@@ -566,8 +840,10 @@ class PopWinApp(QObject):
                     bar.ensure_on_top()
         else:
             self._taskbar_guard_calm += 1
-            if self._taskbar_guard_calm >= TASKBAR_GUARD_CALM_TICKS and self._taskbar_guard.interval() != TASKBAR_GUARD_SLOW_MS:
-                self._taskbar_guard.setInterval(TASKBAR_GUARD_SLOW_MS)
+            resting = self._game_focused and self.config.get("performance.game_mode", True)
+            calm = TASKBAR_GUARD_GAME_MS if resting else TASKBAR_GUARD_SLOW_MS
+            if self._taskbar_guard_calm >= TASKBAR_GUARD_CALM_TICKS and self._taskbar_guard.interval() != calm:
+                self._taskbar_guard.setInterval(calm)
 
     def _start_watchdog(self) -> None:
         if self._watchdog is None or self._watchdog.poll() is not None:
@@ -608,13 +884,23 @@ class PopWinApp(QObject):
         QApplication.quit()
 
     def shutdown(self) -> None:
+        self.music_history.flush()  # der laufende Song zählt mit, wenn er lang genug lief
+        if getattr(self, "live", None) is not None:
+            self.live.close_all()  # geparkte Fenster zurück, bevor PopWin geht
+        logging.getLogger().removeHandler(self.diagnostics.handler)
+        if self.freeze_watch is not None:
+            self.freeze_watch.stop()
         self.wallpaper.stop()
         self.desktop_groups.stop()
         if self._closed:
             return
         self._closed = True
         self._bar_sync_timer.stop()
+        self.fullscreen.stop()
         self._window_change_timer.stop()
+        self.placer.stop()
+        win_api.unwatch(self._window_hook)
+        self._window_hook = 0
         # Zuerst die Taskleiste: Sie muss zurückkommen, selbst wenn danach etwas schiefgeht.
         # Beim Neustart nicht: Sie nähme kurz Platz und schöbe ein laufendes Spiel (Valorant) nach oben.
         # Das neue PopWin versteckt sie gleich wieder; kommt es nicht, stellt der Wächter sie zurück.
@@ -622,15 +908,18 @@ class PopWinApp(QObject):
             self._restore_native_taskbar()
         for bar in self.bars:
             bar.undock()
+        self.fps_overlay.shutdown()  # PresentMon beenden; eine übrige ETW-Sitzung räumt der nächste Start ab
         self.widgets.shutdown()
         self.extensions.shutdown()
         self.launcher.shutdown()
+        self.games.shutdown()
         self.nova.stop()
         if self.hooks:
             self.hooks.stop()
         self.status.stop()
         self.media.stop()
         self.notifications.stop()
+        self.task_progress.stop()
         self.apps.wait(1000)
         self.config.flush()
 
@@ -640,9 +929,74 @@ def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler],
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     sys.excepthook = lambda *exc: log.critical("Unbehandelter Fehler", exc_info=exc)
+    qInstallMessageHandler(_qt_message)
+
+
+_qt_seen: set[str] = set()
+_qt_log = logging.getLogger("qt")
+
+
+HARMLESS_QT = ("fromIccProfile", "curv table", "ICC profile", "iCCP")
+
+
+def is_harmless_qt(message: str) -> bool:
+    """Meldungen, die nichts kaputt machen und nur die Diagnose füllen würden (ungültiges Farbprofil des Monitors)."""
+    return any(part.lower() in message.lower() for part in HARMLESS_QT)
+
+
+def describe_widget(widget) -> str:
+    """Kurz, welches Widget das ist: Klasse und objectName bis zu drei Ebenen nach oben, dazu der Fenstertitel."""
+    if widget is None or not shiboken6.isValid(widget):
+        return "-"
+    parts, current = [], widget
+    while current is not None and len(parts) < 4:
+        parts.append(type(current).__name__ + (f"#{current.objectName()}" if current.objectName() else ""))
+        current = current.parentWidget()
+    title = widget.window().windowTitle()
+    return " < ".join(parts) + (f" [{title}]" if title else "")
+
+
+def qt_scene() -> str:
+    """Was in der Oberfläche gerade los ist. Meldungen aus Qts eigener Verarbeitung (etwa beim Zeichnen) haben keine
+    Python-Stelle; aktives Fenster, offenes Menü, Fokus und das Widget unter der Maus zeigen dann, wo sie entstehen."""
+    app = QApplication.instance()
+    if app is None:
+        return ""
+    try:
+        return "; ".join(f"{label}: {describe_widget(widget)}" for label, widget in (
+            ("Aktives Fenster", app.activeWindow()), ("Menü/Popup", app.activePopupWidget()),
+            ("Fokus", app.focusWidget()), ("Unter der Maus", app.widgetAt(QCursor.pos()))))
+    except Exception:  # eine Beschreibung darf nie selbst einen Fehler auslösen
+        return ""
+
+
+def _qt_message(kind, _context, message: str) -> None:
+    """Qt-Warnungen ins Log statt in die Konsole, jede nur einmal; beim ersten Mal mit der Python-Stelle, die sie
+    ausgelöst hat. So lässt sich etwa „QFont::setPointSize: Point size <= 0“ später einer Zeile im Code zuordnen."""
+    text = re.sub(r"0x[0-9a-fA-F]+", "0x…", message)  # gleiche Meldung für verschiedene Objekte nur einmal
+    if text in _qt_seen or len(_qt_seen) > 200:
+        return
+    _qt_seen.add(text)
+    if is_harmless_qt(message):  # Farbprofil des Monitors: Qt nutzt dann sRGB, sonst passiert nichts
+        _qt_log.debug("%s", message)
+        return
+    where = "".join(traceback.format_stack(limit=6)[:-1]).strip()
+    level = logging.WARNING if kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg) else logging.INFO
+    scene = qt_scene()
+    _qt_log.log(level, "%s\n%s%s", message, where or "(aus Qt selbst, ohne Python-Stelle)",
+                f"\nGerade: {scene}" if scene else "")
+
+
+def apply_ui_scale(environ=os.environ, scale: int | None = None) -> None:
+    """Größe der Oberfläche (System › Anzeige): Qt skaliert damit alle Fenster und Leisten gleichmäßig. Ein von außen
+    gesetztes QT_SCALE_FACTOR bleibt unangetastet."""
+    scale = config_manager.read_ui_scale() if scale is None else scale
+    if scale != 100 and "QT_SCALE_FACTOR" not in environ:
+        environ["QT_SCALE_FACTOR"] = f"{scale / 100:g}"
 
 
 def create_application(argv: list[str]) -> QApplication:
+    apply_ui_scale()
     app = QApplication(argv)
     app.setApplicationName("PopWin")
     app.setQuitOnLastWindowClosed(False)
@@ -650,12 +1004,25 @@ def create_application(argv: list[str]) -> QApplication:
     font = app.font()
     font.setStyleStrategy(QFont.StyleStrategy.NoSubpixelAntialias)
     app.setFont(font)
+    from core.main_thread_gc import MainThreadGC
+    app.main_thread_gc = MainThreadGC(app)  # Qt-Objekte dürfen nur im Hauptthread sterben, nie in einem Hintergrund-Thread
     return app
+
+
+def package_argument(arguments: list[str]) -> str:
+    """Pfad hinter --import-package (Doppelklick auf eine .popwinpkg-Datei), sonst leer."""
+    from core.paths import PACKAGE_FLAG
+    if PACKAGE_FLAG in arguments:
+        index = arguments.index(PACKAGE_FLAG)
+        if index + 1 < len(arguments):
+            return arguments[index + 1]
+    return ""
 
 
 def main() -> int:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     _setup_logging()
+    log.info(SESSION_MARK)  # die Diagnose-Seite trennt daran diese von der letzten Sitzung
     if os.environ.get("POPWIN_SMOKE"):  # Build-Test: Alles lädt, ohne Leisten und ohne das laufende PopWin zu stören.
         app = create_application(sys.argv)
         PopWinApp()
@@ -663,9 +1030,15 @@ def main() -> int:
         log.info("Build-Test: PopWin vollständig geladen")
         logging.shutdown()
         os._exit(0)  # ohne Aufräumen: Die Fenster wurden nie gezeigt, Windows meldet dabei einen Exitcode ungleich 0
+    package = package_argument(sys.argv)
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, _MUTEX_NAME)
     if ctypes.windll.kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
         log.info("PopWin läuft bereits")  # nichts aufpoppen lassen, egal ob Autostart, .bat oder Startmenü
+        if package:  # Doppelklick auf ein Paket: an das laufende PopWin weitergeben
+            from PySide6.QtCore import QCoreApplication
+            from core.package_handoff import send
+            _relay = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
+            send(package)
         return 0
 
     if win_api.AUTOSTART_FLAG in sys.argv:
@@ -679,6 +1052,13 @@ def main() -> int:
     atexit.register(popwin.shutdown)
     popwin.start()
     log.info("PopWin steht")
+    from core import overlay
+    if overlay.disabled_reason:  # ein Paket hat den letzten Start verhindert oder passt nicht zur neuen Version
+        log.error("Importierte Pakete wurden abgeschaltet (%s). Sie liegen noch im Ordner overlay-aus-… unter %s.",
+                  "nach einem Fehlstart" if overlay.disabled_reason == "start" else "nach einem Update", DATA_DIR)
+    QTimer.singleShot(20_000, overlay.started)  # 20 s ohne Absturz: Pakete gelten als gut
+    if package:
+        QTimer.singleShot(1500, lambda: popwin.import_package(package))
     code = app.exec()
     PID_FILE.unlink(missing_ok=True)
     ctypes.windll.kernel32.CloseHandle(mutex)

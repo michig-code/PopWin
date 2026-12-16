@@ -4,10 +4,12 @@ from __future__ import annotations
 import math
 import random
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
-                           QRadialGradient)
-from PySide6.QtWidgets import QWidget
+import shiboken6
+from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer,
+                            QVariantAnimation)
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+                           QPolygonF, QRadialGradient)
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QPushButton, QStyle, QStyleOption, QWidget
 
 ORB_SIZE = 34
 ORB_TICK = 50
@@ -19,6 +21,10 @@ REACH = 300  # bis hierher reicht der Auftritt um das Symbol
 CORNER = 16
 AURORA_ALPHA = 0.2
 STARS = 90
+FRAME_MS = 33  # gut 30 Bilder pro Sekunde, nur solange etwas läuft
+APPEAR_RISE = 10  # so viele Pixel steigt eine neue Nachricht beim Einblenden
+WAVE_BARS = 34
+VOICE_FULL = 4000.0  # Lautstärke (RMS, 16 Bit), bei der die Welle voll ausschlägt
 
 
 def fade(color: str, alpha: float) -> QColor:
@@ -66,6 +72,9 @@ class NovaOrb(QWidget):
         self.busy = False
         self.phase = 1.0
         self.angle = 0.0
+        self.level = 0.0  # Stimme, 0 bis 1: der Kern leuchtet mit
+        self.glow = 0.0
+        self._clock = 0.0
         self._animated = bool(animated)
         self._timer = QTimer(self, interval=ORB_TICK)
         self._timer.timeout.connect(self._tick)
@@ -88,14 +97,32 @@ class NovaOrb(QWidget):
         self._timer.stop()
         super().hideEvent(event)
 
+    def set_level(self, level: float) -> None:
+        self.level = level
+        if not self._timer.isActive():
+            self.glow = level
+            self.update()
+
     def _tick(self) -> None:
         self.angle = (self.angle + (BUSY_STEP if self.busy else IDLE_STEP)) % 360
+        self._clock += ORB_TICK / 1000
+        breath = 0.35 + 0.25 * math.sin(self._clock * 4) if self.busy else 0.0  # beim Nachdenken atmet sie
+        target = max(self.level, breath)
+        self.glow += (target - self.glow) * (0.5 if target > self.glow else 0.2)
         self.update()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(ORB_SIZE / 2, ORB_SIZE / 2)
+        if self.glow > 0.02 and self.phase >= 1:
+            radius = 11 + 6 * self.glow
+            halo = QRadialGradient(QPointF(0, 0), radius)
+            halo.setColorAt(0.45, fade(self.colors["accent"], 0.55 * self.glow))
+            halo.setColorAt(1, fade(self.colors["b3"], 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(halo)
+            painter.drawEllipse(QPointF(0, 0), radius, radius)
         painter.scale(*[spawn_scale(self.phase)] * 2)
         painter.rotate(-220 * (1 - self.phase))
         paint_orb(painter, self.colors, self.angle)
@@ -221,3 +248,285 @@ def classic_backdrop(size: QSize, ratio: float, colors: dict) -> QPixmap:
     painter.drawPath(shape)
     painter.end()
     return pixmap
+
+
+# --- Bewegung im Chat -------------------------------------------------------------------------------------------
+def appear(widget: QWidget, duration: int) -> None:
+    """Neue Nachricht: blendet ein und steigt ein Stück nach oben. Danach ist sie wieder ein ganz normales Widget."""
+    if duration <= 0 or not shiboken6.isValid(widget):
+        return
+    effect = QGraphicsOpacityEffect(widget)
+    effect.setOpacity(0.0)
+    widget.setGraphicsEffect(effect)
+    margins = widget.contentsMargins()
+    animation = QVariantAnimation(widget)
+    animation.setDuration(duration)
+    animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+    animation.setStartValue(0.0)
+    animation.setEndValue(1.0)
+
+    def step(value: float) -> None:
+        if shiboken6.isValid(effect):
+            effect.setOpacity(value)
+            widget.setContentsMargins(margins.left(), margins.top() + round(APPEAR_RISE * (1 - value)),
+                                      margins.right(), margins.bottom())
+
+    def done() -> None:
+        if shiboken6.isValid(widget):
+            widget.setContentsMargins(margins)
+            if widget.graphicsEffect() is effect:
+                widget.setGraphicsEffect(None)  # sonst malt Qt die Nachricht bei jedem Rollen über einen Umweg
+
+    animation.valueChanged.connect(step)
+    animation.finished.connect(done)
+    animation.finished.connect(animation.deleteLater)
+    step(0.0)
+    animation.start()
+
+
+class Ticker(QTimer):
+    """Takt für kleine Animationen: läuft nur, solange sein Widget zu sehen ist."""
+
+    def __init__(self, widget: QWidget, step):
+        super().__init__(widget, interval=FRAME_MS)
+        self.clock = 0.0
+        self.timeout.connect(lambda: self._step(step))
+
+    def _step(self, step) -> None:
+        self.clock += FRAME_MS / 1000
+        step()
+
+
+class TypingDots(QWidget):
+    """Drei hüpfende Punkte: Nova denkt nach, gleich kommt ihre Antwort."""
+
+    def __init__(self, colors: dict, animated: bool = True):
+        super().__init__()
+        self.colors = colors
+        self.animated = animated
+        self.setFixedSize(44, 22)
+        self.ticker = Ticker(self, self.update)
+
+    def showEvent(self, event) -> None:
+        if self.animated:
+            self.ticker.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self.ticker.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        tones = (self.colors["accent"], self.colors["b2"], self.colors["b3"])
+        for index in range(3):
+            wave = max(0.0, math.sin(self.ticker.clock * 7 - index * 0.9)) if self.animated else 0.5
+            painter.setBrush(fade(tones[index], 0.45 + 0.55 * wave))
+            painter.drawEllipse(QPointF(10 + index * 12, 13 - 5 * wave), 3.5, 3.5)
+
+
+class LiveCard(QWidget):
+    """Blase für das, was man gerade sagt: Solange sie live ist, läuft ein Farbverlauf um ihren Rand."""
+
+    def __init__(self, colors: dict, animated: bool = True):
+        super().__init__(objectName="NovaCard")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.colors = colors
+        self.animated = animated
+        self.live = False
+        self.ticker = Ticker(self, self.update)
+
+    def set_live(self, live: bool) -> None:
+        self.live = live
+        (self.ticker.start if live and self.animated and self.isVisible() else self.ticker.stop)()
+        self.update()
+
+    def showEvent(self, event) -> None:
+        self.set_live(self.live)
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self.ticker.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        option = QStyleOption()
+        option.initFrom(self)
+        painter = QPainter(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, option, painter, self)
+        if not self.live:
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        frame = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        ring = QConicalGradient(frame.center(), -self.ticker.clock * 240)
+        for stop, key in ((0, "accent"), (0.33, "b2"), (0.66, "b3"), (1, "accent")):
+            ring.setColorAt(stop, QColor(self.colors[key]))
+        painter.setPen(QPen(QBrush(ring), 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(frame, 12, 12)
+
+
+class VoiceWave(QWidget):
+    """Statt des Eingabefelds, solange gesprochen wird: eine Welle, die mit der Stimme ausschlägt."""
+
+    def __init__(self, source, colors: dict):
+        super().__init__()
+        self.source = source  # () -> Lautstärke 0 bis 1
+        self.colors = colors
+        self.levels = [0.0] * WAVE_BARS
+        self.level = 0.0
+        self.listeners = []  # bekommen jede neue Lautstärke, z. B. Novas Symbol
+        self.setMinimumHeight(38)
+        self.setMaximumHeight(38)
+        self.ticker = Ticker(self, self._tick)
+
+    def showEvent(self, event) -> None:
+        self.levels = [0.0] * WAVE_BARS
+        self.ticker.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self.ticker.stop()
+        for listener in self.listeners:
+            listener(0.0)
+        super().hideEvent(event)
+
+    def _tick(self) -> None:
+        target = max(0.0, min(1.0, self.source()))
+        self.level += (target - self.level) * (0.6 if target > self.level else 0.25)
+        self.levels = self.levels[1:] + [self.level]
+        for listener in self.listeners:
+            listener(self.level)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = frame.height() / 2
+        back = QLinearGradient(frame.topLeft(), frame.topRight())
+        back.setColorAt(0, fade(self.colors["accent"], 0.16))
+        back.setColorAt(1, fade(self.colors["b3"], 0.12))
+        edge = QLinearGradient(frame.topLeft(), frame.topRight())
+        edge.setColorAt(0, fade(self.colors["accent"], 0.75))
+        edge.setColorAt(0.5, fade(self.colors["b2"], 0.45))
+        edge.setColorAt(1, fade(self.colors["b3"], 0.7))
+        painter.setPen(QPen(QBrush(edge), 1))
+        painter.setBrush(back)
+        painter.drawRoundedRect(frame, radius, radius)
+        inner = frame.adjusted(radius, 6, -radius, -6)
+        step = inner.width() / WAVE_BARS
+        bars = QLinearGradient(inner.topLeft(), inner.topRight())
+        bars.setColorAt(0, QColor(self.colors["accent"]))
+        bars.setColorAt(0.5, QColor(self.colors["b2"]))
+        bars.setColorAt(1, QColor(self.colors["b3"]))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(bars))
+        clock = self.ticker.clock
+        for index, level in enumerate(self.levels):
+            idle = 0.08 + 0.06 * math.sin(clock * 3 + index * 0.45)  # auch in der Stille atmet sie leicht
+            height = max(3.0, inner.height() * max(idle, level * (0.75 + 0.25 * math.sin(index * 1.7))))
+            fade_in = min(1.0, (index + 1) / 6)  # links läuft die Welle weich aus
+            painter.setOpacity(0.35 + 0.65 * fade_in)
+            width = step * 0.55
+            painter.drawRoundedRect(QRectF(inner.left() + index * step + (step - width) / 2, inner.center().y() - height / 2,
+                                           width, height), width / 2, width / 2)
+
+
+def voice_level(rms: float) -> float:
+    """Lautstärke als 0 bis 1, so verteilt, wie man sie hört."""
+    return min(1.0, math.sqrt(max(0.0, rms) / VOICE_FULL))
+
+
+class ShimmerLabel(QLabel):
+    """Statuszeile oben: Solange Nova etwas tut, wandert ein Lichtstreif durch den Text."""
+
+    def __init__(self):
+        super().__init__(objectName="Muted")
+        self.accent = NOVA_COLORS["accent"]
+        self.animated = True
+        self.ticker = Ticker(self, self.update)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        (self.ticker.start if text and self.animated else self.ticker.stop)()
+
+    def hideEvent(self, event) -> None:
+        self.ticker.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event) -> None:
+        if not self.ticker.isActive():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        base = self.palette().color(self.foregroundRole())
+        width = max(1, self.width())
+        center = ((self.ticker.clock * 0.7) % 1.6 - 0.3) * width
+        light = QLinearGradient(center - width * 0.35, 0, center + width * 0.35, 0)
+        light.setColorAt(0, base)
+        light.setColorAt(0.5, QColor(self.accent).lighter(135))
+        light.setColorAt(1, base)
+        painter.setPen(QPen(QBrush(light), 1))
+        painter.setFont(self.font())
+        painter.drawText(self.contentsRect(), int(self.alignment()), self.text())
+
+
+class TabStrip(QWidget):
+    """Reiter mit einem Leuchtstrich darunter, der beim Wechsel zum neuen Reiter gleitet."""
+
+    def __init__(self):
+        super().__init__()
+        self.tabs: list[QPushButton] = []
+        self.colors = dict(NOVA_COLORS)
+        self.index = 0
+        self.duration = 260
+        self._from = QRectF()
+        self._animation = QVariantAnimation(self)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setStartValue(0.0)
+        self._animation.setEndValue(1.0)
+        self._animation.valueChanged.connect(lambda _value: self.update())
+
+    def _target(self) -> QRectF:
+        if not self.tabs:
+            return QRectF()
+        tab = self.tabs[self.index]
+        box = tab.geometry()
+        width = min(box.width() - 8, tab.fontMetrics().horizontalAdvance(tab.text()) + 4)
+        return QRectF(box.center().x() + 1 - width / 2, box.bottom() - 2, width, 3)
+
+    def select(self, index: int) -> None:
+        if index == self.index:
+            return
+        self._from = self._current()
+        self.index = index
+        self._animation.stop()
+        if self.duration > 0 and self.isVisible() and not self._from.isNull():
+            self._animation.setDuration(self.duration)
+            self._animation.start()
+        self.update()
+
+    def _current(self) -> QRectF:
+        target = self._target()
+        if self._animation.state() != QAbstractAnimation.State.Running or self._from.isNull():
+            return target
+        value = self._animation.currentValue()
+        return QRectF(self._from.x() + (target.x() - self._from.x()) * value, target.y(),
+                      self._from.width() + (target.width() - self._from.width()) * value, target.height())
+
+    def paintEvent(self, _event) -> None:
+        line = self._current()
+        if line.isNull():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        glow = QLinearGradient(line.topLeft(), line.topRight())
+        glow.setColorAt(0, QColor(self.colors["accent"]))
+        glow.setColorAt(1, QColor(self.colors["b3"]))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(glow))
+        painter.drawRoundedRect(line, 1.5, 1.5)

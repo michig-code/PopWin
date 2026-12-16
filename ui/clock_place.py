@@ -1,6 +1,8 @@
 """Die Uhr steht an genau einem Platz: oben rechts, oben in der Mitte, in der Taskbar links oder rechts oder über ihrer Mitte."""
 from __future__ import annotations
 
+import weakref
+
 from PySide6.QtCore import QDateTime, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QWidget
@@ -49,7 +51,11 @@ class ClockFace(QWidget):
         self.tick()
 
     def tick(self) -> None:
-        time, date = clock_texts(self.profile(), QDateTime.currentDateTime())
+        profile = self.profile()
+        if profile is None:  # die Leiste dazu ist schon weg
+            self.timer.stop()
+            return
+        time, date = clock_texts(profile, QDateTime.currentDateTime())
         if (time, date) == self._last_texts:
             return
         self._last_texts = (time, date)
@@ -65,7 +71,9 @@ class ClockPill(ThemedWindow):
     def __init__(self, dock):
         super().__init__(dock.ctx, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.NoDropShadowWindowHint, dock.theme_name)
-        self.dock = dock
+        # Nur schwach an den Dock gebunden: Pille und Dock halten sich sonst gegenseitig fest, und wann Python und Qt die
+        # beiden Fenster dann löschen, wäre Zufall.
+        self._dock = weakref.ref(dock)
         self._last_state: tuple[str, str, int, int, int, int, str] | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         row = QHBoxLayout(self)
@@ -74,11 +82,19 @@ class ClockPill(ThemedWindow):
         self.frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         inner = QHBoxLayout(self.frame)
         inner.setContentsMargins(12, 5, 12, 5)
-        self.face = ClockFace(lambda: dock.ctx.config.monitor(dock.screen_id), Qt.AlignmentFlag.AlignCenter)
+        self.face = ClockFace(self._profile, Qt.AlignmentFlag.AlignCenter)
         self.face.arrange(one_line=True)
         inner.addWidget(self.face)
         row.addWidget(self.frame)
         self.apply_theme()
+
+    @property
+    def dock(self):
+        return self._dock()
+
+    def _profile(self) -> dict | None:
+        dock = self.dock
+        return dock.ctx.config.monitor(dock.screen_id) if dock is not None else None
 
     def apply_theme(self) -> None:
         # Theme- oder Schriftwechsel ändern die Größe, ohne dass sich Text oder Dock bewegen: beim nächsten follow() neu messen.
@@ -88,6 +104,9 @@ class ClockPill(ThemedWindow):
     def follow(self) -> None:
         """Steht, wo die Taskbar gerade sichtbar ist; ist sie weg, ist die Uhr auch weg."""
         dock = self.dock
+        if dock is None:
+            self.hide()
+            return
         wanted = (dock.option("clock_place") == "dock_center" and dock.isVisible() and dock.windowOpacity() > 0.5
                   and (not dock._fullscreen or dock.peeking()))
         if not wanted:

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from core import win_api, windows_pins
+from core import ai_providers, win_api, windows_pins
 from core.app_index import App
 from core.gemini_client import GeminiWorker
 from ui.base import glyph_icon, icon_for_target
@@ -282,11 +282,11 @@ class PinEditor(QWidget):
 
     def _ask_ai(self) -> None:
         text = self.search.text().strip()
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not text:
             return
         if not key:
-            self._show_status("Kein Gemini API-Key hinterlegt. Trage ihn unter Setup ein.")
+            self._show_status(f"Kein {provider.name} API-Key hinterlegt. Trage ihn unter Einstellungen → KI & Modelle ein.")
             return
         names = "\n".join(app.name for app in self.ctx.apps.pickable())
         prompt = (f'Jemand sucht auf dem PC eine App: "{text}". Das ist installiert:\n{names}\n\n'
@@ -295,7 +295,7 @@ class PinEditor(QWidget):
         self._answer = ""
         self._show_status("Die KI sucht...")
         # Am Fenster statt am Editor: Der Editor wird beim Wechsel des Bildschirms ersetzt, der Thread läuft weiter.
-        worker = GeminiWorker(self._request_id, key, self.ctx.config.models("search"), prompt, self.window())
+        worker = GeminiWorker(self._request_id, key, models, prompt, self.window(), provider)
         worker.chunk.connect(self._on_chunk)
         worker.done.connect(self._on_done)
         worker.failed.connect(self._on_failed)

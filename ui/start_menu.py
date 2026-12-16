@@ -162,6 +162,10 @@ class StartMenu(PopupPanel):
         files = IconButton(G.FOLDER, "PopWin Explorer")
         files.clicked.connect(lambda: (self.dismiss(), ctx.open_explorer()))
         header.addWidget(files)
+        if getattr(getattr(ctx, "games", None), "enabled", False):
+            games = IconButton(G.GAME, "Spiele")
+            games.clicked.connect(lambda: (self.dismiss(), ctx.open_games()))
+            header.addWidget(games)
         header.addWidget(self.settings)
         self.body.addLayout(header)
 

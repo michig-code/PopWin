@@ -1,13 +1,17 @@
 """Modulares Widget-System. Neue Typen werden nur in WIDGET_TYPES eingetragen."""
 from __future__ import annotations
 
+import logging
+import threading
 import uuid
 
 from PySide6.QtCore import QTimer
 from core import win_api
 from ui.widgets.base import DeskletWindow
 from ui.widgets.clock import ClockWidget
+from ui.widgets.lyrics import LyricsWidget
 from ui.widgets.media import MediaWidget
+from ui.widgets.music_history import MusicHistoryWidget
 from ui.widgets.metrics import CpuWidget, GpuWidget, NetworkWidget, RamWidget
 from ui.widgets.notes import NotesWidget
 from ui.widgets.sysmon import SystemMonitorWidget
@@ -28,10 +32,13 @@ WIDGET_TYPES: dict[str, type[DeskletWindow]] = {
     "uptime": UptimeWidget,
     "notes": NotesWidget,
     "media": MediaWidget,
+    "lyrics": LyricsWidget,
+    "music_history": MusicHistoryWidget,
 }
 WIDGET_LABELS = {kind: cls.TITLE for kind, cls in WIDGET_TYPES.items()}
 
 ICON_CHECK_MS = 2500
+log = logging.getLogger(__name__)
 
 
 def _overlap(first: tuple, second: tuple) -> bool:
@@ -68,6 +75,7 @@ class WidgetManager:
         self.ctx = ctx
         self.windows: dict[str, DeskletWindow] = {}
         self.gallery = None
+        self._icons_busy = False
         self._icon_timer = QTimer(interval=ICON_CHECK_MS)
         self._icon_timer.timeout.connect(self.keep_icons_clear)
 
@@ -80,13 +88,27 @@ class WidgetManager:
         """Windows kennt die Widgets nicht und ließe Symbole darunter verschwinden, also rücken wir sie zur Seite."""
         if not self.ctx.config.get("keep_icons_off_widgets") or not self.ctx.config.get("widgets_visible"):
             return
-        shown = [window for window in self.windows.values() if window.isVisible()]
-        if not shown or win_api.desktop_icon_state()["arrange"]:  # „Automatisch anordnen“ schöbe sie sofort zurück
+        if self._icons_busy or getattr(self.ctx, "_game_focused", False):
             return
-        icons, step = win_api.desktop_icon_positions()
+        shown = [window for window in self.windows.values() if window.isVisible()]
+        if not shown:
+            return
         blocked = [win_api.window_rect(int(window.winId())) for window in shown]
-        for index, (x, y) in clear_icons(icons, step, blocked, win_api.work_areas()).items():
-            win_api.move_desktop_icon(index, x, y)
+        self._icons_busy = True
+        threading.Thread(target=self._clear_icons, args=(blocked,), name="PopWin-Symbole", daemon=True).start()
+
+    def _clear_icons(self, blocked: list[tuple]) -> None:
+        """Im Hintergrund: Jedes Symbol ist eine eigene Frage an den Explorer, und der antwortet manchmal langsam."""
+        try:
+            if win_api.desktop_icon_state()["arrange"]:  # „Automatisch anordnen“ schöbe sie sofort zurück
+                return
+            icons, step = win_api.desktop_icon_positions()
+            for index, (x, y) in clear_icons(icons, step, blocked, win_api.work_areas()).items():
+                win_api.move_desktop_icon(index, x, y)
+        except Exception:
+            log.debug("Desktop-Symbole nicht geprüft", exc_info=True)
+        finally:
+            self._icons_busy = False
 
     def _open(self, spec: dict) -> DeskletWindow | None:
         cls = WIDGET_TYPES.get(spec.get("type"))

@@ -308,6 +308,7 @@ class SystemStatus(QThread):
         self._actions: queue.Queue = queue.Queue()
         self.want_processes = False  # läuft nur, wenn das Widget offen ist
         self.check_online = lambda: True
+        self.want_gpu = lambda: True  # der GPU-Zähler geht alle GPU-Prozesse durch
         self.performance = net_stats.PerformanceLog()
         self._process_load = ProcessLoad()
         self._net_last: tuple[float, int, int] | None = None
@@ -387,7 +388,7 @@ class SystemStatus(QThread):
             s["disks"] = _disks()
         if self.want_processes and tick % 3 == 0:
             s["processes"] = self._process_load.read()
-        reading = gpu.read()
+        reading = gpu.read() if self.want_gpu() else None
         s["gpu"] = reading if reading is not None else s["gpu"]
         s["mic"] = win_api.microphone_users()
         s["desktops"] = win_api.virtual_desktops()
@@ -405,8 +406,10 @@ class SystemStatus(QThread):
             battery = psutil.sensors_battery()
             s["battery"] = (round(battery.percent), bool(battery.power_plugged)) if battery else None
         if tick % 5 == 0:
-            self.performance.sample(snapshot_processes())
-            names = {p.info["name"].lower() for p in psutil.process_iter(["name"]) if p.info["name"]}
+            processes = snapshot_processes()
+            self.performance.sample(processes)
+            # Namen aus derselben Abfrage: psutil.process_iter hielte die Oberfläche an, siehe snapshot_processes
+            names = {name.lower() for _pid, name, _cpu, _memory in processes}
             s["cloud"] = sorted({label for exe, label in SYNC_CLIENTS.items() if exe in names})
             s["wallpaper_engine"] = wallpapers.engine_state(process_names=names)
         if tick % 30 == 0:

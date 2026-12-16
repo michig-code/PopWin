@@ -16,6 +16,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
+from core import native
+
 log = logging.getLogger(__name__)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -98,7 +100,8 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 WCA_ACCENT_POLICY = 19
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
-DWMWCP_DONOTROUND, DWMWCP_ROUND = 1, 2
+DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWCP_ROUNDSMALL = 1, 2, 3
+CORNER_PREFERENCE = {"square": DWMWCP_DONOTROUND, "small": DWMWCP_ROUNDSMALL, "round": DWMWCP_ROUND}
 DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_BORDER_COLOR = 34
@@ -125,6 +128,18 @@ def set_blur(hwnd: int, mode: str, tint: str = "#00000000") -> None:
 def set_rounded(hwnd: int, rounded: bool) -> None:
     pref = ctypes.c_int(DWMWCP_ROUND if rounded else DWMWCP_DONOTROUND)
     dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))
+
+
+def set_corners(hwnd: int, kind: str) -> bool:
+    """Ecken eines Fensters: "square", "small" oder "round". False, wenn Windows das nicht kann (Windows 10)."""
+    if not hwnd:
+        return False
+    pref = ctypes.c_int(CORNER_PREFERENCE.get(kind, DWMWCP_ROUND))
+    try:
+        return dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref),
+                                            ctypes.sizeof(pref)) == 0
+    except (OSError, AttributeError):
+        return False
 
 
 def _bgr(rgb_hex: str) -> int:
@@ -158,17 +173,73 @@ HWND_TOP, HWND_BOTTOM, HWND_TOPMOST, HWND_NOTOPMOST = 0, 1, -1, -2
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_ASYNCWINDOWPOS = 0x1, 0x2, 0x4, 0x10, 0x80, 0x4000
 
 
+# --- Hängende Fenster -----------------------------------------------------------
+# SetWindowPos, ShowWindow, SetWindowPlacement und AttachThreadInput warten bei fremden Fenstern, bis deren Programm
+# die Nachricht verarbeitet hat. Hängt oder stürzt das Programm gerade ab (Windows-Fehlerbericht sammelt noch), wartet
+# PopWin mit, und Taskbar und Leisten reagieren nicht mehr. Deshalb vor jedem solchen Aufruf kurz nachfragen.
+user32.IsHungAppWindow.argtypes = (wintypes.HWND,)
+user32.IsHungAppWindow.restype = wintypes.BOOL
+WM_NULL, SMTO_ABORTIFHUNG_ = 0x0000, 0x0002
+RESPONSIVE_TIMEOUT_MS = 80  # so lange darf eine Rückfrage höchstens dauern
+_responsive_cache: dict[int, tuple[float, bool]] = {}
+
+
+def responsive(hwnd: int) -> bool:
+    """Verarbeitet das Programm hinter dem Fenster gerade Nachrichten? Eigene Fenster gelten immer als ansprechbar.
+    Das Ergebnis gilt kurz (ansprechbar 1 s, hängend 3 s), damit Taskbar-Aktualisierungen nicht jedes Mal fragen."""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return True
+    if user32.IsHungAppWindow(hwnd):
+        _responsive_cache[int(hwnd)] = (time.monotonic(), False)
+        return False
+    now = time.monotonic()
+    cached = _responsive_cache.get(int(hwnd))
+    if cached and now - cached[0] < (1.0 if cached[1] else 3.0):
+        return cached[1]
+    result = ctypes.c_size_t()
+    ok = bool(user32.SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG_, RESPONSIVE_TIMEOUT_MS,
+                                         ctypes.byref(result)))
+    if len(_responsive_cache) > 512:
+        _responsive_cache.clear()
+    _responsive_cache[int(hwnd)] = (now, ok)
+    if not ok:
+        log.info("Fenster %s reagiert nicht, PopWin lässt es in Ruhe", hwnd)
+    return ok
+
+
 def place_window(hwnd: int, x: int, y: int, w: int, h: int) -> None:
     """Setzt echte Pixel - unabhängig von Qts Skalierung pro Monitor."""
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
+SWP_NOOWNERZORDER = 0x200
+
+
 def set_zorder(hwnd: int, after: int) -> None:
-    user32.SetWindowPos(hwnd, wintypes.HWND(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+    """Ändert nur die Ebene. Gehört das Fenster einem fremden Fenster (Widgets gehören dem Desktop, siehe
+    own_by_desktop), bleibt der Besitzer liegen, wo er ist: Sonst schob Windows den Explorer-Desktop mit und wartete
+    dafür auf den Explorer. Beim Start, wenn der Explorer noch beschäftigt ist, hing PopWin so bis zu 7 Sekunden."""
+    if not responsive(hwnd):
+        return
+    flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+    owner = user32.GetWindow(hwnd, GW_OWNER)
+    if owner and _pid(owner) != os.getpid():
+        if not responsive(owner):
+            return  # später noch einmal: Widgets prüfen ihre Ebene ohnehin regelmäßig
+        flags |= SWP_NOOWNERZORDER
+    user32.SetWindowPos(hwnd, wintypes.HWND(after), 0, 0, 0, 0, flags)
 
 
 def bring_to_front(hwnd: int) -> None:
     """Für einen Moment ganz nach vorn und dann normal. Windows verweigert Hintergrund-Programmen sonst oft den Vordergrund."""
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
     force_foreground(hwnd)
     user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -191,13 +262,21 @@ def force_foreground(hwnd: int) -> None:
     if foreground == hwnd:
         user32.BringWindowToTop(hwnd)
         return
+    if not responsive(hwnd):
+        return
+    # Erst ohne Ankoppeln: Der neutrale Tastendruck reicht Windows meist schon, und AttachThreadInput wartet sonst auf
+    # das andere Programm (Startmenü per Win-Taste hing so bis zu 0,7 Sekunden).
+    send_keys(VK_DUMMY)
+    user32.BringWindowToTop(hwnd)
+    if user32.SetForegroundWindow(hwnd) and user32.GetForegroundWindow() == hwnd:
+        return
     this = kernel32.GetCurrentThreadId()
-    other = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+    # An ein hängendes Vordergrund-Programm darf PopWin sich nie koppeln, sonst hängt es mit
+    other = user32.GetWindowThreadProcessId(foreground, None) if foreground and responsive(foreground) else 0
     target = user32.GetWindowThreadProcessId(hwnd, None)
     attached_other = bool(other) and other != this and bool(user32.AttachThreadInput(this, other, True))
     attached_target = bool(target) and target not in (this, other) and bool(user32.AttachThreadInput(this, target, True))
     try:
-        send_keys(VK_DUMMY)
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
     finally:
@@ -319,6 +398,8 @@ def fix_normal_position(hwnd: int, rect: tuple[int, int, int, int]) -> bool:
     if not user32.GetWindowPlacement(hwnd, ctypes.byref(placement)) or not user32.GetMonitorInfoW(
             user32.MonitorFromRect(ctypes.byref(wintypes.RECT(*rect)), MONITOR_DEFAULTTONEAREST), ctypes.byref(info)):
         return False
+    if not responsive(hwnd):
+        return False
     dx, dy = info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top
     wanted = (rect[0] - dx, rect[1] - dy, rect[2] - dx, rect[3] - dy)
     normal = placement.rcNormalPosition
@@ -433,7 +514,7 @@ def reinforce_taskbar_hidden() -> bool:
     deshalb muss nachgefasst werden, ohne den Zustand erneut zu setzen."""
     changed = False
     for hwnd in _native_taskbars():
-        if user32.IsWindowVisible(hwnd):
+        if user32.IsWindowVisible(hwnd) and responsive(hwnd):
             user32.SetWindowPos(
                 hwnd, None, 0, 0, 0, 0,
                 SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
@@ -449,7 +530,8 @@ def native_taskbar_visible() -> bool:
 def show_native_taskbar(saved_state: int | None = None) -> None:
     _set_taskbar_state(ABS_ALWAYSONTOP if saved_state is None else saved_state)
     for hwnd in _native_taskbars():
-        user32.ShowWindow(hwnd, SW_SHOWNA)
+        if responsive(hwnd):
+            user32.ShowWindow(hwnd, SW_SHOWNA)
     # Versteckte Zweitleisten kommen sonst im hellen Design zurück, auch wenn Dark Mode an ist.
     time.sleep(0.2)
     broadcast_setting_change("ImmersiveColorSet")
@@ -810,7 +892,7 @@ def window_app_id(hwnd: int) -> str:
 
 
 def web_app_id(exe: str, aumid: str) -> str:
-    if os.path.basename(exe).lower() not in BROWSERS:
+    if os.path.basename((exe or "").replace("\\", "/")).lower() not in BROWSERS:
         return ""
     return aumid if aumid and is_web_app_id(aumid) else ""
 
@@ -860,23 +942,31 @@ def _cached_app_id(key: tuple[int, int], hwnd: int, now: float) -> str:
     return aumid
 
 
+_LIST_TIMING = native.Timing("Fensterliste")
+
+
 def list_windows() -> list[WindowInfo]:
     """Die Fenster, die auch die normale Taskleiste zeigen würde."""
-    hwnds: list[int] = []
+    started = time.perf_counter_ns()
+    rust = native.module()
+    if rust is not None:  # Rust-Core: ein Durchlauf ohne Python-Rückrufe, Titel und Prozess gleich dabei
+        found = [(int(hwnd), int(pid), title) for hwnd, pid, title in rust.task_windows()]
+    else:
+        hwnds: list[int] = []
 
-    def callback(hwnd, _lparam):
-        if _is_task_window(hwnd):
-            hwnds.append(hwnd)
-        return True
+        def callback(hwnd, _lparam):
+            if _is_task_window(hwnd):
+                hwnds.append(hwnd)
+            return True
 
-    user32.EnumWindows(WNDENUMPROC(callback), 0)
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
+        found = [(hwnd, _pid(hwnd), None) for hwnd in hwnds]
     own = os.getpid()
     result: list[WindowInfo] = []
     seen_keys: set[tuple[int, int]] = set()
     live_pids: set[int] = set()
     now = time.monotonic()
-    for hwnd in hwnds:
-        pid = _pid(hwnd)
+    for hwnd, pid, title in found:
         if pid != own:
             key = (hwnd, pid)
             seen_keys.add(key)
@@ -893,18 +983,44 @@ def list_windows() -> list[WindowInfo]:
             else:
                 exe, app_pid, pop_app = meta
             aumid = _cached_app_id(key, hwnd, now)
-            result.append(WindowInfo(hwnd, window_title(hwnd), exe, pid, app_pid, pop_app, web_app_id(exe, aumid), aumid))
+            result.append(WindowInfo(hwnd, window_title(hwnd) if title is None else title, exe, pid, app_pid, pop_app,
+                                     web_app_id(exe, aumid), aumid))
     for cache in (_hwnd_meta_cache, _hwnd_aumid_cache):
         for stale in [k for k in cache if k not in seen_keys]:
             del cache[stale]
     for cache in (_main_processes, _popwin_apps):
         for stale in [p for p in cache if p not in live_pids]:
             del cache[stale]
+    _LIST_TIMING.add(started)
     return result
 
 
 def foreground_window() -> int:
     return user32.GetForegroundWindow() or 0
+
+
+DESKTOP_CLASSES = ("Progman", "WorkerW")
+
+
+GW_HWNDPREV = 3
+
+
+def desktop_raised(foreground: int | None = None) -> bool:
+    """Liegt der Desktop vorne, etwa nach „Desktop anzeigen“ (Win+D)? Ohne Angabe gilt das aktuelle Vordergrundfenster.
+    Ein bloßer Klick auf ein freies Stück Desktop, etwa unten neben der Taskleiste, macht ihn nur zum aktiven
+    Fenster. Er bleibt dann hinter den Programmen, deshalb zählt er nur, wenn kein offenes Programm über ihm liegt."""
+    try:
+        hwnd = foreground_window() if foreground is None else int(foreground)
+        if not hwnd or class_name(hwnd) not in DESKTOP_CLASSES:
+            return False
+        above = user32.GetWindow(hwnd, GW_HWNDPREV)
+        while above:
+            if _is_task_window(above) and not user32.IsIconic(above):
+                return False
+            above = user32.GetWindow(above, GW_HWNDPREV)
+        return True
+    except Exception:  # Fenster gerade weg oder ungültige Kennung
+        return False
 
 
 def covers_monitor(window: tuple[int, int, int, int], monitor: tuple[int, int, int, int]) -> bool:
@@ -923,6 +1039,7 @@ def foreground_on(monitor: tuple[int, int, int, int]) -> bool:
     return bool(hwnd) and contains_center(window_rect(hwnd), monitor)
 
 
+WS_CAPTION = 0xC00000
 FULLSCREEN_SLACK = 4  # so viele Pixel darf ein Vollbild-Fenster am Rand fehlen (Geometry Dash ist 2 px zu schmal)
 
 
@@ -956,9 +1073,28 @@ def overlaps(window: tuple[int, int, int, int], monitor: tuple[int, int, int, in
     return window[0] < monitor[2] and window[2] > monitor[0] and window[1] < monitor[3] and window[3] > monitor[1]
 
 
+SCREEN_TOOLS = {"snippingtool.exe", "screenclippinghost.exe"}  # Overlay von Win+Umschalt+S
+_screen_tool_pids: dict[int, bool] = {}
+
+
+def _is_screen_tool(hwnd: int) -> bool:
+    """Das Ausschneide-Overlay liegt im Vollbild über allem, ist aber kein Spiel: Die Leisten sollen mit aufs Bild,
+    statt wegzugleiten und ihren Platz freizugeben (sonst springen alle Fenster mitten im Ausschneiden)."""
+    return _screen_tool_pid(_pid(hwnd))
+
+
+def _screen_tool_pid(pid: int) -> bool:
+    if pid not in _screen_tool_pids:
+        if len(_screen_tool_pids) > 512:
+            _screen_tool_pids.clear()
+        exe = (exe_of(pid) or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        _screen_tool_pids[pid] = exe in SCREEN_TOOLS
+    return _screen_tool_pids[pid]
+
+
 def _counts_for_fullscreen(hwnd: int) -> bool:
     return bool(hwnd) and _pid(hwnd) != os.getpid() and class_name(hwnd) not in (
-        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") and not _is_screen_tool(hwnd)
 
 
 def _fills(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
@@ -973,6 +1109,20 @@ WS_EX_LAYERED_STYLE, WS_EX_TRANSPARENT_STYLE = 0x80000, 0x20
 _last_game: dict[tuple[int, int, int, int], int] = {}  # Monitor -> zuletzt gesehenes Vollbild-Fenster
 
 
+def _native_candidates() -> list[tuple[int, tuple[int, int, int, int], bool]] | None:
+    """Rust-Core: Vollbild-Kandidaten von oben nach unten, gefiltert wie die EnumWindows-Rückrufe unten
+    (sichtbar, nicht abgelegt, nicht PopWin/Desktop/Taskleiste/Ausschneiden, Taskleisten-Fenster, kein Overlay).
+    None, wenn Rust-Core aus ist: Dann laufen die Python-Rückrufe."""
+    rust = native.module()
+    if rust is None:
+        return None
+    return [(int(hwnd), tuple(rect), bool(zoomed)) for hwnd, pid, rect, zoomed, _cls in rust.fullscreen_candidates(os.getpid())
+            if hwnd and not _screen_tool_pid(int(pid))]
+
+
+_FULLSCREEN_TIMING = native.Timing("Vollbild-Abfrage")
+
+
 def fullscreen_window(monitor: tuple[int, int, int, int]) -> int:
     """Das Vollbild-Fenster (Spiel, Video, F11 im Browser), das auf diesem Monitor ganz oben liegt, sonst 0.
 
@@ -981,6 +1131,12 @@ def fullscreen_window(monitor: tuple[int, int, int, int]) -> int:
     hwnd = user32.GetForegroundWindow()
     if _is_fullscreen_candidate(hwnd) and not _is_cloaked(hwnd) and _counts_for_fullscreen(hwnd) and _fills(hwnd, monitor):
         return hwnd
+    candidates = _native_candidates()
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            if contains_center(rect, monitor):
+                return candidate if is_fullscreen_rect(rect, monitor, zoomed) else 0
+        return 0
     found = [0]
 
     def callback(candidate, _lparam):  # EnumWindows liefert von oben nach unten
@@ -1008,7 +1164,9 @@ def game_waits(hwnd: int) -> bool:
     if not hwnd or not is_window(hwnd) or not is_minimized(hwnd):
         return False
     front = foreground_window()
-    return not front or _pid(front) == os.getpid()
+    # Auch hinter der Alt+Tab-Ansicht und ähnlichen Fenstern von Windows, die keine App sind: Erst wenn wirklich
+    # eine andere App vorn ist, hat man das Spiel verlassen.
+    return not front or _pid(front) == os.getpid() or not _is_task_window(front)
 
 
 def fullscreen_on(monitor: tuple[int, int, int, int]) -> bool:
@@ -1023,25 +1181,36 @@ def fullscreen_on(monitor: tuple[int, int, int, int]) -> bool:
     return False
 
 
+def fullscreen_windows(monitor: tuple[int, int, int, int]) -> list[int]:
+    """Alle Vollbild-Fenster auf diesem Monitor, auch verdeckte, dazu ein Spiel, das sich kurz abgelegt hat."""
+    found: list[int] = []
+    candidates = _native_candidates()
+    if candidates is not None:
+        found = [hwnd for hwnd, rect, zoomed in candidates
+                 if contains_center(rect, monitor) and is_fullscreen_rect(rect, monitor, zoomed)]
+    else:
+        def callback(candidate, _lparam):
+            if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+                return True
+            if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+                return True
+            if contains_center(window_rect(candidate), monitor) and _fills(candidate, monitor):
+                found.append(int(candidate))
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
+    waiting = _last_game.get(monitor, 0)
+    if waiting and waiting not in found and game_waits(waiting):
+        found.append(waiting)
+    return found
+
+
 def fullscreen_present(monitor: tuple[int, int, int, int]) -> bool:
     """Liegt auf diesem Monitor irgendwo ein Vollbild-Fenster, auch verdeckt hinter einem anderen Fenster?
 
     fullscreen_on sieht nur das oberste. Nimmt sich eine Leiste aber Platz, passt Windows jedes Fenster neu ein,
     das sich als maximiert meldet, auch ein verdecktes Spiel (Valorant). Es rutschte unter die Topbar."""
-    found = [False]
-
-    def callback(candidate, _lparam):
-        if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
-            return True
-        if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
-            return True
-        if contains_center(window_rect(candidate), monitor) and _fills(candidate, monitor):
-            found[0] = True
-            return False
-        return True
-
-    user32.EnumWindows(WNDENUMPROC(callback), 0)
-    return found[0] or game_waits(_last_game.get(monitor, 0))
+    return bool(fullscreen_windows(monitor))
 
 
 def desktop_covered(monitor: tuple[int, int, int, int]) -> bool:
@@ -1095,7 +1264,7 @@ SW_MAXIMIZE = 3
 def tile_window(hwnd: int, place: str) -> None:
     """Legt ein Fenster an eine Hälfte oder ein Viertel seines Monitors, oder maximiert es, und holt es nach vorn."""
     from core.window_tiles import MAXIMIZE, tile_rect
-    if not user32.IsWindow(hwnd):
+    if not responsive(hwnd):
         return
     if place == MAXIMIZE:
         user32.ShowWindow(hwnd, SW_MAXIMIZE)
@@ -1109,6 +1278,55 @@ def tile_window(hwnd: int, place: str) -> None:
     activate_window(hwnd)
 
 
+def top_windows(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, int, int, int], tuple[int, bool]]:
+    """Für jeden Monitor das oberste App-Fenster und ob es ihn ganz füllt, in einem einzigen EnumWindows-Durchlauf.
+    Grundlage des Vollbild-Wächters (core/fullscreen.py). Overlays, PopWin selbst, Desktop und Ausschneiden zählen nicht;
+    maximierte Fenster zählen nach ihrer Mitte, sonst verdeckten ihre 8 px Überstand das Spiel auf dem Nachbarmonitor."""
+    started = time.perf_counter_ns()
+    pending = list(dict.fromkeys(monitors))
+    result: dict[tuple[int, int, int, int], tuple[int, bool]] = {m: (0, False) for m in pending}
+    fg = user32.GetForegroundWindow()
+    if fg and _is_fullscreen_candidate(fg) and not _is_cloaked(fg) and _counts_for_fullscreen(fg):
+        for m in list(pending):  # das aktive Fenster zuerst: Manche Spiele liegen nicht ganz oben in der Liste
+            if _fills(fg, m):
+                result[m] = (int(fg), True)
+                pending.remove(m)
+    candidates = _native_candidates() if pending else None
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            for m in [m for m in pending if contains_center(rect, m)]:
+                result[m] = (candidate, is_fullscreen_rect(rect, m, zoomed))
+                pending.remove(m)
+            if not pending:
+                break
+    elif pending:
+        def callback(candidate, _lparam):  # von oben nach unten
+            if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate):
+                return True
+            if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+                return True
+            rect = window_rect(candidate)
+            for m in [m for m in pending if contains_center(rect, m)]:
+                result[m] = (int(candidate), _fills(candidate, m))
+                pending.remove(m)
+            return bool(pending)
+
+        user32.EnumWindows(WNDENUMPROC(callback), 0)
+    _FULLSCREEN_TIMING.add(started)
+    return result
+
+
+def foreground_is_app() -> bool:
+    """Hat eine echte App den Fokus, oder der Desktop? Nein bei Menüs und Leisten von PopWin, der Alt+Tab-Ansicht,
+    Overlays und dem Ausschneiden: Die liegen nur kurz über einem Spiel."""
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    if class_name(hwnd) in ("Progman", "WorkerW"):
+        return True
+    return _is_task_window(hwnd) and not is_overlay(hwnd) and not _is_screen_tool(hwnd)
+
+
 def fullscreen_monitors(monitors: list[tuple[int, int, int, int]]) -> dict[tuple[int, int, int, int], bool]:
     """Wie fullscreen_on, aber für mehrere Monitore in einem einzigen EnumWindows-Durchlauf (spart Last auf schwachen PCs)."""
     unique = list(dict.fromkeys(monitors))
@@ -1120,7 +1338,15 @@ def fullscreen_monitors(monitors: list[tuple[int, int, int, int]]) -> dict[tuple
             if _fills(fg, m):
                 games[m] = fg
                 pending.discard(m)
-    if pending:
+    candidates = _native_candidates() if pending else None
+    if candidates is not None:
+        for candidate, rect, zoomed in candidates:
+            for m in [m for m in pending if contains_center(rect, m)]:
+                games[m] = candidate if is_fullscreen_rect(rect, m, zoomed) else 0
+                pending.discard(m)
+            if not pending:
+                break
+    elif pending:
         def callback(candidate, _lparam):  # EnumWindows liefert von oben nach unten
             if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate):
                 return True
@@ -1151,6 +1377,21 @@ def is_topmost(hwnd: int) -> bool:
     return bool(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
 
 
+def set_topmost(hwnd: int, on: bool) -> None:
+    """„Immer im Vordergrund“: das Fenster bleibt über allen normalen Fenstern, bis es wieder ausgeschaltet wird."""
+    if not responsive(hwnd):
+        return
+    user32.SetWindowPos(hwnd, HWND_TOPMOST if on else HWND_NOTOPMOST, 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+
+
+def toggle_topmost(hwnd: int) -> bool:
+    """Schaltet „Immer im Vordergrund“ um und gibt den neuen Zustand zurück."""
+    on = not is_topmost(hwnd)
+    set_topmost(hwnd, on)
+    return on
+
+
 def terminate_process(pid: int) -> bool:
     """Wie „Task beenden“ im Task-Manager: beendet sofort, ungespeicherte Daten gehen verloren."""
     import psutil
@@ -1169,6 +1410,8 @@ def arrange_side_by_side(hwnds: list[int], area: tuple[int, int, int, int]) -> N
     left, top, right, bottom = area
     width = (right - left) // max(1, len(hwnds))
     for index, hwnd in enumerate(hwnds):
+        if not responsive(hwnd):
+            continue
         user32.ShowWindow(hwnd, SW_RESTORE)
         user32.SetWindowPos(hwnd, None, left + index * width, top, width, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
 
@@ -1193,8 +1436,8 @@ def thumbnail_register(destination: int, source: int) -> int:
     return handle.value or 0
 
 
-def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Zeigt die Vorschau seitenrichtig im Rechteck und gibt die belegte Größe zurück."""
+def thumbnail_show(handle: int, rect: tuple[int, int, int, int], opacity: int = 255) -> tuple[int, int]:
+    """Zeigt die Vorschau seitenrichtig im Rechteck und gibt die belegte Größe zurück; opacity 0..255."""
     size = wintypes.SIZE()
     dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
     left, top, right, bottom = rect
@@ -1204,10 +1447,33 @@ def thumbnail_show(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, i
     props = DWM_THUMBNAIL_PROPERTIES()
     props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
     props.rcDestination = wintypes.RECT(x, top, x + width, top + height)
+    props.opacity = max(0, min(255, int(opacity)))
+    props.fVisible = True
+    dwmapi.DwmUpdateThumbnailProperties(handle, ctypes.byref(props))
+    return width, height
+
+
+def thumbnail_fill(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Wie thumbnail_show, aber auch größer als das Original (Live-Bild): füllt das Rechteck seitenrichtig."""
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    left, top, right, bottom = rect
+    scale = min((right - left) / max(1, size.cx), (bottom - top) / max(1, size.cy))
+    width, height = round(size.cx * scale), round(size.cy * scale)
+    x, y = left + (right - left - width) // 2, top + (bottom - top - height) // 2
+    props = DWM_THUMBNAIL_PROPERTIES()
+    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+    props.rcDestination = wintypes.RECT(x, y, x + width, y + height)
     props.opacity = 255
     props.fVisible = True
     dwmapi.DwmUpdateThumbnailProperties(handle, ctypes.byref(props))
     return width, height
+
+
+def thumbnail_source_size(handle: int) -> tuple[int, int]:
+    size = wintypes.SIZE()
+    dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    return size.cx, size.cy
 
 
 def thumbnail_unregister(handle: int) -> None:
@@ -1219,7 +1485,35 @@ def foreground_title() -> str:
     return window_title(hwnd) if hwnd else ""
 
 
+ADMIN_PROMPT_CLASS = "$$$Secure UAP"  # Windows hängt noch "Dummy Window Class For Interim Dialog" an
+ASFW_ANY = 0xFFFFFFFF
+user32.AllowSetForegroundWindow.argtypes = (wintypes.DWORD,)
+
+
+def is_admin_prompt(hwnd: int) -> bool:
+    """Die wartende Administrator-Abfrage von Windows: das Schild-Symbol, das in der Taskleiste blinkt."""
+    return class_name(hwnd).startswith(ADMIN_PROMPT_CLASS)
+
+
+def open_admin_prompt(hwnd: int) -> None:
+    """Holt die wartende Abfrage nach vorn, zustimmen muss der Nutzer dort selbst.
+    Sie gehört dem System: Wiederherstellen und AttachThreadInput verbietet Windows uns. Deshalb derselbe Weg wie
+    bei Alt+Tab, und erst wenn der nicht ankommt, der direkte."""
+    user32.AllowSetForegroundWindow(ASFW_ANY)  # die Abfrage muss sich selbst nach vorn holen dürfen
+    send_keys(VK_DUMMY)
+    user32.SwitchToThisWindow(hwnd, True)
+    arrived = user32.GetForegroundWindow() == hwnd
+    if not arrived and user32.IsWindow(hwnd):
+        arrived = bool(user32.SetForegroundWindow(hwnd))
+    log.info("Admin-Abfrage angeklickt: vorn=%s, minimiert=%s", arrived, bool(user32.IsIconic(hwnd)))
+
+
 def activate_window(hwnd: int) -> None:
+    if is_admin_prompt(hwnd):
+        open_admin_prompt(hwnd)
+        return
+    if not responsive(hwnd):
+        return
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
     force_foreground(hwnd)
@@ -1232,7 +1526,7 @@ def activate_window(hwnd: int) -> None:
 def activate_for_drop(hwnd: int) -> None:
     """Holt ein Fenster nach vorn, während ein anderes Programm gerade etwas zieht (Hinhalten über der Taskbar).
     Ohne AttachThreadInput: Das koppelte PopWin an den Thread, der zieht, und der Drag könnte dabei abbrechen."""
-    if not user32.IsWindow(hwnd):
+    if not responsive(hwnd):
         return
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
@@ -1250,6 +1544,8 @@ def is_minimized(hwnd: int) -> bool:
 
 
 def minimize_window(hwnd: int) -> None:
+    if not responsive(hwnd):
+        return
     user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
 
 
@@ -1259,7 +1555,7 @@ def close_window(hwnd: int) -> None:
 
 def window_hicon(hwnd: int) -> int:
     result = ctypes.c_size_t(0)
-    for icon_type in (1, 0):  # ICON_BIG, ICON_SMALL
+    for icon_type in ((1, 0) if responsive(hwnd) else ()):  # ICON_BIG, ICON_SMALL; hängende Fenster nicht fragen
         if user32.SendMessageTimeoutW(hwnd, WM_GETICON, icon_type, 0, SMTO_ABORTIFHUNG, 25,
                                       ctypes.byref(result)) and result.value:
             return result.value
@@ -1412,9 +1708,43 @@ def redraw_wallpaper() -> None:
 
 def is_fullscreen_window(hwnd: int) -> bool:
     """Füllt dieses Fenster seinen Monitor genau aus (Spiel, Video, F11)? Der Desktop zählt nicht."""
-    if not hwnd or is_desktop_window(hwnd):
+    if not hwnd or is_desktop_window(hwnd) or _is_screen_tool(hwnd):
         return False
     return window_rect(hwnd) == window_monitor(hwnd)
+
+
+def looks_fullscreen(hwnd: int) -> bool:
+    """Für die Fenster-Regeln: Ist das ein Spiel oder Video im Vollbild, das PopWin nie verschieben darf?
+    Großzügiger als is_fullscreen_window: Geometry Dash ist 2 px zu schmal, und ein randloses Spiel, das schon
+    verschoben oder auf den Arbeitsbereich verkleinert wurde, bleibt trotzdem ein Spiel. Vorher hielt „nicht unter die
+    Leisten“ es für ein normales Fenster und schob es unter die Topbar."""
+    if not hwnd or is_desktop_window(hwnd) or _is_screen_tool(hwnd):
+        return False
+    monitor = window_monitor(hwnd)
+    if not monitor:
+        return False
+    return is_fullscreen_rect(window_rect(hwnd), monitor, bool(user32.IsZoomed(hwnd))) or displaced_fullscreen(hwnd, monitor)
+
+
+def is_borderless(hwnd: int) -> bool:
+    """Ohne Titelleiste und ohne Größenrahmen, wie randlose Spiele und Videos. Apps im Fenster haben mindestens eins."""
+    style = int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE))
+    return (style & WS_CAPTION) != WS_CAPTION and not style & WS_THICKFRAME
+
+
+def displaced_fullscreen(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
+    """Ein randloses Spiel, das nur wegen der Leisten nicht genau auf dem Monitor liegt: verschoben, oder von Windows
+    auf den Arbeitsbereich eingepasst. Mindestens so groß wie der Arbeitsbereich, höchstens so groß wie der Monitor."""
+    if not is_borderless(hwnd):
+        return False
+    rect, work = window_rect(hwnd), work_area_of(monitor)
+    s = FULLSCREEN_SLACK
+    inner = (monitor[0] + s, monitor[1] + s, monitor[2] - s, monitor[3] - s)
+    if not work or covers_monitor(rect, inner) or not contains_center(rect, monitor):
+        return False  # liegt schon richtig (auch 2 px zu schmal wie Geometry Dash)
+    width, height = rect[2] - rect[0], rect[3] - rect[1]
+    return (work[2] - work[0] - s <= width <= monitor[2] - monitor[0] + s
+            and work[3] - work[1] - s <= height <= monitor[3] - monitor[1] + s)
 
 
 def foreground_is_fullscreen() -> bool:
@@ -1451,6 +1781,15 @@ def watch_foreground(callback) -> int:
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
 
 
+user32.UnhookWinEvent.argtypes = (wintypes.HANDLE,)
+
+
+def unwatch(hook: int) -> None:
+    """Meldet einen Hook von watch_* wieder ab. Sonst riefe Windows ihn weiter auf, auch wenn sein Ziel längst weg ist."""
+    if hook:
+        user32.UnhookWinEvent(hook)
+
+
 EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE = 0x8001, 0x8002, 0x8003
 OBJID_WINDOW, CHILDID_SELF = 0, 0
 
@@ -1480,6 +1819,130 @@ def watch_window_changes(callback, known) -> int:
     _event_procs.append(proc)
     return int(user32.SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, None, proc, 0, 0,
                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+EVENT_SYSTEM_MOVESIZEEND = 0x000B
+
+
+def watch_new_windows(callback) -> int:
+    """Ruft `callback(hwnd)` im Hauptthread, sobald ein Hauptfenster sichtbar wird, das auf eine Taskleiste gehört."""
+    def on_event(_hook, event, hwnd, obj, child, _thread, _time):
+        try:
+            if int(obj) == OBJID_WINDOW and int(child) == CHILDID_SELF and hwnd \
+                    and user32.GetAncestor(hwnd, GA_ROOT) == hwnd and _is_task_window(int(hwnd)):
+                callback(int(hwnd))
+        except Exception:  # ein Fehler hier darf nie bis in Windows durchschlagen
+            log.exception("Neues Fenster")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+def watch_move_end(callback) -> int:
+    """Ruft `callback(hwnd)`, wenn jemand ein Fenster fertig verschoben oder in der Größe geändert hat."""
+    def on_event(_hook, _event, hwnd, _obj, _child, _thread, _time):
+        try:
+            if hwnd:
+                callback(int(hwnd))
+        except Exception:
+            log.exception("Fenster verschoben")
+
+    proc = WINEVENTPROC(on_event)
+    _event_procs.append(proc)
+    return int(user32.SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, None, proc, 0, 0,
+                                      WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) or 0)
+
+
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+
+def visible_rect(hwnd: int) -> tuple[int, int, int, int]:
+    """Das sichtbare Fenster ohne den unsichtbaren Rand zum Größeziehen, den GetWindowRect mitzählt."""
+    rect = wintypes.RECT()
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+        return rect.left, rect.top, rect.right, rect.bottom
+    return window_rect(hwnd)
+
+
+def work_area_of(monitor: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    """Der Arbeitsbereich (ohne Leisten) des Monitors mit diesem Rechteck."""
+    info = MONITORINFOEXW()
+    info.cbSize = ctypes.sizeof(info)
+    if user32.GetMonitorInfoW(user32.MonitorFromRect(ctypes.byref(wintypes.RECT(*monitor)), MONITOR_DEFAULTTONEAREST),
+                              ctypes.byref(info)):
+        r = info.rcWork
+        return r.left, r.top, r.right, r.bottom
+    return None
+
+
+def window_exe(hwnd: int) -> str:
+    """Das Programm hinter einem Fenster; bei Store-Apps das echte, nicht ApplicationFrameHost."""
+    pid = _pid(hwnd)
+    return _real_exe(hwnd, pid) if pid else ""
+
+
+def restore_window(hwnd: int) -> None:
+    """Aus maximiert oder minimiert zurück in die normale Größe, ohne den Fokus zu nehmen."""
+    if not responsive(hwnd):
+        return
+    user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+
+
+SW_SHOWNOACTIVATE_RESTORE = 4  # SW_SHOWNOACTIVATE
+
+
+def is_maximized(hwnd: int) -> bool:
+    return bool(user32.IsZoomed(hwnd))
+
+
+def own_window(hwnd: int) -> bool:
+    return _pid(hwnd) == os.getpid()
+
+
+WS_THICKFRAME, WS_MAXIMIZEBOX, WS_EX_DLGMODALFRAME = 0x40000, 0x10000, 0x1
+
+
+def window_shape(hwnd: int) -> tuple[bool, bool, bool]:
+    """(frei skalierbar, hat Maximieren-Knopf, ist ein Dialog). Dialoge wie die Ordneroptionen gehören zwar zum
+    Explorer, dürfen aber nie dessen Größe bekommen."""
+    style = int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE))
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    dialog = class_name(hwnd) == "#32770" or bool(ex & WS_EX_DLGMODALFRAME)
+    return bool(style & WS_THICKFRAME), bool(style & WS_MAXIMIZEBOX), dialog
+
+
+def has_caption(hwnd: int) -> bool:
+    """Hat das Fenster eine Titelleiste? Spiele und Videos im Vollbild haben keine, Apps im Fenster schon."""
+    return (int(user32.GetWindowLongPtrW(hwnd, GWL_STYLE)) & WS_CAPTION) == WS_CAPTION
+
+
+def normal_app_in_front(monitor: tuple[int, int, int, int]) -> bool:
+    """Liegt auf diesem Monitor eine normale App ganz oben (kein Vollbild, nicht PopWin)? Dann hat man das Spiel
+    verlassen, und die Leisten dürfen sich ihren Platz nehmen."""
+    found = [False]
+
+    def callback(candidate, _lparam):  # von oben nach unten
+        if not user32.IsWindowVisible(candidate) or user32.IsIconic(candidate) or _is_cloaked(candidate):
+            return True
+        if not _counts_for_fullscreen(candidate) or not _is_task_window(candidate) or is_overlay(candidate):
+            return True
+        if not contains_center(window_rect(candidate), monitor):
+            return True
+        found[0] = not _fills(candidate, monitor)
+        return False
+
+    user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return found[0]
+
+
+def fill_monitor(hwnd: int, monitor: tuple[int, int, int, int]) -> None:
+    """Setzt ein Fenster (das Spiel) wieder genau auf den Monitor, ohne es zu aktivieren oder umzusortieren."""
+    if not responsive(hwnd):
+        return
+    left, top, right, bottom = monitor
+    user32.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
 @functools.lru_cache(maxsize=256)  # die Taskbar fragt das bei jeder Aktualisierung, das Manifest ändert sich nie
@@ -1529,7 +1992,7 @@ def desktop_icon_positions() -> tuple[list[tuple[int, int]], tuple[int, int]]:
     """Ecke jedes Desktop-Symbols in Bildschirmpixeln, dazu die Rastergröße. Der Speicher muss im Explorer liegen,
     denn dort schreibt die Liste ihre Antwort hin."""
     icons = _desktop_icons_window()
-    if not icons:
+    if not icons or not responsive(icons):  # hängt der Explorer, warten die Abfragen unten ewig
         return [], (0, 0)
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(icons, ctypes.byref(pid))
@@ -1563,6 +2026,8 @@ def desktop_icon_positions() -> tuple[list[tuple[int, int]], tuple[int, int]]:
 
 def move_desktop_icon(index: int, x: int, y: int) -> None:
     icons = _desktop_icons_window()
+    if not icons or not responsive(icons):
+        return
     origin = wintypes.POINT(0, 0)
     user32.ClientToScreen(icons, ctypes.byref(origin))
     left, top = x - origin.x, y - origin.y
@@ -1629,6 +2094,36 @@ def _key_input(key: int, flags: int = 0) -> _Input:
     if key in _EXTENDED_VKS:
         flags |= KEYEVENTF_EXTENDEDKEY
     return _Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(key, 0, flags, 0, POPWIN_SYNTH_EXTRA_INFO)))
+
+
+KEYEVENTF_UNICODE = 0x0004
+
+
+def type_text(text: str) -> None:
+    """Tippt Text in das Fenster im Vordergrund, Zeichen für Zeichen als Unicode, so wie eine Tastatur.
+    Markiert wie send_internal_keys, damit PopWins eigener Tastatur-Hook die Eingabe durchlässt."""
+    events = []
+    for char in text.replace("\r\n", "\n"):
+        if char == "\n":
+            events += [_key_input(0x0D), _key_input(0x0D, KEYEVENTF_KEYUP)]
+            continue
+        for unit in _utf16_units(char):
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                events.append(_Input(INPUT_KEYBOARD, _InputUnion(ki=_KeyInput(0, unit, flags, 0, POPWIN_SYNTH_EXTRA_INFO))))
+    if events:
+        array = (_Input * len(events))(*events)
+        user32.SendInput(len(events), array, ctypes.sizeof(_Input))
+
+
+def _utf16_units(char: str) -> list[int]:
+    """Zeichen außerhalb der Grundebene (Emoji) brauchen zwei UTF-16-Einheiten."""
+    data = char.encode("utf-16-le")
+    return [int.from_bytes(data[index:index + 2], "little") for index in range(0, len(data), 2)]
+
+
+def modifiers_down() -> bool:
+    """Hält jemand noch Strg, Alt, Umschalt oder Windows gedrückt? Dann würde getippter Text zu Kürzeln."""
+    return any(user32.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C))
 
 
 def send_internal_keys(*keys: int) -> None:
@@ -1864,7 +2359,78 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     return rect.left, rect.top, rect.right, rect.bottom
 
 
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN = 76, 77, 78
+WPF_RESTORETOMAXIMIZED = 2
+PARK_VISIBLE = 1  # so viele Pixel bleiben sichtbar: ganz verdeckte Fenster zeichnen manche Apps (Browser) nicht mehr
+
+
+def park_spot(monitors: list[tuple[int, int, int, int]], top: int) -> tuple[int | None, int]:
+    """Wohin ein geparktes Fenster kommt: an den rechten Rand des am weitesten rechts liegenden Bildschirms, so dass nur
+    PARK_VISIBLE Pixel im Bild bleiben, in der Höhe innerhalb dieses Bildschirms."""
+    if not monitors:
+        return None, top
+    left, mon_top, right, bottom = max(monitors, key=lambda rect: (rect[2], -rect[1]))
+    return right - PARK_VISIBLE, max(mon_top, min(top, bottom - 120))
+
+
+def park_size(maximized: bool, rect: tuple[int, int, int, int],
+              work: tuple[int, int, int, int] | None) -> tuple[int, int]:
+    """Größe des geparkten Fensters: war es maximiert, so groß wie der Arbeitsbereich seines Bildschirms (sonst bräche
+    die App ihre Ansicht für die kleinere Normalgröße neu um und das Live-Bild sähe anders aus), sonst wie bisher."""
+    if maximized and work:
+        return work[2] - work[0], work[3] - work[1]
+    return rect[2] - rect[0], rect[3] - rect[1]
+
+
+def park_window(hwnd: int) -> dict | None:
+    """Statt minimieren: Fenster wiederherstellen und bis auf einen schmalen Streifen rechts aus dem Bild schieben, ganz
+    nach hinten. So zeichnet es weiter, und sein Live-Bild läuft. Liefert, was park zurück braucht."""
+    if not responsive(hwnd):
+        return None
+    try:
+        placement = WINDOWPLACEMENT()
+        placement.length = ctypes.sizeof(placement)
+        known = bool(user32.GetWindowPlacement(hwnd, ctypes.byref(placement)))
+        iconic = bool(user32.IsIconic(hwnd))
+        # Minimiert aus dem Vollbild: Windows würde maximiert wiederherstellen, dann ließe es sich nicht verschieben
+        maximized = bool(user32.IsZoomed(hwnd)) or (iconic and known and bool(placement.flags & WPF_RESTORETOMAXIMIZED))
+        work = window_work_area(hwnd) if maximized else None  # vor dem Wiederherstellen: Bildschirm, auf dem es maximiert war
+        if iconic or maximized:
+            if known:  # normal und ohne Aktivieren zurück auf die gemerkte Normalposition
+                placement.showCmd = SW_SHOWNOACTIVATE_RESTORE
+                placement.flags &= ~WPF_RESTORETOMAXIMIZED
+                user32.SetWindowPlacement(hwnd, ctypes.byref(placement))
+            if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE_RESTORE)
+        left, top, right, bottom = window_rect(hwnd)
+        x, y = park_spot(monitor_rects(), top)
+        if x is None:
+            x = user32.GetSystemMetrics(SM_XVIRTUALSCREEN) + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) - PARK_VISIBLE
+        # Ganz oben in der Z-Reihenfolge: Chromium-Apps (Discord, Spotify, Browser) hören auf zu zeichnen, sobald ein
+        # anderes Fenster ihren letzten sichtbaren Streifen verdeckt, und das Live-Bild fröre ein.
+        width, height = park_size(maximized, (left, top, right, bottom), work)
+        user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE)
+        return {"hwnd": hwnd, "rect": [left, top, right, bottom], "maximized": maximized}
+    except OSError:
+        return None
+
+
+def unpark_window(parked: dict, activate: bool = True) -> None:
+    """Fenster an seinen alten Platz zurück; war es maximiert, wieder maximiert."""
+    hwnd = int(parked.get("hwnd") or 0)
+    if not responsive(hwnd):
+        return
+    left, top, right, bottom = parked.get("rect") or window_rect(hwnd)
+    user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), left, top, right - left, bottom - top, SWP_NOACTIVATE)
+    if parked.get("maximized"):
+        user32.ShowWindow(hwnd, SW_MAXIMIZE)
+    if activate:
+        activate_window(hwnd)
+
+
 def move_window(hwnd: int, x: int, y: int) -> None:
+    if not responsive(hwnd):
+        return
     user32.SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 
 
@@ -1979,6 +2545,37 @@ def set_open_with(enabled: bool, program: str, arguments: str, icon: str) -> Non
                     winreg.DeleteValue(key, _OPEN_WITH_ID)
                 except OSError:
                     pass
+
+
+_PACKAGE_ID = "PopWin.Package"
+
+
+def register_package_type(program: str, arguments: str, icon: str) -> None:
+    """.popwinpkg-Dateien per Doppelklick importieren, mit PopWin-Logo. Nur für diesen Benutzer (HKCU), ohne
+    Adminrechte. Hat sich etwas geändert, erfährt der Explorer es sofort (Symbole ohne Neuanmeldung)."""
+    root = rf"Software\Classes\{_PACKAGE_ID}"
+    from core.paths import PACKAGE_FLAG
+    command = f'"{program}" {arguments} {PACKAGE_FLAG} "%1"'.replace("  ", " ")
+    wanted = {r"Software\Classes\.popwinpkg": _PACKAGE_ID, root: "PopWin-Paket", root + r"\DefaultIcon": icon,
+              root + r"\shell\open\command": command}
+    changed = False
+    try:
+        for path, value in wanted.items():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                    if winreg.QueryValueEx(key, "")[0] == value:
+                        continue
+            except OSError:
+                pass
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+            changed = True
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.popwinpkg\OpenWithProgids") as key:
+            winreg.SetValueEx(key, _PACKAGE_ID, 0, winreg.REG_NONE, b"")  # auch unter „Öffnen mit“
+        if changed:
+            shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED: Explorer lädt Symbole neu
+    except OSError as exc:
+        log.debug("Dateityp .popwinpkg nicht eingetragen: %s", exc)
 
 
 class MENUITEMINFOW(ctypes.Structure):
@@ -2490,3 +3087,120 @@ user32.GetKeyboardLayoutList.restype = ctypes.c_int
 def keyboard_language_count() -> int:
     """Wie viele Tastatur-Layouts installiert sind; mit nur einem gibt es nichts umzuschalten."""
     return int(user32.GetKeyboardLayoutList(0, None))
+
+
+# --- Spiele, die die Maus fangen: Live-Bild durchklickbar oder Klicks an die App im Bild ----------------------
+class CURSORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hCursor", wintypes.HANDLE),
+                ("ptScreenPos", wintypes.POINT)]
+
+
+CURSOR_SHOWING = 0x1
+SM_XVIRTUALSCREEN_, SM_YVIRTUALSCREEN_, SM_CXVIRTUALSCREEN_, SM_CYVIRTUALSCREEN_ = 76, 77, 78, 79
+WS_EX_NOACTIVATE_STYLE = 0x08000000
+LWA_ALPHA_ = 0x2
+CWP_SKIP = 0x1 | 0x2 | 0x4  # CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT
+user32.GetClipCursor.argtypes = (ctypes.POINTER(wintypes.RECT),)
+user32.GetCursorInfo.argtypes = (ctypes.POINTER(CURSORINFO),)
+user32.SetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.SetLayeredWindowAttributes.argtypes = (wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD)
+user32.ScreenToClient.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
+user32.ChildWindowFromPointEx.argtypes = (wintypes.HWND, wintypes.POINT, wintypes.UINT)
+user32.ChildWindowFromPointEx.restype = wintypes.HWND
+
+
+def cursor_captured() -> bool:
+    """Hat ein Programm die Maus gefangen? Entweder auf einen Bereich eingesperrt (ClipCursor, kleiner als alle
+    Bildschirme zusammen) oder unsichtbar gemacht (Shooter wie Valorant drehen dann nur noch die Kamera).
+    Liegt die Maus gerade über einem PopWin-Fenster, zeigt Windows dessen Zeiger: Das wertet der Aufrufer selbst aus."""
+    clip = wintypes.RECT()
+    if user32.GetClipCursor(ctypes.byref(clip)):
+        left, top = user32.GetSystemMetrics(SM_XVIRTUALSCREEN_), user32.GetSystemMetrics(SM_YVIRTUALSCREEN_)
+        right = left + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN_)
+        bottom = top + user32.GetSystemMetrics(SM_CYVIRTUALSCREEN_)
+        if clip.left > left or clip.top > top or clip.right < right or clip.bottom < bottom:
+            return True
+    info = CURSORINFO()
+    info.cbSize = ctypes.sizeof(info)
+    return bool(user32.GetCursorInfo(ctypes.byref(info))) and not info.flags & CURSOR_SHOWING
+
+
+def cursor_over_own_window() -> bool:
+    """Liegt die Maus über einem Fenster von PopWin selbst (dann zeigt Windows unseren Zeiger, nicht den des Spiels)?"""
+    point = wintypes.POINT()
+    if not user32.GetCursorPos(ctypes.byref(point)):
+        return False
+    hwnd = user32.WindowFromPoint(point)
+    return bool(hwnd) and _pid(hwnd) == os.getpid()
+
+
+def set_click_through(hwnd: int, on: bool) -> None:
+    """Klicks gehen durch das Fenster hindurch ins Programm darunter. Windows verlangt dafür ein „layered“ Fenster;
+    mit voller Deckkraft sieht es gleich aus. Qt nimmt „layered“ beim Ein- und Ausblenden wieder weg: deshalb ruft
+    das Live-Bild das in seinem Takt erneut, es ändert nur etwas, wenn der Stil fehlt."""
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    if on:
+        wanted = ex | WS_EX_LAYERED_STYLE | WS_EX_TRANSPARENT_STYLE
+        if wanted != ex:
+            user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted)
+            if not ex & WS_EX_LAYERED_STYLE:
+                user32.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA_)
+    elif ex & WS_EX_TRANSPARENT_STYLE:
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT_STYLE)
+
+
+def set_no_activate(hwnd: int, on: bool) -> None:
+    """Ein Klick ins Fenster holt es nicht nach vorn: Das Spiel behält den Fokus."""
+    ex = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
+    wanted = ex | WS_EX_NOACTIVATE_STYLE if on else ex & ~WS_EX_NOACTIVATE_STYLE
+    if wanted != ex:
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted)
+
+
+WM_MOUSEMOVE_, WM_MOUSEWHEEL_ = 0x0200, 0x020A
+MOUSE_MESSAGES = {"left": (0x0201, 0x0202, 0x0203, 0x0001), "right": (0x0204, 0x0205, 0x0206, 0x0002),
+                  "middle": (0x0207, 0x0208, 0x0209, 0x0010)}  # Drücken, Loslassen, Doppelklick, MK_-Taste
+
+
+def _lparam(x: int, y: int) -> int:
+    return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+
+
+def _target_at(hwnd: int, screen_x: int, screen_y: int) -> tuple[int, int, int]:
+    """Das innerste Kindfenster an einem Bildschirmpunkt der App und der Punkt in seinen Koordinaten."""
+    target = hwnd
+    for _ in range(16):
+        point = wintypes.POINT(screen_x, screen_y)
+        user32.ScreenToClient(target, ctypes.byref(point))
+        child = user32.ChildWindowFromPointEx(target, point, CWP_SKIP)
+        if not child or child == target:
+            return target, point.x, point.y
+        target = child
+    point = wintypes.POINT(screen_x, screen_y)
+    user32.ScreenToClient(target, ctypes.byref(point))
+    return target, point.x, point.y
+
+
+def forward_click(hwnd: int, fx: float, fy: float, button: str = "left", double: bool = False) -> bool:
+    """Klick an die App selbst schicken, ohne sie nach vorn zu holen: `fx`/`fy` ist die Stelle im Live-Bild (0..1),
+    das Bild zeigt das ganze Fenster. Klappt bei klassischen Fenstern sicher; Apps, die nur echte Eingaben lesen
+    (manche Spiele, Teile von Browsern), können den Klick ignorieren."""
+    left, top, right, bottom = window_rect(hwnd)
+    x = left + round(max(0.0, min(1.0, fx)) * (right - left - 1))
+    y = top + round(max(0.0, min(1.0, fy)) * (bottom - top - 1))
+    target, cx, cy = _target_at(hwnd, x, y)
+    down, up, dbl, key = MOUSE_MESSAGES.get(button, MOUSE_MESSAGES["left"])
+    where = _lparam(cx, cy)
+    ok = bool(user32.PostMessageW(target, WM_MOUSEMOVE_, 0, where))
+    ok = bool(user32.PostMessageW(target, dbl if double else down, key, where)) and ok
+    return bool(user32.PostMessageW(target, up, 0, where)) and ok
+
+
+def forward_wheel(hwnd: int, fx: float, fy: float, delta: int) -> bool:
+    """Mausrad an die App im Bild (Scrollen in Discord, Spotify …)."""
+    left, top, right, bottom = window_rect(hwnd)
+    x = left + round(max(0.0, min(1.0, fx)) * (right - left - 1))
+    y = top + round(max(0.0, min(1.0, fy)) * (bottom - top - 1))
+    target, _cx, _cy = _target_at(hwnd, x, y)
+    return bool(user32.PostMessageW(target, WM_MOUSEWHEEL_, (delta & 0xFFFF) << 16, _lparam(x, y)))

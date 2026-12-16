@@ -1,8 +1,9 @@
 """Steuerung des nativ in PopWin integrierten Nova-Chats.
 
 Nova läuft direkt im selben Prozess als nativer PySide6-Bestandteil von PopWin
-und benötigt außer dem Gemini-API-Key keine externen Laufzeitkomponenten;
-fehlt der Key, weist der Chat direkt darauf hin.
+und benötigt außer dem API-Key des gewählten Anbieters (Gemini, OpenAI, Claude … siehe core/ai_providers.py)
+keine externen Laufzeitkomponenten; fehlt der Key, weist der Chat direkt darauf hin. Stimme, Gemini Live und das
+Schachbrett-Lesen laufen immer über Gemini.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from datetime import datetime
 import shiboken6
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
-from core import ai_actions, nova_brain, nova_tools
+from core import ai_actions, ai_providers, nova_brain, nova_tools
 from core.nova_artifacts import ArtifactStore
 from core.nova_watch import ArtifactWatcher
 from core.gemini_client import client_for, friendly_error, should_try_next
@@ -37,8 +38,65 @@ SENTENCE_END = re.compile(r"[.!?…:]+[\"')\]]*\s|\n+")
 PAUSE = re.compile(r"[,;]\s|\s-\s")
 
 
+class Summarizer(QThread):
+    """Fasst im Hintergrund den älteren Teil eines Chats zusammen. `done(chat_id, bis, text)`; leer bei Fehler."""
+    done = Signal(str, int, str)
+
+    def __init__(self, key: str, models: list[str], prompt: str, chat_id: str, end: int, parent=None,
+                 system: str = "", provider=None):
+        super().__init__(parent)
+        self.key, self.models, self.prompt, self.chat_id, self.end = key, models, prompt, chat_id, end
+        self.system = system  # leer: zusammenfassen; sonst etwa: Titel für den Chat ausdenken
+        self.provider = provider
+
+    def run(self) -> None:
+        try:
+            from core.gemini_client import generate
+            text, _model = generate(self.key, self.models, self.prompt, self.system or SUMMARY_PROMPT, self.provider)
+        except Exception as exc:  # ohne Zusammenfassung kürzt Nova wie bisher einfach von vorn
+            log.info("Chat nicht zusammengefasst: %s", exc)
+            text = ""
+        self.done.emit(self.chat_id, self.end, text or "")
+
+
 def is_key_error(message: str) -> bool:
     return "API-Key ist ungültig" in message
+
+
+SUMMARY_SLACK = 10  # so viele Nachrichten über der Grenze, bevor Nova zusammenfasst
+SUMMARY_MARK = "[Zusammenfassung des bisherigen Chats]"
+SUMMARY_PROMPT = (
+    "Fasse das folgende Gespräch zwischen dem Host und dir (Nova) knapp auf Deutsch zusammen, höchstens 200 Wörter. "
+    "Behalte Fakten über den Host, Entscheidungen, Ergebnisse und offene Aufgaben; lass Höflichkeiten weg. "
+    "Schreibe nur die Zusammenfassung.")
+TITLE_PROMPT = (
+    "Gib diesem Chat einen kurzen, treffenden und gern etwas besonderen Namen für die Verlaufsliste: 2 bis 5 Wörter, "
+    "in der Sprache des Gesprächs, gern mit einem passenden Emoji vorn. Schreibe nur den Namen, ohne Anführungszeichen.")
+
+
+def summary_plan(messages: list[dict], summarized: int, limit: int) -> tuple[int, int] | None:
+    """Welche Nachrichten (von, bis) jetzt in die Zusammenfassung wandern, oder None. Die neuere Hälfte der Grenze
+    bleibt wörtlich; das Ende liegt vor einer Nachricht des Hosts, damit Nova danach mit seiner Frage weitermacht."""
+    if len(messages) - summarized <= limit + SUMMARY_SLACK:
+        return None
+    end = len(messages) - limit // 2
+    while end > summarized and messages[end]["role"] != "user":
+        end -= 1
+    return (summarized, end) if end > summarized else None
+
+
+def history_entries(messages: list[dict], summary: str, summarized: int) -> list[tuple[str, str]]:
+    """(Rolle, Text) für die KI: erst die Zusammenfassung des älteren Teils, dann die neueren Nachrichten wörtlich."""
+    entries = []
+    if summary:
+        entries += [("user", f"{SUMMARY_MARK}\n{summary}"), ("model", "Verstanden, ich kenne den bisherigen Verlauf.")]
+        messages = messages[summarized:]
+    entries += [("user" if message["role"] == "user" else "model", message["text"]) for message in messages]
+    return entries
+
+
+def has_summary(contents: list) -> bool:
+    return bool(contents) and any((part.text or "").startswith(SUMMARY_MARK) for part in contents[0].parts)
 
 
 def trim_history(contents: list, limit: int) -> list:
@@ -71,6 +129,7 @@ class NovaTurn(QThread):
         self.nova = nova
         self.key = key
         self.contents = contents
+        self.provider = nova.provider()
         self.cancelled = False
         self.discarded = False  # der Chat wurde geleert, nichts davon soll mehr erscheinen
         self.answer = ""
@@ -95,16 +154,21 @@ class NovaTurn(QThread):
             log.warning("Nova: %s", str(exc)[:200])
             self.failed.emit(friendly_error(exc))
 
-    def _settings(self):
-        from google.genai import types
+    def _system(self) -> str:
         nova = self.nova
         allowed = nova.ctx.config.get("nova")
-        return types.GenerateContentConfig(
-            system_instruction=nova_brain.system_prompt(nova.memory.as_prompt() if allowed["allow_memory"] else "", datetime.now(),
-                                                        nova.artifacts.as_prompt()),
-            tools=nova_tools.declarations(allowed))
+        return nova_brain.system_prompt(nova.memory.as_prompt() if allowed["allow_memory"] else "", datetime.now(),
+                                        nova.artifacts.as_prompt(), nova_brain.active_persona(allowed))
+
+    def _settings(self):
+        from google.genai import types
+        return types.GenerateContentConfig(system_instruction=self._system(),
+                                           tools=nova_tools.declarations(self.nova.ctx.config.get("nova")))
 
     def _converse(self) -> None:
+        if self.provider.api != "gemini":
+            self._converse_other()
+            return
         from google.genai import types
         client = client_for(self.key)
         settings = self._settings()
@@ -124,6 +188,52 @@ class NovaTurn(QThread):
             if self.cancelled:
                 return
         self.failed.emit("Das waren zu viele Schritte auf einmal. Ich habe hier angehalten.")
+
+    def _converse_other(self) -> None:
+        """Dasselbe Gespräch mit OpenAI, Claude, Grok und Co.: Der Verlauf bleibt im Gemini-Format, die Anfrage
+        übersetzt ai_providers.ChatSession."""
+        from google.genai import types
+        session = ai_providers.ChatSession(self.provider, self.key, self._system(),
+                                           nova_tools.declarations(self.nova.ctx.config.get("nova")), self.contents)
+        models = self.nova.models()
+        for _step in range(MAX_STEPS):
+            reply, models = self._answer_other(session, models)
+            if self.cancelled:
+                return
+            if not reply.text and not reply.calls:
+                self.failed.emit("Darauf kam keine Antwort. Versuch es bitte noch einmal.")
+                return
+            parts = [types.Part(text=reply.text)] if reply.text else []
+            parts += [types.Part(function_call=types.FunctionCall(id=call.id, name=call.name, args=call.args))
+                      for call in reply.calls]
+            self.contents.append(types.Content(role="model", parts=parts))
+            session.add_reply(reply)
+            if not reply.calls:
+                return
+            results = [part for call in reply.calls for part in self._use_tool(call)]
+            self.contents.append(types.Content(role="user", parts=results))
+            session.add_results(results)
+            if self.cancelled:
+                return
+        self.failed.emit("Das waren zu viele Schritte auf einmal. Ich habe hier angehalten.")
+
+    def _answer_other(self, session, models: list[str]):
+        last: Exception | None = None
+        for index, model in enumerate(models):
+            started = []
+
+            def show(chunk: str) -> None:
+                started.append(True)
+                self.answer += chunk
+                self.text.emit(chunk)
+            try:
+                return session.ask(model, show, lambda: self.cancelled), models[index:]
+            except Exception as exc:
+                last = exc
+                log.info("Nova: %s-Modell %s fällt aus: %s", self.provider.name, model, str(exc)[:160])
+                if started or not should_try_next(exc):
+                    break
+        raise last or RuntimeError("Keine Modelle eingestellt")
 
     def _answer(self, client, settings, models: list[str]) -> tuple[list, list[str]]:
         """Liefert die Antwort und die Kette ab dem Modell, das geantwortet hat: Es bleibt für den Rest der Nachricht."""
@@ -169,6 +279,9 @@ class NovaTurn(QThread):
     def _use_tool(self, call) -> list:
         from google.genai import types
         name, arguments = call.name, dict(call.args or {})
+        if "_invalid" in arguments:  # die Argumente kamen kaputt an: nichts ausführen, Nova soll es neu versuchen
+            return [types.Part(function_response=types.FunctionResponse(
+                id=call.id, name=name, response={"ok": False, "result": arguments["_invalid"]}))]
         toolbox = self.nova.toolbox
         settings = self.nova.ctx.config.get("nova")
         tool = nova_tools.BY_NAME.get(name)
@@ -342,6 +455,8 @@ class NovaController(QObject):
     user_message = Signal(str)
     finished = Signal()
     cleared = Signal()
+    history_changed = Signal()  # Chats im Verlauf neu, gelöscht, umbenannt oder angeheftet
+    summary_changed = Signal()
     artifacts_changed = Signal()
     notice = Signal(str, str, str)  # Titel, Meldung, Kennung des Artefakts
     connection_wanted = Signal(str)  # Nova bittet den Host, die Keys einer Verbindung einzutragen
@@ -349,12 +464,14 @@ class NovaController(QObject):
     stage = Signal(str)
     listening = Signal(bool)
     _main_call = Signal(object)
+    persona_changed = Signal()  # andere KI-Persönlichkeit: Name oben im Panel, Farbe, Stimme
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self.memory = Memory(NOVA_DATA / "memory.json", nova_brain.OLD_MEMORY)
         self.log = ChatLog(NOVA_DATA / "chat.json")
+        self.log.persona = self.persona()["id"]
         self.artifacts = ArtifactStore()
         self.toolbox = nova_tools.Toolbox(ctx, self.memory, self._on_main, self.artifacts, self.artifacts_changed.emit)
         self.toolbox.on_connection = self.connection_wanted.emit
@@ -382,15 +499,27 @@ class NovaController(QObject):
     def toggle(self) -> None:
         self.ctx.nova_panel.toggle()
 
-    def api_key(self) -> str:
-        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden."""
+    def provider(self) -> ai_providers.Provider:
+        """Wer Nova antwortet: Gemini oder ein anderer Anbieter aus den Einstellungen (KI & Modelle)."""
+        return ai_providers.chosen(self.ctx.config, "nova")
+
+    def gemini_key(self) -> str:
+        """Ihr eigener Key oder der von PopWin: Auf einem neuen PC reicht einer von beiden. Stimme und Schach brauchen ihn."""
         return self.ctx.config.api_key(NOVA_KEY) or self.ctx.config.api_key()
 
+    def api_key(self) -> str:
+        provider = self.provider()
+        return self.gemini_key() if provider.api == "gemini" else ai_providers.key_for(self.ctx.config, provider)
+
     def save_key(self, key: str) -> bool:
-        return self.ctx.config.set_api_key(key.strip(), NOVA_KEY)
+        provider = self.provider()
+        return self.ctx.config.set_api_key(key.strip(), NOVA_KEY if provider.api == "gemini" else provider.key_user)
 
     def models(self) -> list[str]:
-        return [model.strip() for model in self.ctx.config.get("nova.models").split(",") if model.strip()]
+        return ai_providers.models_for(self.ctx.config, self.provider(), "nova")
+
+    def gemini_models(self) -> list[str]:
+        return ai_providers.models_for(self.ctx.config, ai_providers.provider(ai_providers.GEMINI), "nova")
 
     def _on_main(self, function):
         holder: list = []
@@ -403,13 +532,21 @@ class NovaController(QObject):
     def _run_on_main(self, call) -> None:
         call()
 
+    def history_limit(self) -> int:
+        return HISTORY_LIMITS.get(self.ctx.config.get("nova.economy"), HISTORY_LIMITS["sparsam"])
+
     def _history(self) -> list:
         from google.genai import types
-        if self.contents is None:  # nach einem Neustart kennt Nova den sichtbaren Chat wieder
-            self.contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part(text=m["text"])])
-                             for m in self.log.messages]
-        limit = HISTORY_LIMITS.get(self.ctx.config.get("nova.economy"), HISTORY_LIMITS["sparsam"])
-        self.contents = trim_history(self.contents, limit)
+        if self.contents is None:  # nach einem Neustart oder Chatwechsel kennt Nova den sichtbaren Chat wieder
+            chat = self.log.chat
+            self.contents = [types.Content(role=role, parts=[types.Part(text=text)])
+                             for role, text in history_entries(chat["messages"], chat.get("summary", ""),
+                                                               chat.get("summarized", 0))]
+        limit = self.history_limit()
+        if has_summary(self.contents):  # die Zusammenfassung bleibt vorn, gekürzt wird nur dahinter
+            self.contents = self.contents[:2] + trim_history(self.contents[2:], limit)
+        else:
+            self.contents = trim_history(self.contents, limit)
         return self.contents
 
     def ask(self, text: str) -> None:
@@ -441,8 +578,8 @@ class NovaController(QObject):
             return
         turn = NovaTurn(self, key, contents)
         self._silence()
-        if self.ctx.config.get("nova.speak"):
-            self.speech = LiveSpeech(key, self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
+        if self.ctx.config.get("nova.speak") and self.gemini_key():  # vorgelesen wird immer mit Gemini
+            self.speech = LiveSpeech(self.gemini_key(), self, self.ctx.config.get("nova.voice"), self.ctx.config.get("nova.voice_style"))
             self.speech.finished.connect(self.speech.deleteLater)
             turn.text.connect(self.speech.feed)
             self.speech.start()
@@ -450,7 +587,7 @@ class NovaController(QObject):
 
     def live_wanted(self) -> bool:
         settings = self.ctx.config.get("nova")
-        return bool(settings["speak"]) and settings["speak_engine"] == "live"
+        return bool(settings["speak"]) and settings["speak_engine"] == "live" and self.provider().api == "gemini"
 
     def _begin(self, turn: NovaTurn) -> None:
         turn.text.connect(self.text)
@@ -473,7 +610,10 @@ class NovaController(QObject):
             return
         if self.busy:
             return
-        key = self.api_key()
+        key = self.gemini_key()
+        if not key and self.provider().api != "gemini":
+            self.failed.emit("Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.")
+            return
         if not key:
             self.ctx.nova_panel.ask_for_key("")
             return
@@ -504,6 +644,8 @@ class NovaController(QObject):
             turn.contents.append(types.Content(role="model", parts=[types.Part(text=turn.answer.strip())]))
         if turn.answer.strip() and not turn.discarded:
             self.log.add("nova", turn.answer.strip())
+            self._summarize_later()
+            self._name_later()
         if self._speaking():
             self.speech.finish()
         turn.deleteLater()
@@ -519,7 +661,56 @@ class NovaController(QObject):
         if self._speaking():
             self.speech.stop()
 
-    def new_chat(self) -> None:
+    # --- Langer Chat: älteren Teil zusammenfassen --------------------------------------
+    def _summarize_later(self) -> None:
+        """Nach einer Antwort im Hintergrund: Ist der Chat zu lang geworden, fasst Nova den älteren Teil zusammen."""
+        if not self.ctx.config.get("nova.summarize", True) or getattr(self, "_summarizer", None) is not None:
+            return
+        chat = self.log.chat
+        plan = summary_plan(chat["messages"], chat.get("summarized", 0), self.history_limit())
+        key = self.api_key()
+        if plan is None or not key:
+            return
+        start, end = plan
+        lines = [f"{'Host' if m['role'] == 'user' else 'Nova'}: {m['text']}" for m in chat["messages"][start:end]]
+        before = chat.get("summary", "")
+        prompt = (f"Bisherige Zusammenfassung:\n{before}\n\n" if before else "") + "Neue Nachrichten:\n" + "\n".join(lines)
+        worker = self._summarizer = Summarizer(key, self.models(), prompt, chat["id"], end, self, provider=self.provider())
+        worker.done.connect(self._summarized)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _name_later(self) -> None:
+        """Nach der ersten Antwort: Die KI denkt sich einen Namen für den Chat im Verlauf aus (von Hand umbenannt
+        bleibt es dabei)."""
+        chat = self.log.chat
+        key = self.api_key()
+        if not key or getattr(self, "_namer", None) is not None or not self.log.needs_name(chat["id"]):
+            return
+        speaker = self.persona()["name"]
+        lines = [f"{'Host' if m['role'] == 'user' else speaker}: {m['text'][:600]}" for m in chat["messages"][:4]]
+        worker = self._namer = Summarizer(key, self.models(), "\n".join(lines), chat["id"], 0, self, TITLE_PROMPT,
+                                          self.provider())
+        worker.done.connect(self._named)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _named(self, chat_id: str, _end: int, text: str) -> None:
+        self._namer = None
+        if self.log.auto_name(chat_id, text):
+            self.history_changed.emit()
+
+    def _summarized(self, chat_id: str, end: int, text: str) -> None:
+        self._summarizer = None
+        if not text or chat_id != self.log.active_id:  # inzwischen anderer Chat: nichts überschreiben
+            return
+        self.log.set_summary(text.strip(), end)
+        if not self.busy:
+            self.contents = None  # beim nächsten Mal mit Zusammenfassung neu aufbauen
+        self.summary_changed.emit()
+
+    # --- Chats ---------------------------------------------------------------------------
+    def _drop_turn(self) -> None:
         self.cancel()
         turn = self.turn
         if turn:
@@ -532,8 +723,64 @@ class NovaController(QObject):
                     getattr(turn, name).disconnect(getattr(self, name))
         self.contents = None
         self.allowed_now.clear()
-        self.log.clear()
+
+    # --- Persönlichkeiten ----------------------------------------------------------------
+    def persona(self) -> dict:
+        return nova_brain.active_persona(self.ctx.config.get("nova"))
+
+    def personas(self) -> list[dict]:
+        return nova_brain.all_personas(self.ctx.config.get("nova"))
+
+    def switch_persona(self, persona_id: str) -> dict:
+        """Andere Persönlichkeit; gilt ab der nächsten Antwort. Gedächtnis und Verlauf bleiben gemeinsam."""
+        if persona_id != self.persona()["id"]:
+            for field, value in nova_brain.persona_switch(self.ctx.config.get("nova"), persona_id).items():
+                self.ctx.config.set(f"nova.{field}", value)
+        persona = self.persona()
+        self.log.persona = persona["id"]
+        self.persona_changed.emit()
+        return persona
+
+    def new_chat(self) -> None:
+        """Plus: neuer Chat, der bisherige bleibt im Verlauf."""
+        self._drop_turn()
+        self.log.new()
         self.cleared.emit()
+        self.history_changed.emit()
+
+    def open_chat(self, chat_id: str) -> None:
+        """Einen Chat aus dem Verlauf wieder öffnen und darin weiterschreiben."""
+        if chat_id == self.log.active_id:
+            return
+        self._drop_turn()
+        self.log.open(chat_id)
+        self.cleared.emit()
+        self.history_changed.emit()
+
+    def rename_chat(self, chat_id: str, title: str) -> None:
+        self.log.rename(chat_id, title)
+        self.history_changed.emit()
+
+    def pin_chat(self, chat_id: str, pinned: bool) -> None:
+        self.log.pin(chat_id, pinned)
+        self.history_changed.emit()
+
+    def delete_chat(self, chat_id: str) -> None:
+        """Einen Chat löschen; war es der offene, beginnt ein neuer."""
+        if chat_id == self.log.active_id:
+            self._drop_turn()
+            self.log.delete(chat_id)
+            self.cleared.emit()
+        else:
+            self.log.delete(chat_id)
+        self.history_changed.emit()
+
+    def forget_all_chats(self) -> None:
+        """Datenschutz: alle Chats löschen."""
+        self._drop_turn()
+        self.log.delete_all()
+        self.cleared.emit()
+        self.history_changed.emit()
 
     @property
     def connections(self):

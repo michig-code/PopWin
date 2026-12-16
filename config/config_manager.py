@@ -12,11 +12,23 @@ from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
+from core.ai_providers import default_models as _ai_models
 from core.paths import DATA_DIR
 
 log = logging.getLogger(__name__)
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
+UI_SCALE_RANGE = (75, 200)
+
+
+def read_ui_scale(path: Path = SETTINGS_PATH) -> int:
+    """Größe der Oberfläche in Prozent, direkt aus settings.json: Sie muss feststehen, bevor es die Qt-App gibt."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8")).get("ui_scale", 100)
+        value = int(value)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 100
+    return min(UI_SCALE_RANGE[1], max(UI_SCALE_RANGE[0], value))
 KEYRING_SERVICE = "PopWin"
 KEYRING_USER = "gemini_api_key"
 DEFAULT_DEBOUNCE_MS = 300
@@ -41,6 +53,25 @@ REMOVED_THEMES = {"tiles_glass": "tiles_obsidian", "tiles_nova": "tiles_obsidian
                   "glass_emerald": "glass_clear", "glass_prism": "glass_clear", "glass_liquid": "liquid_glass"}
 
 
+GEMINI_DEFAULT = "gemini-3.5-flash-lite"
+GEMINI_CHAINS = (("launcher", "search_models"), ("launcher", "repair_models"), ("nova", "models"))
+
+
+def migrate_gemini_models(data: dict) -> None:
+    """Alte Gemini-Modelle (1.x, 2.x) in gespeicherten Ketten werden zu gemini-3.5-flash-lite; doppelte fallen weg."""
+    for section, key in GEMINI_CHAINS:
+        holder = data.get(section)
+        if not isinstance(holder, dict) or not isinstance(holder.get(key), str):
+            continue
+        chain = []
+        for model in (part.strip() for part in holder[key].split(",")):
+            if model.startswith(("gemini-1", "gemini-2")):
+                model = GEMINI_DEFAULT
+            if model and model not in chain:
+                chain.append(model)
+        holder[key] = ",".join(chain) or DEFAULTS[section][key]
+
+
 def migrate_themes(data: dict) -> None:
     """Wer einen ausgemusterten Stil eingestellt hatte, bekommt den ähnlichsten; überall, wo ein Stil stehen kann."""
     def swap(holder: dict, key: str) -> None:
@@ -57,6 +88,7 @@ _TERMINAL = "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
 DEFAULTS: dict[str, Any] = {
     "first_run": True,
     "language": "system",  # "system" = Windows-Anzeigesprache, sonst ein Code aus assets/lang
+    "ui_scale": 100,  # Größe der ganzen Oberfläche in Prozent, wirkt beim nächsten Start (UI_SCALE_RANGE)
     "hide_missing_hardware": True,
     "network": {"hourly_test": False},
     # pause_covered: ruht, solange Fenster den Desktop verdecken; pause_on_battery: ruht ohne Netzteil
@@ -65,14 +97,56 @@ DEFAULTS: dict[str, Any] = {
                   "pause_on_battery": True, "rotate_minutes": 0, "rotate_shuffle": False},
     # Hell und Dunkel nach Uhrzeit; ab Werk aus, dann gilt die Einstellung von Windows
     "auto_mode": {"enabled": False, "light_from": "07:00", "dark_from": "19:00"},
+    # Taskbar-Player im One-UI-Stil (ui/one_player.py). card: waves, color, compact; missing: grey oder hide für Knöpfe,
+    # die eine App nicht kann; open_*: wie sich die Karte öffnet
+    "player": {"card": "waves", "stacked": True, "open_click": True, "open_hover": True, "open_drag": False,
+               "shuffle": True, "repeat": True, "seek": True, "plus": True, "device": True, "missing": "grey",
+               "oneui_switched": False},  # Merker: klassische Player einmal auf One UI umgestellt
+    # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
+    # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
+    "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
+    "diagnostics": {"hints": True, "freeze_watch": True},
+    "brightness": {"enabled": True},
+    # Profile (core/profiles.py): list in Rangfolge, active = geltendes, baseline = Ausgangswerte, manual = Handwechsel
+    "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
+    # Paket importieren: das Original-Paket danach in den Papierkorb (ab Werk aus)
+    "packages": {"delete_source": False},
+    # Live-Bild (ui/live_view.py): immer oben ab Werk an, Platz und Größe je App; Ecken "square" | "small" | "round";
+    # ist die App selbst vorne: "badge" (abgedunkelt mit Symbol), "hide" (ausblenden) oder "none";
+    # im Spiel (game_input, games = eigene Einstellung je Programm): siehe GAME_INPUT in ui/live_view.py
+    "live_view": {"on_top": True, "places": {}, "corners": "round", "snap": True, "when_front": "badge",
+                  "zones": True, "gap": 8, "tuck": True, "game_input": "auto", "games": {}},
+    # Devbuild-Abgleich (core/build_sync.py): Ordner des anderen Builds und was mitgeht; bleibt privat
+    "dev_sync": {"folder": "", "features": True, "settings": True, "nova": True},
+    # Songtexte (core/lyrics.py): online = bei LRCLIB suchen, offset_ms = Text früher (+) oder später (-) zeigen,
+    # card = Songtext-Knopf in der One-UI-Karte, blur = gedimmte Zeilen unscharf
+    "lyrics": {"enabled": True, "online": True, "offset_ms": 0, "card": True, "blur": True},
+    # Frei belegte Tastenkürzel (core/shortcuts.py): bindings Aktion -> Kürzel, apps und snippets je {keys, target/text}
+    "shortcuts": {"enabled": True, "bindings": {}, "apps": [], "snippets": []},  # Helligkeitsregler pro Monitor in den Schnelleinstellungen  # bei Fehlern einen kurzen Hinweis zeigen
+    # Kalender an der Uhr; state: Bundesland-Kürzel aus core.holidays.STATES, leer = nur bundesweite Feiertage
+    "calendar": {"enabled": True, "appointments": True, "state": ""},
+    "music_history": {"enabled": True},  # Musik-Verlauf (core/music_history.py), bleibt auf dem PC
+    # Wetter in der Topbar (core/weather.py, Open-Meteo): city = eingegebener Ort; place, latitude, longitude und
+    # found_for merkt PopWin nach der Ortssuche, damit nur einmal gesucht wird
+    "weather": {"city": "", "place": "", "latitude": None, "longitude": None, "found_for": ""},
     "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
+    "rust_core": False,  # Beta: Hooks und Fenster-Abfragen in Rust (core/native.py), wirkt nach Neustart
     "desktop_groups": {"style": "off", "layout": {"order": [], "groups": {}}},
     "animations": {"enabled": True, "duration": 220, "reduced": False},
     # saver: keine Animationen, seltener nachsehen; balanced: wie bisher; beautiful: alle Effekte
     # game_mode: Leisten ruhen hinter Vollbild-Spielen
-    "performance": {"level": "balanced", "game_mode": True},
+    "performance": {"level": "balanced", "game_mode": True, "overload_hint": True},
+    # Spiele-Bibliothek (core/game_library.py): manual = von Hand hinzugefügte {"name","exe"}, hidden = ausgeblendete Kennungen,
+    # stats = Kennung -> {"last_played","launches","seconds"} (Spielzeit folgt später), sort: "name" oder "recent"
+    "game_library": {"enabled": True, "manual": [], "hidden": [], "stats": {}, "sort": "name"},
+    # FPS- und Leistungs-Overlay (ui/fps_overlay.py, Messung core/fps_monitor.py): when "game" | "always",
+    # corner top_left | top_right | bottom_left | bottom_right, size in %, opacity des Hintergrunds in %;
+    # asked = beim Einschalten schon nach PresentMon/Freigabe gefragt, granted = Freigabe erteilt (wirkt nach Neuanmeldung)
+    "fps_overlay": {"enabled": False, "when": "game", "corner": "top_left", "size": 100, "opacity": 70,
+                    "values": {"fps": True, "low": True, "frametime": True, "cpu": True, "gpu": True, "ram": True},
+                    "asked": False, "granted": False},
     "windows_trim": {},  # Windows entlasten: Kennung aus core.process_trim -> an/aus
     "theme": "aurora",
     "mode": "dark",
@@ -88,6 +162,7 @@ DEFAULTS: dict[str, Any] = {
     "extensions": {
         "enabled": {},
         "discord": {"monitors": [], "layout": "windows", "size": 1080, "fps": 15},
+        "keystack": {"settings": {}, "bindings": None},  # KeyStack: Kürzel, None = Beispiele beim ersten Start
         # --- [Antigravity Start] TexttoSpeech for Windows Standardwerte ---
         "tts_for_windows": {
             "voice": "auto",
@@ -110,8 +185,10 @@ DEFAULTS: dict[str, Any] = {
     },
     # Beta: Die PopWin-Apps ersetzen ihre Windows-Gegenstücke erst, wenn man sie einzeln einschaltet.
     "replacements": {"explorer": False, "editor": False, "terminal": False, "studio": False},
-    "notifications": {"side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
+    "notifications": {"clear_on_open": True, "side": "right", "width": 380, "group": True, "show_count": True, "hidden": []},
     "taskbar": {
+        "folders": [],  # Ordner in der Taskbar (core/taskbar_folders.py)
+        "folders_per_monitor": False,  # an: jeder Ordner gehört zur Taskbar, auf der er entstand
         "windows_pins_imported": False,
         "window_filter": "smart",
         "pin_scope": "all",
@@ -185,6 +262,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,  # Nein im Setup: Knöpfe und Tastenkürzel weg, Nova wartet in den Einstellungen
         "hotkey": "ctrl+alt+n",
         "economy": "sparsam",
+        "summarize": True,  # lange Chats: älteren Teil zusammenfassen statt vergessen
         "from_search": True,
         "side": "right",
         "screen": "cursor",  # cursor, primary oder ein bestimmter Bildschirm
@@ -196,6 +274,12 @@ DEFAULTS: dict[str, Any] = {
         "speak_engine": "live",  # live: mit Stimme läuft Nova über Gemini Live; tts: normales Modell und Vorlese-Stimme
         "voice": "Zephyr",
         "voice_style": "",  # Sprechweise in Worten, etwa „ruhig und etwas langsamer“
+        "persona": "",  # aktive KI-Persönlichkeit, leer: Nova
+        "personas": [],  # eigene Persönlichkeiten: {id, name, text, voice, voice_style, color, symbol}
+        "nova_voice": "",  # Stimme, Farbe und Symbol von Nova selbst, solange eine andere spricht
+        "nova_voice_style": "",
+        "nova_color": "",
+        "nova_symbol": "",
         "live_model": "gemini-3.8-live",  # [Antigravity: Aktualisiert von gemini-3.1-flash-live-preview auf gemini-3.8-live]
         "listen_silence": 1.0,  # Sekunden Pause, nach denen Nova merkt, dass man fertig ist
         "listen_followup": True,  # fragt Nova zurück, hört sie gleich wieder zu
@@ -209,8 +293,13 @@ DEFAULTS: dict[str, Any] = {
         "allow_input": False,
         "models": "gemini-3.5-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite",
     },
+    "ai": {  # welcher KI-Anbieter Suche und Nova antwortet (core/ai_providers.py); die Keys liegen im Anmeldespeicher
+        "search_provider": "gemini",
+        "nova_provider": "gemini",
+        "models": _ai_models(),  # Anbieter -> {"search": Kette, "nova": Kette}; Gemini nutzt launcher.search_models und nova.models
+    },
     "shell": {"hide_native_taskbar": True, "saved_taskbar_state": None},
-    "updates": {"auto_check": True, "skipped": "", "seen": ""},  # seen: Version, deren „Was ist neu“ schon lief
+    "updates": {"auto_check": True, "skipped": "", "seen": "", "features_seen": []},  # seen: Version, deren „Was ist neu“ schon lief; features_seen: core/new_features.py
     "app_usage": {},  # [Antigravity: App-Nutzungshäufigkeit für Such-Ranking]
 }
 
@@ -241,6 +330,15 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "show_language": True,  # Sprachanzeige wie „DEU“, nur wenn mehr als ein Tastatur-Layout da ist
     "show_project": True,  # Knopf „Bildschirm projizieren“ (Win+P)
     "show_snip": True,  # Knopf fürs Ausschneide-Tool
+    # Module der Topbar: was in top_left oder top_center steht, sitzt links bzw. in der Mitte ("middle" = Uhr oder
+    # Fenstertitel der Mitte), alles andere rechts in der Reihenfolge von top_order (ui/topbar.py, top_zones)
+    "top_left": ["user", "workspaces"],
+    "top_center": ["middle"],
+    "show_cpu": False,
+    "show_ram": False,
+    "show_weather": False,
+    "show_top_text": False,
+    "top_text": "",  # eigener Text als Modul
     "top_order": ["tray", "cloud", "mic", "lang", "network", "bluetooth", "battery", "volume", "project", "snip",
                   "quick", "nova", "bell"],
     "topbar_height": 0,  # 0 = Höhe des Themes
@@ -258,12 +356,14 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "show_desktop": False,
     "start_style": "home",  # home, windows, logo
     "search_style": "icon",  # icon, pill, field, wide
-    "media_style": "full",  # full, compact, controls, cover
+    "media_style": "oneui_pill",  # oneui_pill, oneui_slim (ui/one_player.py), full, compact, controls, cover
     "media_width": 250,
     "task_indicator": "bar",  # bar, dot, none
     "task_labels": False,
     "task_counts": False,
     "task_badges": True,  # roter Punkt mit der Zahl offener Benachrichtigungen am App-Icon
+    "task_title_badges": True,  # dazu die Zahl aus dem Fenstertitel, z. B. „(3) Discord“ (core/task_progress.py)
+    "task_progress": True,  # Fortschrittsbalken am Icon, gelesen aus der Windows-Taskleiste (nur Windows 11)
     "icon_size": 26,
     "icon_spacing": 3,
     "dock_height": 0,  # 0 = Höhe des Themes
@@ -277,6 +377,21 @@ MONITOR_DEFAULTS: dict[str, Any] = {
 }
 # Diese Felder verändern, welche Leisten es gibt; die übrigen übernehmen die Leisten direkt.
 STRUCTURAL_FIELDS = ("theme", "topbar_position", "taskbar_position")
+
+
+CLASSIC_PLAYER_STYLES = ("full", "compact", "controls", "cover")
+
+
+def switch_player_once(data: dict) -> None:
+    """Mit 4.6 wird der One-UI-Player Standard. Wer früher einen klassischen Stil gewählt hatte, bekommt einmal die
+    Pille; wer danach wieder „Klassisch“ wählt, behält das, denn der Merker verhindert ein zweites Umstellen."""
+    player = data.setdefault("player", {})
+    if player.get("oneui_switched"):
+        return
+    for profile in (data.get("monitor_shared") or {}, *(data.get("monitors") or {}).values()):
+        if profile.get("media_style") in CLASSIC_PLAYER_STYLES:
+            profile["media_style"] = "oneui_pill"
+    player["oneui_switched"] = True
 
 
 def migrate_clock(profile: dict) -> None:
@@ -316,8 +431,47 @@ def _is_immutable_same(old: Any, new: Any) -> bool:
     return isinstance(new, (str, int, float, bool, type(None))) and type(old) is type(new) and old == new
 
 
+MONITOR_UNDO = "@monitor"  # Pfad im Rückgängig für ein Feld eines Monitor-Profils: @monitor␟Schlüssel␟Feld
+_SEP = "\x1f"
+UNDO_LIMIT = 50
+UNDO_MERGE_SECONDS = 0.6  # schnelle Schritte am selben Feld (Regler ziehen, tippen) sind ein einziger Schritt
+# Was PopWin selbst verwaltet, gehört nicht ins Rückgängig: Reihenfolgen, Statistik, gemerkte Plätze, Zustände
+UNDO_SKIPPED = ("taskbar.order", "live_view.places", "notifications.hidden", "taskbar.windows_pins_imported", "app_usage", "window_rules.last", "shell.", "updates.",
+                "profiles.active", "profiles.baseline", "first_run", "mode")
+
+
+def undo_skipped(dotted: str) -> bool:
+    return any(dotted == entry or (entry.endswith(".") and dotted.startswith(entry)) for entry in UNDO_SKIPPED)
+
+
+class UndoStack:
+    """Die letzten Änderungen als (Pfad, alter Wert). Reine Logik, die Zeit kommt von außen."""
+
+    def __init__(self, limit: int = UNDO_LIMIT, merge_seconds: float = UNDO_MERGE_SECONDS):
+        self.limit = limit
+        self.merge_seconds = merge_seconds
+        self.steps: list[tuple[str, Any, float]] = []
+
+    def record(self, dotted: str, old: Any, now: float) -> None:
+        if self.steps and self.steps[-1][0] == dotted and now - self.steps[-1][2] <= self.merge_seconds:
+            self.steps[-1] = (dotted, self.steps[-1][1], now)  # der älteste Wert bleibt, die Zeit läuft weiter
+            return
+        self.steps.append((dotted, copy.deepcopy(old), now))
+        del self.steps[:-self.limit]
+
+    def pop(self) -> tuple[str, Any] | None:
+        if not self.steps:
+            return None
+        dotted, old, _now = self.steps.pop()
+        return dotted, old
+
+    def last_path(self) -> str:
+        return self.steps[-1][0] if self.steps else ""
+
+
 class ConfigManager(QObject):
     changed = Signal(str)
+    undo_changed = Signal()  # der Stapel für Rückgängig ist gewachsen oder geschrumpft
 
     def __init__(self, path: Path = SETTINGS_PATH, debounce_ms: int = 0):
         super().__init__()
@@ -334,6 +488,9 @@ class ConfigManager(QObject):
         if self._debounce_ms > 0:
             self._ensure_timer()
         self.data = self._load()
+        self.undo_stack = UndoStack()
+        # Nur, was jemand in den Einstellungen ändert, kommt ins Rückgängig; das Fenster schaltet das an und aus.
+        self.record_changes = False
 
     def _ensure_timer(self) -> QTimer | None:
         if self._debounce_ms <= 0 or QCoreApplication.instance() is None:
@@ -384,6 +541,7 @@ class ConfigManager(QObject):
                 pass
         data = _merge(DEFAULTS, loaded)
         migrate_themes(data)
+        migrate_gemini_models(data)
         if data["theme"] not in THEMES and not str(data["theme"]).startswith(CUSTOM_THEME_PREFIX):
             data["theme"] = DEFAULTS["theme"]
         if data["mode"] not in ("dark", "light"):
@@ -392,6 +550,7 @@ class ConfigManager(QObject):
             data["monitor_mode"] = "sync"
         for profile in (data["monitor_shared"], *data["monitors"].values()):
             migrate_clock(profile)
+        switch_player_once(data)
         return data
 
     @property
@@ -564,18 +723,37 @@ class ConfigManager(QObject):
             node = node[part]
         return node
 
-    def set(self, dotted: str, value: Any, notify: bool = True) -> None:
+    def set(self, dotted: str, value: Any, notify: bool = True, record: bool | None = None) -> None:
+        """`record`: None = ins Rückgängig, wenn gerade aufgezeichnet wird; False = nie (Profile, Automatik)."""
         parts = dotted.split(".")
         node = self.data
         for part in parts[:-1]:
             node = node.setdefault(part, {})
         leaf = parts[-1]
         unchanged = leaf in node and _is_immutable_same(node[leaf], value)
+        if (record if record is not None else self.record_changes) and leaf in node and not undo_skipped(dotted) \
+                and node[leaf] != value:
+            self.undo_stack.record(dotted, node[leaf], time.monotonic())
+            self.undo_changed.emit()
         node[leaf] = value
         if not unchanged:
             self._request_save()
         if notify:
             self.changed.emit(dotted)
+
+    def undo(self) -> str:
+        """Nimmt die letzte aufgezeichnete Änderung zurück; liefert ihren Pfad, leer, wenn nichts da war."""
+        step = self.undo_stack.pop()
+        if step is None:
+            return ""
+        dotted, old = step
+        if dotted.startswith(MONITOR_UNDO + _SEP):
+            _tag, key, field = dotted.split(_SEP, 2)
+            self.set_monitor(key or None, field, old, record=False)
+        else:
+            self.set(dotted, old, record=False)
+        self.undo_changed.emit()
+        return dotted
 
     def set_screen_pins(self, key: str, pins: list[dict]) -> None:
         """Eigener Weg, weil Monitornamen wie \\\\.\\DISPLAY1 Punkte enthalten."""
@@ -608,12 +786,17 @@ class ConfigManager(QObject):
             return self.shared_profile()
         return {**self.shared_profile(), **self.data["monitors"].get(key, {})}
 
-    def set_monitor(self, key: str | None, field: str, value: Any) -> None:
+    def set_monitor(self, key: str | None, field: str, value: Any, record: bool | None = None) -> None:
         if self.synced or key is None:
             target = self.data["monitor_shared"]
         else:
             # Ein neuer Monitor startet als Kopie des gemeinsamen Profils.
             target = self.data["monitors"].setdefault(key, self.shared_profile())
+        old = target.get(field, self.monitor(None if self.synced else key).get(field))  # fehlt er, galt der Standard
+        if (record if record is not None else self.record_changes) and old is not None and old != value:
+            scope = "" if self.synced or key is None else key
+            self.undo_stack.record(_SEP.join((MONITOR_UNDO, scope, field)), old, time.monotonic())
+            self.undo_changed.emit()
         if not (field in target and _is_immutable_same(target[field], value)):
             target[field] = value
             self._request_save()
@@ -696,7 +879,9 @@ PRESETS_DIR = DATA_DIR / "presets"
 # Was nur auf diesen PC passt oder privat ist, wandert nie in eine geteilte Datei
 PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widgets", "monitor_mode")
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
-                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy")
+                 "window_rules.last", "shortcuts.snippets", "profiles.baseline", "profiles.manual", "profiles.active",
+                 "profiles.presets_moved",
+                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy", "dev_sync")
 
 
 def shareable(data: dict) -> dict:

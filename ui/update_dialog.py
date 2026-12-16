@@ -1,7 +1,6 @@
 """Hinweis auf eine neue Version: Änderungen lesen, dann aktualisieren, später oder diese Version überspringen."""
 from __future__ import annotations
 
-import subprocess
 import threading
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -99,7 +98,14 @@ class UpdateDialog(CenteredPanel):
             self.install.setEnabled(True)
             return
         # Das Setup beendet PopWin selbst, ersetzt die Dateien und startet es danach wieder.
-        subprocess.Popen([path, "--auto-update"], close_fds=True)  # ohne den Schalter wartete es still auf einen Klick
+        try:  # --auto-update: ohne den Schalter wartete es still auf einen Klick
+            updater.launch_setup(path)
+        except OSError as exc:  # etwa Virenschutz oder fehlende Rechte: dann wenigstens sagen, wo das Setup liegt
+            self.error.setText(f"Das Setup ließ sich nicht starten ({exc}). Es liegt hier: {path}")
+            self.error.show()
+            self.install.setText("Nochmal versuchen")
+            self.install.setEnabled(True)
+            return
         self.dismiss()
 
     def keyPressEvent(self, event) -> None:

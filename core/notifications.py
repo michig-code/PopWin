@@ -142,6 +142,17 @@ def badge_count(notices: list[Notice], key: str, target: str, name: str, labels:
     return sum(notice_belongs(n.app_id, key, target, name, labels.get(n.app_id, "")) for n in notices)
 
 
+def notices_of(notices: list[Notice], key: str, target: str, name: str, labels: dict[str, str]) -> list[Notice]:
+    """Die offenen Benachrichtigungen, die zu diesem Taskbar-Knopf gehören."""
+    return [n for n in notices if notice_belongs(n.app_id, key, target, name, labels.get(n.app_id, ""))]
+
+
+def hide_ids(hidden: list[int], known: set[int], new: list[int]) -> list[int]:
+    """Neue Liste für notifications.hidden: Vergessenes (Windows hat es gelöscht) fliegt raus, nichts doppelt."""
+    kept = [i for i in hidden if i in known]
+    return kept + [i for i in new if i not in kept]
+
+
 def badge_text(count: int) -> str:
     return "" if count <= 0 else ("9+" if count > 9 else str(count))
 

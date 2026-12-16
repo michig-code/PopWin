@@ -8,11 +8,12 @@ from __future__ import annotations
 import ctypes
 import gc
 import logging
+import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QThread, Signal
 
-from core import win_api
+from core import native, win_api
 
 log = logging.getLogger(__name__)
 
@@ -26,12 +27,15 @@ WM_QUIT, WM_HOTKEY = 0x0012, 0x0312
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x0100, 0x0101, 0x0104, 0x0105
 LLKHF_INJECTED = 0x00000010
 WM_PAUSE_MOUSE = 0x8000 + 0x51  # WM_APP: wParam 1 = Maus-Hook ab, 0 = wieder an
+WM_NATIVE_EVENT = 0x8000 + 0x52  # vom Rust-Core: wParam = Ereignis (popwin_native.EVENT_*)
+NATIVE_DESKTOP_RIGHT_CLICK, NATIVE_LAUNCHER, NATIVE_WIN_KEY_TAPPED = 1, 2, 3
 WM_RBUTTONDOWN, WM_RBUTTONUP = 0x0204, 0x0205
 VK_S, VK_LWIN, VK_RWIN, VK_DUMMY = 0x53, 0x5B, 0x5C, 0xE8
 VK_SHIFT, VK_CONTROL, VK_ALT = 0x10, 0x11, 0x12
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 UIA_LIST_ITEM = 50007
 HOTKEY_LAUNCHER, HOTKEY_KILL, HOTKEY_NOVA = 1, 2, 3
+FIRST_EXTRA = 100  # ab hier die frei belegten Kürzel (core.shortcuts.FIRST_ID)
 FALLBACK_HOTKEYS = ("alt+shift+space", "ctrl+shift+space")
 
 user32.SetWindowsHookExW.argtypes = (ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD)
@@ -46,7 +50,10 @@ kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
 kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
 _MODIFIERS = {"alt": MOD_ALT, "ctrl": MOD_CONTROL, "shift": MOD_SHIFT, "win": MOD_WIN}
-_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, **{f"f{i}": 0x6F + i for i in range(1, 13)}}
+_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, **{f"f{i}": 0x6F + i for i in range(1, 13)},
+         "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "pageup": 0x21, "pagedown": 0x22, "end": 0x23,
+         "home": 0x24, "insert": 0x2D, "delete": 0x2E, "plus": 0xBB, "minus": 0xBD, "comma": 0xBC, "period": 0xBE,
+         "backspace": 0x08}
 
 
 def parse_hotkey(text: str) -> tuple[int, int] | None:
@@ -81,10 +88,13 @@ class ShellHooks(QThread):
     win_key_tapped = Signal()
     nova_requested = Signal()
     hotkey_active = Signal(str)  # die tatsächlich belegte Kombination, leer wenn keine frei war
+    shortcut = Signal(int)  # Index in `extra_hotkeys`: ein frei belegtes Kürzel wurde gedrückt
+    shortcuts_failed = Signal(list)  # Kürzel, die Windows oder ein anderes Programm schon belegt hat
 
     def __init__(self, hotkey: str, desktop_menu: bool, override_win_s: bool, remap_win_key: bool,
-                 nova_hotkey: str = "", parent=None):
+                 nova_hotkey: str = "", parent=None, extra_hotkeys: list[str] | None = None):
         super().__init__(parent)
+        self.extra_hotkeys = list(extra_hotkeys or [])
         self.hotkey = hotkey
         self.desktop_menu = desktop_menu
         self.override_win_s = override_win_s
@@ -99,6 +109,8 @@ class ShellHooks(QThread):
         self._mouse_proc = None
         self._module = None
         self.mouse_paused = False  # im Vollbild-Spiel: kein Maus-Hook, siehe pause_mouse
+        self._native = None  # Rust-Core: popwin_native.InputHooks übernimmt Maus- und Tastatur-Hook
+        self._mouse_timing = native.Timing("Maus-Hook", every=20000)
 
     def pause_mouse(self, paused: bool) -> None:
         """Nimmt den Maus-Hook weg, solange ein Vollbild-Spiel den Fokus hat.
@@ -110,7 +122,9 @@ class ShellHooks(QThread):
         if paused == self.mouse_paused:
             return
         self.mouse_paused = paused
-        if self._thread_id:
+        if self._native is not None:
+            self._native.pause_mouse(paused)  # der Rust-Thread setzt den Hook selbst um
+        elif self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_PAUSE_MOUSE, int(paused), 0)
 
     def stop(self) -> None:
@@ -124,27 +138,71 @@ class ShellHooks(QThread):
         module = self._module = kernel32.GetModuleHandleW(None)
         self._mouse_proc, key_proc = HOOKPROC(self._on_mouse), HOOKPROC(self._on_key)
         hooks = []
-        if self.desktop_menu:
-            self._init_uia()
-            self._set_mouse_hook(not self.mouse_paused)
-        if self.override_win_s or self.remap_win_key:
-            hooks.append(user32.SetWindowsHookExW(WH_KEYBOARD_LL, key_proc, module, 0))
+        if not self._start_native():
+            if self.desktop_menu:
+                self._init_uia()
+                self._set_mouse_hook(not self.mouse_paused)
+            if self.override_win_s or self.remap_win_key:
+                hooks.append(user32.SetWindowsHookExW(WH_KEYBOARD_LL, key_proc, module, 0))
 
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
-                {HOTKEY_LAUNCHER: self.launcher_requested, HOTKEY_KILL: self.kill_requested,
-                 HOTKEY_NOVA: self.nova_requested}[msg.wParam].emit()
-            elif msg.message == WM_PAUSE_MOUSE and self.desktop_menu:
+                if msg.wParam >= FIRST_EXTRA:
+                    self.shortcut.emit(int(msg.wParam) - FIRST_EXTRA)
+                else:
+                    {HOTKEY_LAUNCHER: self.launcher_requested, HOTKEY_KILL: self.kill_requested,
+                     HOTKEY_NOVA: self.nova_requested}[msg.wParam].emit()
+            elif msg.message == WM_NATIVE_EVENT:
+                self._on_native_event(int(msg.wParam))
+            elif msg.message == WM_PAUSE_MOUSE and self.desktop_menu and self._native is None:
                 self._set_mouse_hook(not self.mouse_paused)  # der neueste Stand zählt, nicht die Reihenfolge der Meldungen
 
+        self._stop_native()
         self._set_mouse_hook(False)
+        self._mouse_timing.flush()
         for hook in hooks:
             if hook:
                 user32.UnhookWindowsHookEx(hook)
         for hotkey_id in registered:
             user32.UnregisterHotKey(None, hotkey_id)
         self._release_uia()
+
+    def _start_native(self) -> bool:
+        """Rust-Core: Hooks im Rust-Thread. Bei jedem Fehler bleibt es bei den Python-Hooks."""
+        rust = native.module()
+        if rust is None or not (self.desktop_menu or self.override_win_s or self.remap_win_key):
+            return False
+        try:
+            hooks = rust.InputHooks(self._thread_id, self.desktop_menu, self.override_win_s, self.remap_win_key,
+                                    self.mouse_paused)
+            hooks.start()
+        except Exception as exc:
+            log.warning("Rust-Hooks nicht gestartet, nutze Python: %s", exc)
+            return False
+        self._native = hooks
+        hooks.pause_mouse(self.mouse_paused)  # falls sich das während des Starts geändert hat
+        log.info("Maus- und Tastatur-Hooks laufen in Rust")
+        return True
+
+    def _stop_native(self) -> None:
+        hooks, self._native = self._native, None
+        if hooks is None:
+            return
+        try:
+            calls, total_ns, max_ns = hooks.mouse_stats()
+            if calls:
+                log.info("Leistung Maus-Hook (Rust): %d Aufrufe, Schnitt %.1f µs, max %.1f µs",
+                         calls, total_ns / calls / 1000, max_ns / 1000)
+            hooks.stop()
+        except Exception as exc:
+            log.debug("Rust-Hooks beenden: %s", exc)
+
+    def _on_native_event(self, event: int) -> None:
+        signal = {NATIVE_DESKTOP_RIGHT_CLICK: self.desktop_right_click, NATIVE_LAUNCHER: self.launcher_requested,
+                  NATIVE_WIN_KEY_TAPPED: self.win_key_tapped}.get(event)
+        if signal is not None:
+            signal.emit()
 
     def _set_mouse_hook(self, on: bool) -> None:
         """Nur im Hook-Thread aufrufen: Windows bindet den Hook an den Thread, der ihn setzt."""
@@ -174,7 +232,9 @@ class ShellHooks(QThread):
                 registered.append(HOTKEY_LAUNCHER)
                 active = text
                 break
-        if active != self.hotkey:
+        if not self.hotkey:
+            log.info("Kein Launcher-Kürzel gesetzt, nutze %r", active)
+        elif active != self.hotkey:
             log.warning("Hotkey %s nicht verfügbar, nutze %r", self.hotkey, active)
         self.hotkey_active.emit(active)
         nova = parse_hotkey(self.nova_hotkey) if self.nova_hotkey else None
@@ -185,6 +245,16 @@ class ShellHooks(QThread):
         mods, key = parse_hotkey("ctrl+alt+shift+k")
         if user32.RegisterHotKey(None, HOTKEY_KILL, mods | MOD_NOREPEAT, key):
             registered.append(HOTKEY_KILL)
+        failed = []
+        for index, text in enumerate(self.extra_hotkeys):  # frei belegte Kürzel aus core/shortcuts.py
+            parsed = parse_hotkey(text)
+            if parsed and user32.RegisterHotKey(None, FIRST_EXTRA + index, parsed[0] | MOD_NOREPEAT, parsed[1]):
+                registered.append(FIRST_EXTRA + index)
+            else:
+                failed.append(text)
+        if failed:
+            log.info("Tastenkürzel belegt oder ungültig: %s", ", ".join(failed))
+        self.shortcuts_failed.emit(failed)
         return registered
 
     def _init_uia(self) -> None:
@@ -214,6 +284,13 @@ class ShellHooks(QThread):
             return False
 
     def _on_mouse(self, code: int, wparam: int, lparam: int) -> int:
+        started = time.perf_counter_ns()
+        try:
+            return self._handle_mouse(code, wparam, lparam)
+        finally:
+            self._mouse_timing.add(started)
+
+    def _handle_mouse(self, code: int, wparam: int, lparam: int) -> int:
         if code == 0 and wparam in (WM_RBUTTONDOWN, WM_RBUTTONUP):
             info = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
             if wparam == WM_RBUTTONDOWN:

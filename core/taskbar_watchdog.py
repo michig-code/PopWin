@@ -92,6 +92,16 @@ def restore() -> None:
         win_api.show_native_taskbar(saved)
 
 
+def restore_parked() -> None:
+    """Fenster, die PopWin für ein Live-Bild aus dem Bild geschoben hatte, kommen zurück (zusätzlich, ändert nichts
+    an der Taskleiste)."""
+    try:
+        from core import parking
+        parking.restore_all()
+    except Exception:  # noqa: BLE001 - die Taskleiste kommt in jedem Fall zurück
+        pass
+
+
 def main() -> None:
     if sys.argv[1:] and sys.argv[1] != "--restore":
         old_pid = int(sys.argv[1])
@@ -101,6 +111,7 @@ def main() -> None:
                 win_api.kernel32.WaitForSingleObject(ctypes.c_void_p(handle), INFINITE)
             finally:
                 win_api.kernel32.CloseHandle(ctypes.c_void_p(handle))
+        restore_parked()
         if _saved_state() is not None and wait_for_successor(old_pid):
             return  # Neustart: Die Leiste bleibt versteckt, ein Spiel im Vollbild wird nicht verschoben
     restore()

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from core.ai_actions import is_risky  # noqa: E402
+from core import ai_providers  # noqa: E402
 from core.gemini_client import GeminiWorker  # noqa: E402
 from terminal.widget import TerminalWidget, profiles  # noqa: E402
 from ui.app_shell import run_app  # noqa: E402
@@ -210,18 +211,18 @@ class TerminalWindow(NativeWindow):
 
     def ask(self) -> None:
         task = self.ask_input.text().strip()
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not task:
             return
         if not key:
-            self.ask_status.setText("Kein Gemini API-Key hinterlegt")
+            self.ask_status.setText(f"Kein {provider.name} API-Key hinterlegt")
             return
         page = self._page()
         self._requests += 1
         self._answer = ""
         self.ask_status.setText("Die KI überlegt...")
         prompt = COMMAND_PROMPT.format(shell=page.shell_name if page else "PowerShell", task=task)
-        worker = GeminiWorker(self._requests, key, self.ctx.config.models("search"), prompt, self)
+        worker = GeminiWorker(self._requests, key, models, prompt, self, provider)
         worker.chunk.connect(self._on_chunk)
         worker.done.connect(self._on_done)
         worker.failed.connect(lambda _rid, message: self.ask_status.setText(message))

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+
 import logging
 import time
 from pathlib import Path
@@ -258,16 +259,17 @@ def matched_files(answer: str, names: list[str]) -> list[str]:
 class AiFileSearch(QThread):
     found = Signal(list, str)
 
-    def __init__(self, root: str, question: str, key: str, models: list[str], parent=None):
+    def __init__(self, root: str, question: str, key: str, models: list[str], parent=None, provider=None):
         super().__init__(parent)
         self.root, self.question, self.key, self.models = root, question, key, models
+        self.provider = provider
 
     def run(self) -> None:
         from core.gemini_client import friendly_error, generate
         names = file_names(self.root)
         prompt = f"Gesucht: {self.question}\n\nDateien:\n" + "\n".join(names)
         try:
-            answer = generate(self.key, self.models, prompt, AI_SYSTEM)[0]
+            answer = generate(self.key, self.models, prompt, AI_SYSTEM, self.provider)[0]
         except Exception as exc:  # keine Verbindung, Limit erreicht: Das gehört als Satz ins Fenster, nicht als Absturz
             self.found.emit([], friendly_error(exc))
             return
@@ -409,12 +411,13 @@ def heuristic_categorize(names: list[str]) -> dict[str, list[str]]:
 class AiSortWorker(QThread):
     ready = Signal(dict, bool, str)  # categories: dict[str, list[str]], is_ai: bool, note: str
 
-    def __init__(self, folder: str, file_names: list[str], key: str, models: list[str], parent=None):
+    def __init__(self, folder: str, file_names: list[str], key: str, models: list[str], parent=None, provider=None):
         super().__init__(parent)
         self.folder = folder
         self.file_names = file_names
         self.key = key
         self.models = models
+        self.provider = provider
 
     def run(self) -> None:
         if self.key and self.models and len(self.file_names) > 0:
@@ -428,7 +431,7 @@ class AiSortWorker(QThread):
             system = "Du bist ein intelligenter Datei-Organisator für PopWin Explorer. Antworte nur mit JSON."
             try:
                 from core.gemini_client import generate, parse_json
-                reply, model = generate(self.key, self.models, prompt, system)
+                reply, model = generate(self.key, self.models, prompt, system, self.provider)
                 data = parse_json(reply)
                 cats = data.get("categories")
                 if isinstance(cats, dict) and cats:
@@ -447,7 +450,7 @@ class AiSortWorker(QThread):
                         for fcat, fitems in fallback_cats.items():
                             validated.setdefault(fcat, []).extend(fitems)
                     if validated:
-                        self.ready.emit(validated, True, f"Mit Gemini ({model}) analysiert")
+                        self.ready.emit(validated, True, f"Mit KI ({model}) analysiert")
                         return
             except Exception as exc:
                 log.info("Gemini-Dateisortierung fehlgeschlagen, nutze Heuristik: %s", exc)
@@ -573,25 +576,59 @@ def read_thumbnail(path: str, side: int = THUMBNAIL_SIZE) -> QImage:
     return reader.read()
 
 
+def _read_thumbnails(waiting: "queue.Queue[str | None]", done: "queue.Queue[tuple[str, QImage]]",
+                     gone: threading.Event) -> None:
+    """Hintergrund-Thread: liest Bilder klein ein und legt sie in `done`. Fasst kein Qt-Objekt an, das sterben kann."""
+    while True:
+        path = waiting.get()
+        if path is None or gone.is_set():
+            return
+        try:
+            image = read_thumbnail(path)
+        except Exception:  # noqa: BLE001 - ein kaputtes Bild darf den Thread nicht beenden
+            image = QImage()
+        done.put((path, image))
+
+
 class ThumbnailLoader(QObject):
-    """Holt Vorschaubilder nacheinander im Hintergrund; das Fenster zeigt solange das normale Dateisymbol."""
+    """Holt Vorschaubilder nacheinander im Hintergrund; das Fenster zeigt solange das normale Dateisymbol.
+
+    Der Thread schickt nie selbst ein Signal: Wurde das Fenster genau dabei gelöscht, stürzte der ganze Prozess ab
+    (kam ab und zu im Testlauf vor). Statt dessen holt ein Timer im UI-Thread die fertigen Bilder ab."""
     loaded = Signal(str, QImage)
+    PICKUP_MS = 30
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.waiting: queue.Queue[str] = queue.Queue()
-        threading.Thread(target=self._run, daemon=True, name="thumbnails").start()
+        self.waiting: queue.Queue[str | None] = queue.Queue()
+        self.done: queue.Queue[tuple[str, QImage]] = queue.Queue()
+        self._gone = threading.Event()
+        self._pending = 0
+        waiting, gone = self.waiting, self._gone
+        # Geht das Fenster zu, endet auch der Thread.
+        self.destroyed.connect(lambda *_: (gone.set(), waiting.put(None)))
+        QImageReader.supportedImageFormats()  # lädt die Bildformate im UI-Thread; zwei Threads zugleich beim ersten Laden stürzen ab
+        self._pickup = QTimer(self, interval=self.PICKUP_MS)
+        self._pickup.timeout.connect(self._deliver)
+        threading.Thread(target=_read_thumbnails, args=(waiting, self.done, gone), daemon=True, name="thumbnails").start()
 
-    def _run(self) -> None:
+    def request(self, path: str) -> None:
+        self._pending += 1
+        self.waiting.put(path)
+        if not self._pickup.isActive():
+            self._pickup.start()
+
+    def _deliver(self) -> None:
         while True:
-            path = self.waiting.get()
-            image = read_thumbnail(path)
-            if image.isNull():
-                continue
             try:
+                path, image = self.done.get_nowait()
+            except queue.Empty:
+                break
+            self._pending = max(0, self._pending - 1)
+            if not image.isNull():
                 self.loaded.emit(path, image)
-            except RuntimeError:  # das Fenster ist inzwischen zu
-                return
+        if not self._pending:
+            self._pickup.stop()
 
 
 class TrackedModel(QFileSystemModel):
@@ -861,7 +898,7 @@ class Pane(QWidget):
             return None
         if path not in self._asked_thumbnails:
             self._asked_thumbnails.add(path)
-            self.thumbnail_loader.waiting.put(path)
+            self.thumbnail_loader.request(path)
         return self.thumbnails.get(path)
 
     def _thumbnail_ready(self, path: str, image: QImage) -> None:
@@ -933,7 +970,8 @@ class Pane(QWidget):
         text = self.search.text().strip()
         if not text.startswith("?") or len(text) < 3 or self._ai_job is not None:
             return
-        key = self.ctx.config.api_key()
+        from core import ai_providers
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
             self.problem.emit(i18n.translate("Für die KI braucht es einen API-Key (Setup)"))
             return
@@ -941,8 +979,7 @@ class Pane(QWidget):
         self.results.clear()
         self.stack.setCurrentWidget(self.results)
         self.search.setPlaceholderText(i18n.translate("Die KI sucht..."))
-        models = [model.strip() for model in self.ctx.config.get("nova.models").split(",") if model.strip()]
-        self._ai_job = AiFileSearch(self.path, text[1:].strip(), key, models, self)
+        self._ai_job = AiFileSearch(self.path, text[1:].strip(), key, models, self, provider)
         self._ai_job.found.connect(self._ai_found)
         self._ai_job.start()
 
@@ -1092,6 +1129,10 @@ class Pane(QWidget):
         return [self.model.filePath(i) for i in self.view.selectionModel().selectedRows()]
 
     def rename_selected(self) -> None:
+        paths = self.selection()
+        if len(paths) > 1 and len({os.path.dirname(path) for path in paths}) == 1:
+            self._open_rename(paths)  # F2 mit mehreren markierten Dateien: alle auf einmal umbenennen
+            return
         if self.stack.currentWidget() is self.tree:
             item = self.tree.currentItem()
             if item and item.toolTip(0):
@@ -1201,6 +1242,17 @@ class Pane(QWidget):
         self._active_ai_sort = dialog
         dialog.show()
 
+    def _open_duplicates(self) -> None:
+        from explorer.tool_dialogs import DuplicateDialog
+        self._tool_dialog = DuplicateDialog(self.ctx, self, parent=self.window())
+        self._tool_dialog.show()
+        self._tool_dialog.start()
+
+    def _open_rename(self, paths: list[str]) -> None:
+        from explorer.tool_dialogs import RenameDialog
+        self._tool_dialog = RenameDialog(self.ctx, self, paths, parent=self.window())
+        self._tool_dialog.show()
+
     def _fill_menu(self, menu: ContextMenu, paths: list[str]) -> None:
         if paths:
             self._file_items(menu, paths)
@@ -1211,6 +1263,7 @@ class Pane(QWidget):
         menu.add_item("Neuer Ordner", G.FOLDER, self.new_folder)
         menu.add_item("Diesen Ordner zum Schnellzugriff", G.PIN, lambda: self.pin_place.emit(self.path))
         menu.add_item("Dateien mit KI sortieren …", G.QUICK, lambda: self._open_ai_sort())  # [Antigravity]
+        menu.add_item("Doppelte Dateien finden …", G.DOC, self._open_duplicates)
         menu.add_item("Terminal hier öffnen", G.TERMINAL, self._open_terminal)
         menu.add_item("Im Windows-Explorer öffnen", G.WINDOWS, lambda: win_api.shell_open(self.path))
 
@@ -1218,6 +1271,8 @@ class Pane(QWidget):
         menu.add_item("Öffnen", G.FOLDER if os.path.isdir(paths[0]) else G.DOC, lambda: self.open(paths[0]))
         if len(paths) == 1 and self.stack.currentWidget() is not self.results:
             menu.add_item("Umbenennen", G.DOC, self.rename_selected)
+        elif len(paths) > 1 and len({os.path.dirname(path) for path in paths}) == 1:
+            menu.add_item("Umbenennen …", G.DOC, lambda: self._open_rename(paths))
         menu.add_item("Ausschneiden", G.LIST, lambda: self.copy_selection(cut=True))
         menu.add_item("Kopieren", G.LIST, self.copy_selection)
         menu.add_item("Duplizieren", G.LIST, self.duplicate)
@@ -1495,18 +1550,16 @@ class AiSortDialog(NativeWindow):
             self.progress.hide()
             return
 
-        key = self.ctx.config.api_key()
-        models = [m.strip() for m in self.ctx.config.get("nova.models").split(",") if m.strip()] if self.ctx.config.get("nova.models") else []
-        if not models:
-            models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]
-        self.worker = AiSortWorker(self.folder, self.file_names, key, models, self)
+        from core import ai_providers
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
+        self.worker = AiSortWorker(self.folder, self.file_names, key, models, self, provider)
         self.worker.ready.connect(self._results_ready)
         self.worker.start()
 
     def _results_ready(self, categories: dict[str, list[str]], is_ai: bool, note: str) -> None:
         self.categories = categories
         self.progress.hide()
-        badge = "✨ Gemini KI" if is_ai else "⚡ Lokale Heuristik"
+        badge = "✨ KI" if is_ai else "⚡ Lokale Heuristik"
         self.status_label.setText(f"{badge}: {len(categories)} Kategorien vorgeschlagen ({note})")
         self.status_label.setStyleSheet("color: #41cd52; font-size: 12px; font-weight: 600;" if is_ai else "color: #79a6dc; font-size: 12px;")
         self._populate_tree()

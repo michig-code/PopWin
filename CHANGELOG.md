@@ -1,5 +1,77 @@
 ﻿# Änderungen
 
+## 4.7.1
+
+- Spiele-Bibliothek für Steam, Epic und GOG mit Covern und Suche.
+- Mehr KI-Anbieter wie OpenAI, Claude und DeepSeek für Nova und Suche.
+- Topbar-Module frei verschiebbar mit CPU, RAM, Wetter und Text.
+- Flüssige Taskbar mit weichen Animationen und gleitenden Vorschauen.
+- FPS-Overlay für Spiele mit PresentMon messbar.
+- Nova lebendiger mit Animationen, Stimmwelle und fließendem Text.
+- Musik-Verlauf mit Statistiken in Player-Karte und Widget.
+- Rust-Core (Beta) für Hooks, Fensterliste und Vollbild-Erkennung.
+- Fenster per Rechtsklick oder Kürzel immer im Vordergrund halten.
+- Einstellungen und PopWin starten deutlich schneller ohne Hänger.
+
+## 4.8.0
+
+- **Spiele-Bibliothek:** Alle Spiele von Steam, Epic und GOG in einem eigenen Fenster mit Covern, Suche und „zuletzt gespielt“. Start über das Home-Menü oder die Suche, eigene Spiele lassen sich hinzufügen.
+- **FPS-Overlay:** Zeigt FPS, 1 % Low, Frametime, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft. Gemessen wird mit Intels PresentMon, das PopWin auf Wunsch lädt und einmal freigibt.
+- **Musik-Verlauf:** PopWin merkt sich, welche Songs du gehört hast, mit Statistik für heute, die Woche und den Monat in der Player-Karte und als Widget.
+- **Topbar-Module:** Verschiebe Symbole frei zwischen links, Mitte und rechts. Neu dazu: CPU, RAM, Wetter mit Vorhersage und ein eigener Text.
+- **Immer im Vordergrund:** Halte ein Fenster per Rechtsklick auf den Task oder per Tastenkürzel über allen anderen.
+- **Mehr Zahlen an den Icons:** Ungelesene Nachrichten aus dem Fenstertitel wie „(3) Discord“ erscheinen als rote Zahl, und unter Windows 11 zeigt der Task den Fortschritt von Downloads und Kopiervorgängen.
+- **Neue Funktionen selbst wählen:** Nach einem Update fragt PopWin bei großen neuen Funktionen, ob du sie nutzen möchtest.
+- **Flüssigere Taskbar:** Fährst du über die Apps, gleitet die Fenster-Vorschau weich von App zu App und blendet das neue Bild ein, statt zu springen. Vergrößerte Icons wachsen und schrumpfen sanft wie am Mac. Schließt du eine App, schrumpft ihr Icon weich weg und die anderen rücken nach.
+- **Flüssiger überall:** Die Einstellungen öffnen sich fast sofort, der Wechsel zwischen Hell und Dunkel hält PopWin kürzer an, und Icons in Suche und Benachrichtigungen laden im Hintergrund.
+- **Ruhiger im Spiel:** Solange ein Vollbild-Spiel läuft, fragt PopWin Windows seltener ab und pausiert, was du gerade nicht siehst.
+
+## 4.7.0
+
+- **Live-Bild:** Lass eine App als kleines, frei skalierbares Video oder Fenster weiterlaufen – sogar über Vollbild-Spielen und wenn die App minimiert ist, damit du nichts verpasst.
+- **Live-Bild sauber platzieren:** Beim Verschieben hilft dir ein Zielgitter, das Bild passgenau an Ecken oder Rändern einrasten zu lassen, damit es immer ordentlich sitzt und sich per Tastenkürzel oder über Bildschirme hinweg blitzschnell bewegen lässt.
+- **Live-Bild noch angenehmer:** Genieße flüssige Animationen beim Berühren mit der Maus, wähle eigene Eckenformen, verändere die Größe mit visueller Hilfe und erkenne sofort, wenn die Haupt-App aktiv ist.
+- **Ordner in der Taskbar:** Sortiere deine Apps in übersichtliche Ordner als farbige Chips oder Symbole, damit deine Taskbar aufgeräumt bleibt, Apps im Hintergrund weiterarbeiten und Nachrichten gebündelt ankommen.
+- **KI-Persönlichkeiten:** Erstelle eigene KI-Assistenten mit eigenem Namen, Stimme und Aussehen, wechsle sie mit einem Klick aus und lass Chats automatisch benennen.
+- **KeyStack ist eingebaut:** Starte Programme, Musik oder Webseiten ganz bequem mit hintereinandergeschalteten Tastenkürzeln und behalte über die Einstellungen die volle Kontrolle.
+- **Hinweis bei Überlastung:** Erhalte bei zu viel Auslastung eine kurze Warnung mit direktem Blick auf die größten Strom- und Speicherfresser, um diese sofort zu bremsen oder zu beenden.
+- **Größe der Oberfläche:** Passe die Ansicht aller PopWin-Fenster und Leisten stufenlos von 75 bis 200 % an deine Bedürfnisse an.
+- **Vollbild-Spiele:** Wechsle problemlos mit Alt+Tab aus Spielen heraus, ohne dass sich andere Apps störend in den Vordergrund drängen.
+- **Screenshots mit Win+Umschalt+S:** Nimm deinen Bildschirm auf, ohne dass PopWin-Leisten wegrutschen oder Fenster unkontrolliert springen.
+- **Fenster-Regeln:** Kleine Zusatzfenster und Einstellungen öffnen sich wieder in ihrer gewohnten, fehlerfreien Größe.
+- **Aufgeräumte Einstellungen:** Finde alle Optionen für Designs und Leisten nun übersichtlich und ohne doppelte Einträge oder Anzeigefehler.
+- Profitiere von einem stabilen Import-Fenster, das auf jeden Bildschirm passt und immer bedienbar bleibt.
+- Genieße eine deutlich höhere Stabilität, da das Programm nun noch zuverlässiger arbeitet und Programmierfehler bei der Speicherverwaltung behoben wurden.
+- Verhindere Abstürze beim Laden großer Vorschaubilder, wenn sich Fenster plötzlich schließen.
+- Klicke nach dem Leeren des Papierkorbs sofort wieder ungestört auf deine Taskbar.
+- Erlebe, dass Live-Bilder nach dem Minimieren zuverlässig weiterlaufen und nicht schwarz bleiben.
+- Verabschiede dich von Leistungsbremsen beim Beenden, da PopWin genutzte Windows-Dienste nun sauber und fehlerfrei freigibt.
+- Erlebe ein sauberes Schließen aller Elemente, inklusive der Uhr über der Taskbar-Mitte.
+
+## 4.6.0
+
+- Ein neuer Musik-Player im modernen Stil sitzt in der Taskleiste: Er zeigt Bild und Titel, wächst per Klick butterweich zu einer großen Karte aus, lässt dich direkt im bunten Zeitstrahl spulen und passt die schmale Taskleiste automatisch an.
+- Mehrere Musik- oder Video-Apps gleichzeitig nutzen: Wechsle in einer animierten Ansicht zwischen verschiedenen Medien-Apps, steuere die zuletzt genutzte App über die Pille und schalte Zufall, Wiederholung oder das Audiogerät direkt um.
+- Live-Songtexte zum Mitsingen: Der genaue Text läuft zeitgenau mit, hebt die aktuelle Zeile hervor und lässt dich per Klick direkt im Song an diese Stelle springen.
+- Ein völlig neuer Medien-Player für Widgets und Taskleiste: Genieße ein bildfüllendes Cover mit dunklem Verlauf und übersichtlich zentrierten Bedienelementen, das im laufenden Betrieb als schicke Karte ohne Rahmen schwebt.
+- Noch zuverlässigerer Medien-Player: Spotify, Crunchyroll und andere Apps werden jetzt fehlerfrei mit echtem Song-Fortschritt, passenden Seriennamen und fehlenden Infos angezeigt.
+- Kalender direkt an der Uhr: Ein Klick auf die Uhr öffnet eine übersichtliche Monatsansicht mit Kalenderwoche, Feiertagen und deinen Windows-Terminen, durch die du bequem scrollst und mit wenigen Klicks neue Termine anlegst.
+- Komplett überarbeitete Einstellungen im Windows-11-Stil: Übersichtlich aufgeteilt in neun Kategorien mit Kacheln, klickbarem Pfad oben, zusammengelegten Doppel-Einträgen, zentralen Tastenkürzeln und einer blitzschnellen Suche.
+- Tastenkürzel völlig frei belegen: Bestimme eigene Tasten für Fenster-Anordnung, Audio, virtuelle Desktops, App-Starts und eigene Textbausteine.
+- Vielseitige Profile für jede Situation: Schalte mit „Arbeit“ oder „Gaming“ Designs, Hintergründe und Leisten vollautomatisch per Klick, App-Start, Uhrzeit oder Monitor um.
+- Präzisere Fenster-Regeln: Lass Apps auf Wunsch immer am selben Platz öffnen, verhindere das Verrutschen bei Größenänderungen und schütze Fenster davor, unter der Leiste zu verschwinden.
+- Helligkeit für jeden Bildschirm separat regeln: Passe die Leuchtkraft auch bei externen Monitoren direkt in den Schnelleinstellungen individuell an.
+- Besserer Nova-Chatverlauf: Führe alte Chats in neuen Tabs weiter, benenne sie um, pette sie fest, lösche sie oder lass lange Unterhaltungen im Hintergrund für den perfekten Überblick zusammenfassen.
+- Automatisch aufgeräumte Benachrichtigungen: Sobald du eine App öffnest, verschwinden deren Meldungen von selbst aus Taskbar, Glocke und Panel.
+- Keine verpassten Admin-Abfragen: Wartet eine Sicherheitsabfrage auf dich, blinkt das Schild-Symbol in der Taskleiste orange auf und öffnet sich direkt beim Klick.
+- Widgets bleiben zuverlässig im Hintergrund: Ein Klick auf den freien Desktop drückt deine Widgets nicht mehr über andere Programme.
+- Einfaches Importieren von Paketen: Spiele Einstellungen und Updates ganz einfach per Doppelklick, über die Suche oder durch das Einlesen mehrerer Dateien im richtigen Format ein und mache Änderungen bei Bedarf rückgängig.
+- Reibungslose Updates: PopWin installiert Aktualisierungen ab sofort vollautomatisch und ohne lästige Sicherheitsabfragen, die an gesperrten Dateien scheitern könnten.
+- Neue Diagnose-Seite: Behalte Fehlermeldungen, Systemlast und Hänger im Blick und exportiere ein sauberes Fehlerprotokoll mit nur einem Klick.
+- Änderungen in den Einstellungen einfach rückgängig machen: Nutze dafür gewohnt bequem die Tastenkombination Strg + Z.
+- Der Explorer findet doppelte Dateien und benennt Massen von Dateien in einem Rutsch um – inklusive praktischer Rückgängig-Funktion.
+- Noch flüssigeres Arbeiten: Getippte Buchstaben tauchen sofort in der Suche auf, Songtexte verbrauchen spürbar weniger Leistung, Hintergründe beenden sich sauber und nervige Farbprofil-Warnungen gehören der Vergangenheit an.
+
 ## 4.5.2
 
 - Setup beendet nun laufende PopWin-Instanzen automatisch.

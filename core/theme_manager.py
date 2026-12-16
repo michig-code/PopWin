@@ -18,6 +18,12 @@ from core.dev import dev_qss
 log = logging.getLogger(__name__)
 
 THEME_DIR = Path(__file__).resolve().parent.parent / "themes"
+
+
+def theme_file(name: str) -> Path:
+    """Theme-Datei; in der EXE kann ein importiertes Paket sie über das Overlay ersetzen."""
+    from core import overlay
+    return overlay.resource(f"themes/{name}")
 PRESETS = {
     "aurora": "Aurora",
     "liquid_glass": "Klassisch (Liquid Glass)",
@@ -127,7 +133,7 @@ class ThemeManager(QObject):
 
     def _base_qss(self) -> str:
         try:
-            return (THEME_DIR / "_base.qss").read_text(encoding="utf-8")
+            return theme_file("_base.qss").read_text(encoding="utf-8")
         except OSError:
             return ""
 
@@ -175,8 +181,8 @@ class ThemeManager(QObject):
                 qss = self._base_qss() + theme_maker.render(spec)
             else:
                 try:
-                    qss = (THEME_DIR / "_base.qss").read_text(encoding="utf-8")
-                    qss += (THEME_DIR / f"{name}.qss").read_text(encoding="utf-8")
+                    qss = theme_file("_base.qss").read_text(encoding="utf-8")
+                    qss += theme_file(f"{name}.qss").read_text(encoding="utf-8")
                 except OSError as exc:
                     log.error("Theme %s nicht lesbar: %s", name, exc)
                     qss = ""
@@ -202,7 +208,7 @@ class ThemeManager(QObject):
     def _tiles_qss(self) -> str:
         if "_tiles" not in self._cache:
             try:
-                self._cache["_tiles"] = ((THEME_DIR / "_tiles.qss").read_text(encoding="utf-8"), {})
+                self._cache["_tiles"] = (theme_file("_tiles.qss").read_text(encoding="utf-8"), {})
             except OSError as exc:
                 log.error("Kacheln nicht lesbar: %s", exc)
                 self._cache["_tiles"] = ("", {})

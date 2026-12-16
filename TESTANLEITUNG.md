@@ -173,6 +173,143 @@ Seit 4.5.0 gibt es elf Sprachen: Deutsch, Englisch, Spanisch, Französisch, Ital
 
 ---
 
+## 10. Neue Features (Branch claude/fenster-profile-kuerzel)
+
+Nichts davon wurde unter Windows gestartet. Geprüft ist nur, was unter Linux geht: Kompilieren, die reine Logik mit Tests
+und die Qt-Teile ohne Bildschirm.
+
+**10.1 Taskbar-Player (One UI)**
+- Musik in Spotify starten. **Erwartet:** In der Taskbar eine Pille mit Cover, laufendem Titel, Zurück/Pause/Weiter.
+- Klick auf die Pille und kurz darauf verweilen. **Erwartet:** Die Karte wächst weich mit kleinem Bounce aus der Pille.
+  Klick daneben oder Fensterwechsel: Sie schrumpft zurück in die Pille.
+- Einstellungen → Taskbar → Player: „Öffnen durch Hochziehen“ an, Pille nach oben ziehen. **Erwartet:** Die Karte folgt
+  der Maus; unter etwa einem Drittel losgelassen geht sie wieder zu.
+- Wellen: mehrere Hügel in den Farben des Covers, zum Jetzt-Punkt hin aufgetürmt, die sich mischen; gespielte Linie in
+  Cover-Farbe. Spulen durch Ziehen in der Leiste (nur, wenn die App es erlaubt).
+- YouTube im Browser zusätzlich starten. **Erwartet:** Zweite Karte gestapelt darunter; Klick holt sie nach vorn,
+  Mausrad blättert. Zufall/Wiederholen bei YouTube ausgegraut (oder ausgeblendet, je nach Einstellung). „+“ immer ausgegraut.
+- Oben links das Audiogerät, Knopf rechts davon wechselt das Gerät.
+- Alle drei Karten-Varianten und die Pillen-Stile „nur Cover“ und „Klassisch“ einmal durchschalten.
+
+**10.2 Fenster-Regeln und Topbar-Fehler**
+- Ein Fenster (Browser, Discord, Explorer) halb unter die Topbar schieben, schließen, neu öffnen. **Erwartet:** Es geht
+  direkt unter der Topbar auf, nicht darin. Größe ändern: **kein** Sprung nach unten mehr.
+- Rechtsklick auf Discord in der Taskbar → Fenster anordnen → Immer hier öffnen. Discord schließen und öffnen.
+  **Erwartet:** gleicher Platz und Monitor. Zweiter Monitor abgezogen: nichts passiert.
+- Eine App ohne Regel verschieben, schließen, öffnen. **Erwartet:** Sie öffnet, wo sie war.
+- Ein Spiel im Vollbild starten. **Erwartet:** PopWin fasst es nicht an.
+
+**10.3 Tastenkürzel**
+- Einstellungen → Tastenkürzel: je Gruppe eine Aktion belegen und ausprobieren. Ein von Windows belegtes Kürzel
+  (z. B. Win + E) eintragen: **Erwartet:** daneben „Von Windows oder einem anderen Programm belegt“.
+- Textbaustein auf Strg + Alt + M legen und im Editor und im Browser auslösen. Umlaute und Emoji prüfen.
+
+**10.4 Profile**
+- Profil „Gaming“: Bereiche Hell/Dunkel und Leistungsstufe, App `steam.exe`. Steam starten und beenden.
+  **Erwartet:** Wechsel hinein und zurück zum Ausgangsstand.
+- Zweites Profil mit Uhrzeit; Reihenfolge per Ziehen ändern; Wechsel von Hand in den Schnelleinstellungen und per Suche „profil …“.
+- Profil mit „genau diesen Bildschirmen“, dann Monitor ab- und anstecken.
+
+**10.5 Kalender, Helligkeit, Diagnose, Rückgängig, Explorer**
+- Klick auf die Uhr: Kalender mit KW und Feiertagen; Bundesland unter Einstellungen → Uhr wählen. Termine: Windows fragt
+  einmal nach der Erlaubnis. Wird sie verweigert, erscheint ein Hinweis und der Kalender läuft ohne Termine weiter.
+  **Offen:** Ob ein normal gestartetes PopWin die Termine lesen darf, zeigt erst der Test.
+- Schnelleinstellungen: Helligkeitsregler am Laptop-Bildschirm und an einem externen Monitor (DDC/CI).
+- Einstellungen → Diagnose: Liste, Last, Export öffnen und prüfen, dass Benutzername und Pfade ersetzt sind.
+- Einstellungen: drei Dinge ändern, Strg + Z dreimal. **Erwartet:** die Regler springen zurück.
+- PopWin Explorer: Rechtsklick auf die Ordnerfläche → Doppelte Dateien finden; mehrere Dateien markieren → F2.
+  Löschen und Umbenennen jeweils mit Strg + Z zurücknehmen.
+
+### 10.x Player-Stapel tauschen
+
+1. Spotify und Crunchyroll (oder YouTube) gleichzeitig laufen lassen, die Karte über der Pille öffnen.
+2. Die hintere Karte anklicken: Sie wächst nach oben nach vorn, die vordere rutscht kleiner nach hinten (etwa 0,3 s).
+3. Mit dem Mausrad schnell hin und her blättern: Nichts bleibt hängen oder doppelt stehen.
+4. Mitten im Tausch daneben klicken: Die Karte geht zu, beim nächsten Öffnen ist alles normal.
+5. Crunchyroll zeigt als Titel den Namen der Serie statt „assetMetadata.fullTitle.episodeOnly“.
+## 11. Einstellungen neu sortiert (Branch claude/einstellungen-struktur)
+
+1. Einstellungen öffnen: Links stehen nur neun Kategorien (Start bis Datenschutz & Erweitert).
+2. „Taskbar“ anklicken: Oben stehen die Bildschirm-Karte, Theme und „Taskbar anzeigen auf“, darunter sechs Kacheln.
+3. Bildschirm 2 wählen, dann „Position und Verhalten“ öffnen: Die Überschriften der Blöcke nennen „Bildschirm 2“.
+   Eine Änderung wirkt nur auf diesen Bildschirm.
+4. Oben im Pfad „Taskbar“ anklicken und die Maus-Zurück-Taste drücken: Beides geht eine Ebene höher.
+5. Suche nach „Spul“: Der Treffer zeigt „Taskbar › Player (One UI) › …“ und springt dorthin.
+6. Doppeltes ist weg:
+   - Hell/Dunkel gibt es nur noch unter Personalisierung › Design.
+   - „Den Bildschirm ansehen“ für Nova gibt es nur noch unter Datenschutz.
+   - Wallpaper Engine gibt es nur noch unter Hintergrund.
+7. System › Tastenkürzel, Block „Suche und Nova“:
+   - Das Kürzel der Suche ändern. Die neue Kombination öffnet die Suche, darunter steht, welches Kürzel aktiv ist.
+   - Das Nova-Kürzel ändern und ausprobieren.
+8. Nova ausschalten: Auf der Nova-Seite verschwinden die Kacheln, nur der Schalter bleibt.
+9. Alle Kategorien und Kacheln einmal durchklicken, keine Seite ist leer. In einer anderen Sprache
+   (z. B. Englisch) sind alle Kacheln übersetzt.
+
+## 12. Taskbar-Ordner und Live-Bild (Branch claude/taskbar-ordner-livebild)
+
+1. Ordner anlegen auf drei Wegen: Rechtsklick auf eine App › „In Ordner …“ › „Neuer Ordner“; zwei Apps mit
+   Strg+Klick markieren › Rechtsklick › „Als Ordner gruppieren“; ein Icon auf die Mitte eines anderen ziehen und
+   halten, bis ein halb durchsichtiges Rechteck erscheint, dann loslassen. Zwischen zwei Icons bleibt es Umordnen.
+2. Chip (wie Browser-Tabgruppen): Klick klappt die Apps daneben auf (farbig unterstrichen) und wieder zu. Die Apps
+   laufen weiter. Eine Benachrichtigung einer App im Ordner steht als Zahl am Ordner.
+3. Rechtsklick auf den Ordner: Umbenennen, Name/Symbol/Zahl/nichts, Symbol, Farbe, Aussehen „Ordner-Icon“ (Mini-Icons,
+   Klick öffnet ein kleines Fenster mit den Apps), Ordner auflösen.
+4. Mehrere Bildschirme: Ordner erscheinen auf jeder Taskbar; mit „Ordner je Bildschirm“ (Einstellungen › Taskbar)
+   nur dort, wo sie angelegt wurden.
+5. Live-Bild: Rechtsklick auf eine App (z. B. Browser mit Video) › „Als Live-Bild anzeigen“. Das Bild läuft mit,
+   lässt sich verschieben und an den Rändern größer/kleiner ziehen (Seitenverhältnis bleibt).
+6. Klick aufs Bild: Leiste darüber. Pin-Symbol klicken: rotes / im Symbol, Bild nicht mehr immer oben; nochmal: wieder
+   oben, auch über einem Vollbild-Spiel. ✕ schließt nur das Bild. Doppelklick holt die App nach vorn.
+7. App mit Live-Bild minimieren (Titelleiste oder Taskbar-Klick): sie verschwindet, das Bild läuft weiter. Klick aufs
+   Taskbar-Icon holt sie an ihren Platz zurück. Tastenkürzel „Live-Bild des Fensters vorne“ unter Tastenkürzel belegbar.
+8. Sicherheit: App mit Live-Bild minimieren, dann PopWin beenden (und einmal im Task-Manager hart beenden): die App
+   kommt jeweils an ihren Platz zurück.
+
+## 13. Neu in 4.7 (Branch claude/ki-persoenlichkeiten)
+
+1. Live-Bild starten, Maus darüber: Leiste gleitet oben weich herein; Maus weg: nach kurzer Zeit gleitet sie weg.
+   Steht das Bild ganz oben am Bildschirm, liegt die Leiste oben im Bild.
+2. Ecken-Knopf in der Leiste: eckig → leicht rund → rund; das Bild selbst wird mit beschnitten. Zahnrad öffnet
+   Einstellungen › Taskbar › Live-Bild (dort auch Ecken, Immer oben, Einrasten, Verhalten wenn die App vorne ist).
+3. Maus an rechten, linken oder unteren Rand bzw. eine untere Ecke (auch knapp daneben): leuchtende Mini-Leiste
+   gleitet außen heraus; zu einer anderen Ecke wechseln → gleitet dort weich hin; weg vom Rand → gleitet weich weg.
+   Ziehen ändert die Größe, auch an der Ecke unten links.
+4. Bild nahe an einen Bildschirmrand ziehen und loslassen → rastet weich mit kleinem Abstand ein.
+5. Doppelklick aufs Bild (App vorne) → Bild abgedunkelt mit „Im Fenster geöffnet“; App minimieren oder andere App
+   anklicken → Schleier weg. Mit „Live-Bild ausblenden“ verschwindet es statt dessen und kommt danach wieder (läuft).
+6. Windows 10: Ecken trotzdem rund (PopWin schneidet das Fenster zu).
+6a. Live-Bild ziehen: Nur das Zielfeld, in dessen Bereich die Maus gerade ist (Ecke oder Rand-Mitte), erscheint als
+    Vorschau und gleitet beim Wechsel weich zum nächsten; in der Bildschirmmitte keins. Loslassen → gleitet hinein. Größe ändern (auch an den oberen Ecken) → die Ecke am Rand bleibt stehen.
+    Taskbar ein/aus, Auflösung ändern, PopWin neu starten → wieder in der Ecke. Leicht ziehen → bleibt; weiter → löst
+    sich. Umschalt beim Ziehen → frei ablegen. „Abstand zum Rand“ auf 0 → ganz bündig.
+6b. Über den linken/rechten äußeren Rand schieben → klappt zu einem Streifen mit Akzent-Pille ein; Maus drauf → kommt
+    heraus, Maus weg → nach 1 s wieder ein. Zwischen zwei Monitoren klappt nichts ein.
+6c. Auf einen zweiten Bildschirm mit anderer Skalierung ziehen → kein Springen, Bild scharf, Ecken stimmen. Kürzel
+    „Live-Bild in die nächste Ecke“ / „… auf den nächsten Bildschirm“ (unter Tastenkürzel belegen).
+7. KI-Persönlichkeiten: Persönlichkeit anlegen, oben im Nova-Panel auf den Namen klicken und wechseln; im Chat
+   „wechsle zu Nova“.
+8. KeyStack: Einstellungen › Erweiterungen › KeyStack an, „KeyStack öffnen“, KeyStack.json importieren, Kürzel testen.
+9. System › Anzeige: Größe auf 125 % → PopWin neu starten → alles größer.
+10. Überlastung: Einstellungen › Leistung › „Leistung jetzt prüfen …“ → Verbraucher, Priorität senken/Beenden mit
+    Rückfrage, KI-Einschätzung (Key der Suche). Teile von Windows und PopWin lassen sich nicht beenden.
+11. Papierkorb per Rechtsklick leeren → Taskbar bleibt klickbar. Mehrere Pakete importieren → Fenster passt auf den
+    Bildschirm und lässt sich ziehen.
+11a. Fenster-Regeln: Explorer maximiert schließen, neu öffnen, dann Ansicht › Optionen (Ordneroptionen),
+    Eigenschaften eines Ordners und Win+R → alle öffnen in ihrer normalen Größe; Explorer behält seinen Platz.
+11b. Vollbild-Spiel (z. B. Valorant): Alt+Tab, eine App öffnen/maximieren → liegt zwischen Topbar und Taskbar.
+    Zurück ins Spiel → füllt den ganzen Bildschirm, keine Leiste. Mehrmals hin und her; zweiter Monitor unberührt.
+11d. Vollbild-Wächter (core/fullscreen.py): Spiel, YouTube-Vollbild und F11 im Browser je rein und raus → Leisten
+    gehen sofort dahinter und kommen beim Verlassen sofort (Alt+Tab) bzw. nach ~0,3 s (F11 aus, Esc im Video) wieder,
+    ohne Flackern. Maximierte Apps und alle anderen Fenster bleiben immer zwischen Topbar und Taskbar, nichts springt.
+    PopWin mitten im Spiel starten, Alt+Tab, zurück → Spiel füllt wieder den ganzen Bildschirm.
+11c. Win+Umschalt+S: Topbar und Taskbar bleiben stehen, nichts springt, beide sind mit auf dem Screenshot.
+12. Tests unter Windows: `python tests/test_logic.py` (unter Linux laufen nur die plattformneutralen Teile).
+    Stürzt die ganze Reihe hart ab (nicht nur rote Tests): `python tests/find_crash.py` sucht die Testklasse, die den
+    Absturz verursacht, bis zum einzelnen Test (dauert 30–60 Minuten; ist die Klasse bekannt:
+    `python tests/find_crash.py --within ClockPlace`, etwa 10 Minuten). Bericht in `%TEMP%/popwin-find-crash.txt`, Absturzstapel in
+    `%TEMP%/popwin-test-crash.txt`.
+
 ## Änderungsnotizen (Version 4.5.0)
 
 **Neu**

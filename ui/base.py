@@ -2,23 +2,28 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
+import queue
 import shutil
+import threading
 import time
 from ctypes import wintypes
 
 import shiboken6
 from PySide6.QtCore import QPointF, QSize, QEvent, QFileInfo, QObject, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QMouseEvent, QPainter, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSlider, QAbstractSpinBox, QApplication, QComboBox, QHBoxLayout, QMenu, QPushButton, QScrollArea, QScrollBar,
     QVBoxLayout, QWidget,
 )
 
 from core import win_api
+from core.fullscreen import FullscreenWatch
 from core.monitor_manager import native_rect, screen_key
 from ui.animation import WindowAnimator, animate_menu
 
+log = logging.getLogger(__name__)
 ICON_FONT = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 
 
@@ -84,6 +89,7 @@ class G:
     ANIMATION = ""
     WALLPAPER = "\uE91B"
     DEV = "\uEC7A"
+    GAME = "\uE7FC"
 
 
 def resettable(editor: QWidget, reset) -> QWidget:
@@ -125,7 +131,22 @@ def _paint_orbit(painter: QPainter, size: int, color: str) -> None:
     painter.drawEllipse(moon, size * 0.105, size * 0.105)
 
 
+_glyph_cache: dict[tuple[str, int, str], QIcon] = {}
+
+
 def glyph_icon(glyph: str, size: int, color: str) -> QIcon:
+    """Symbol aus der Symbolschrift; einmal gemalt, danach aus dem Speicher (die Suche fragt bei jeder Taste)."""
+    key = (glyph, size, color)
+    cached = _glyph_cache.get(key)
+    if cached is not None:
+        return cached
+    if len(_glyph_cache) > 512:
+        _glyph_cache.clear()
+    icon = _glyph_cache[key] = _paint_glyph(glyph, size, color)
+    return icon
+
+
+def _paint_glyph(glyph: str, size: int, color: str) -> QIcon:
     ratio = 2
     pixmap = QPixmap(size * ratio, size * ratio)
     pixmap.setDevicePixelRatio(ratio)
@@ -149,7 +170,8 @@ _icon_cache: dict[str, QIcon] = {}
 
 
 def icon_for_target(target: str) -> QIcon:
-    """Icon einer .exe, einer Verknüpfung oder eines Befehls; leer, wenn es keine Datei gibt."""
+    """Icon einer .exe, einer Verknüpfung oder eines Befehls; leer, wenn es keine Datei gibt. Wartet auf Windows:
+    Wo viele neue Icons auf einmal kommen (Suche, Benachrichtigungen), besser icon_later."""
     if target in _icon_cache:
         return _icon_cache[target]
     # --- [Antigravity Start] Icons für interne PopWin-Pins (z. B. popwin:settings) ---
@@ -162,22 +184,97 @@ def icon_for_target(target: str) -> QIcon:
             _icon_cache[target] = icon
             return icon
     # --- [Antigravity Ende] ---
+    return _keep_icon(target, _load_icon(target))
+
+
+def _load_icon(target: str) -> QImage | str:
+    """Der langsame Teil: fragt Windows. Ohne QPixmap, deshalb auch in einem Hintergrund-Thread erlaubt.
+    Ein Text ist der Pfad einer .ico-Datei; die lädt Qt danach selbst in allen Größen."""
     packaged = win_api.packaged_app_target(target)
     if packaged or target.lower().startswith("shell:appsfolder"):
-        icon = _take_icon(win_api.shell_item_hicon(packaged or target))
+        return _take_image(win_api.shell_item_hicon(packaged or target))
+    path = target if os.path.exists(target) else shutil.which(target)
+    if path and path.lower().endswith(".lnk"):
+        path = win_api.shortcut_icon_file(path) or path
+    if path and path.lower().endswith(".ico"):
+        return path
+    return _take_image(win_api.file_hicon(path)) if path else QImage()
+
+
+def _keep_icon(target: str, loaded: QImage | str) -> QIcon:
+    """Aus dem Geladenen ein QIcon machen und merken; nur im Hauptthread."""
+    if isinstance(loaded, str):
+        icon = QIcon(loaded)
+        if not _has_pixels(icon):
+            icon = _take_icon(win_api.file_hicon(target))  # Installer-Icons kann Qt nicht immer lesen, Windows schon
     else:
-        path = target if os.path.exists(target) else shutil.which(target)
-        if path and path.lower().endswith(".lnk"):
-            path = win_api.shortcut_icon_file(path) or path
-        if path and path.lower().endswith(".ico"):
-            icon = QIcon(path)
-            if not _has_pixels(icon):
-                icon = _take_icon(win_api.file_hicon(target))  # Installer-Icons kann Qt nicht immer lesen, Windows schon
-        else:
-            icon = _take_icon(win_api.file_hicon(path)) if path else QIcon()
+        icon = QIcon(QPixmap.fromImage(loaded)) if not loaded.isNull() else QIcon()
     if len(_icon_cache) >= MAX_ICON_CACHE:
         _icon_cache.pop(next(iter(_icon_cache)))
     _icon_cache[target] = icon
+    return icon
+
+
+class _IconLoader(QObject):
+    """Ein einziger Hintergrund-Thread holt Icons von Windows; je nach Platte und Explorer dauert eins bis zu 1 s."""
+    loaded = Signal(str, object)
+
+    def __init__(self):
+        super().__init__()
+        self._queue: queue.Queue = queue.Queue()
+        self._waiting: dict[str, list] = {}
+        self.loaded.connect(self._finish)
+        threading.Thread(target=self._work, name="PopWin-Icons", daemon=True).start()
+
+    def request(self, target: str, use) -> None:
+        waiting = self._waiting.setdefault(target, [])
+        waiting.append(use)
+        if len(waiting) == 1:
+            self._queue.put(target)
+
+    def _work(self) -> None:
+        import pythoncom
+        pythoncom.CoInitialize()
+        while True:
+            target = self._queue.get()
+            try:
+                result = _load_icon(target)
+            except Exception:  # ein kaputtes Icon darf den Thread nie beenden
+                log.debug("Icon nicht lesbar: %s", target, exc_info=True)
+                result = QImage()
+            try:
+                self.loaded.emit(target, result)
+            except RuntimeError:  # PopWin geht gerade zu
+                return
+
+    def _finish(self, target: str, result) -> None:
+        icon = _icon_cache[target] if target in _icon_cache else _keep_icon(target, result)
+        for use in self._waiting.pop(target, []):
+            use(icon)
+
+
+_icon_loader: _IconLoader | None = None
+
+
+def icon_later(target: str, use) -> QIcon | None:
+    """Wie icon_for_target, aber ohne Warten: ein schon bekanntes Icon sofort, sonst None, und `use(icon)` kommt im
+    Hauptthread, sobald Windows es geliefert hat."""
+    global _icon_loader
+    if target in _icon_cache or target.startswith("popwin:"):
+        return icon_for_target(target)
+    if _icon_loader is None:
+        _icon_loader = _IconLoader()
+    _icon_loader.request(target, use)
+    return None
+
+
+def blank_icon() -> QIcon:
+    """Durchsichtiger Platzhalter: Die Zeile ist gleich so hoch wie mit dem echten Icon und springt nicht."""
+    icon = _glyph_cache.get(("", 48, ""))
+    if icon is None:
+        pixmap = QPixmap(48, 48)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        icon = _glyph_cache[("", 48, "")] = QIcon(pixmap)
     return icon
 
 
@@ -186,10 +283,15 @@ def _has_pixels(icon: QIcon) -> bool:
     return any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 3) for y in range(0, image.height(), 3))
 
 
-def _take_icon(handle: int) -> QIcon:
+def _take_image(handle: int) -> QImage:
     image = QImage.fromHICON(handle) if handle else QImage()
     if handle:
         win_api.destroy_icon(handle)
+    return image
+
+
+def _take_icon(handle: int) -> QIcon:
+    image = _take_image(handle)
     return QIcon(QPixmap.fromImage(image)) if not image.isNull() else QIcon()
 
 
@@ -205,6 +307,7 @@ def uses_native_backdrop(meta: dict) -> bool:
 class ThemedWindow(QWidget):
     """Top-Level-Fenster, das Theme, Modus und Blur automatisch nachzieht."""
     THEMED_CHILDREN = ("Bar", "Panel", "Desklet")
+    GUARDS_INPUT = True  # Mausrad und Maustasten 4/5 am Fenster abfangen, siehe WindowInput
 
     def __init__(self, ctx, flags, theme_name: str = "", translucent: bool = True):
         super().__init__(None, flags)
@@ -220,7 +323,7 @@ class ThemedWindow(QWidget):
         hints = QGuiApplication.styleHints()
         if hints.colorScheme() != scheme:
             hints.setColorScheme(scheme)
-        sheet = theme.stylesheet(self.theme_name)
+        sheet = self.theme_sheet()
         # Ein Stylesheet neu zu setzen stylt das ganze Fenster neu und kostet beim Home-Menü spürbar Zeit.
         # Popups rufen das bei jedem Öffnen auf, deshalb nur, wenn sich Stil oder Hell/Dunkel wirklich geändert haben.
         if self.styleSheet() != sheet or self.property("popMode") != theme.mode:
@@ -230,6 +333,20 @@ class ThemedWindow(QWidget):
                     child.setProperty("popMode", theme.mode)
             self.setStyleSheet(sheet)  # stylt auch bei gleichem Text neu, das braucht der Wechsel von Hell/Dunkel
         self._apply_window_effects(theme.meta(self.theme_name))
+
+    def theme_sheet(self) -> str:
+        """Das fertige Stylesheet des Fensters. Wer eigene Regeln braucht, hängt sie hier an, statt danach noch einmal
+        setStyleSheet aufzurufen: Jeder Aufruf stylt das ganze Fenster neu."""
+        return self.ctx.theme.stylesheet(self.theme_name)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.GUARDS_INPUT:
+            WindowInput.attach(self)
+
+    def mouse_step(self, step: int) -> bool | None:
+        """Maustaste 4 (-1) oder 5 (+1). False: Dieses Fenster macht damit nichts Eigenes."""
+        return False
 
     def _apply_window_effects(self, meta: dict) -> None:
         """Eigene Fensterrahmen (window_frame.NativeWindow) überschreiben das."""
@@ -317,30 +434,49 @@ class ForegroundWatch(QObject):
         return cls._instance
 
 
-class ScrollFields(QObject):
+def scroll_page_instead(widget: QWidget | None, event) -> bool:
     """Das Mausrad scrollt die Seite. Es verstellt keine Felder, über denen der Zeiger zufällig gerade steht."""
-    _installed: "ScrollFields | None" = None
+    if widget is None or isinstance(widget, QScrollBar):
+        return False
+    # Bei Zahlenfeldern trifft das Rad zuerst das Textfeld im Inneren.
+    fields = (QAbstractSpinBox, QComboBox, QAbstractSlider)
+    if not isinstance(widget, fields) and not isinstance(widget.parentWidget(), fields):
+        return False
+    parent = widget.parentWidget()
+    while parent is not None and not isinstance(parent, QScrollArea):
+        parent = parent.parentWidget()
+    if parent is None:
+        return False
+    QApplication.sendEvent(parent.verticalScrollBar(), event)
+    return True
+
+
+class WindowInput(QObject):
+    """Mausrad über Feldern und die Maustasten 4 und 5, abgefangen am Fenster selbst, bevor Qt sie verteilt.
+    Früher hingen dafür zwei Filter an der ganzen App: Jedes Ereignis jedes Widgets, auch jedes Neuzeichnen und jeder
+    Stilwechsel (beim Öffnen der Einstellungen über 40.000), lief zweimal durch Python."""
 
     @classmethod
-    def install(cls) -> None:
-        if cls._installed is None:
-            cls._installed = cls(QApplication.instance())
-            QApplication.instance().installEventFilter(cls._installed)
+    def attach(cls, window: QWidget) -> None:
+        handle = window.windowHandle()
+        if handle is None or handle.property("popInput"):
+            return
+        handle.setProperty("popInput", True)
+        guard = cls(handle)  # lebt und stirbt mit dem Windows-Fenster
+        guard.window = window
+        handle.installEventFilter(guard)
 
-    def eventFilter(self, watched, event) -> bool:
-        if event.type() != QEvent.Type.Wheel or isinstance(watched, QScrollBar) or not isinstance(watched, QWidget):
-            return False
-        # Bei Zahlenfeldern trifft das Rad zuerst das Textfeld im Inneren.
-        fields = (QAbstractSpinBox, QComboBox, QAbstractSlider)
-        if not isinstance(watched, fields) and not isinstance(watched.parentWidget(), fields):
-            return False
-        parent = watched.parentWidget()
-        while parent is not None and not isinstance(parent, QScrollArea):
-            parent = parent.parentWidget()
-        if parent is None:
-            return False
-        QApplication.sendEvent(parent.verticalScrollBar(), event)
-        return True
+    def eventFilter(self, _watched, event) -> bool:
+        kind = type(event)  # billiger als event.type(); Mausbewegungen und Neuzeichnen sind hier sofort durch
+        if kind is QWheelEvent:
+            if not shiboken6.isValid(self.window):
+                return False
+            return scroll_page_instead(self.window.childAt(event.position().toPoint()), event)
+        if kind is QMouseEvent and event.button() in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
+            if event.type() != QEvent.Type.MouseButtonPress or not shiboken6.isValid(self.window):
+                return False
+            return self.window.mouse_step(-1 if event.button() == Qt.MouseButton.BackButton else 1) is not False
+        return False
 
 
 class BarWindow(ThemedWindow):
@@ -349,6 +485,7 @@ class BarWindow(ThemedWindow):
     Der Desktop selbst wird nie angefasst - Wallpaper Engine läuft darunter unverändert weiter.
     """
     SIZE_KEY = "bar"
+    GUARDS_INPUT = False  # keine Felder in Scrollbereichen
     AUTO_HIDE_FIELD = "auto_hide"
     _APPBAR_MESSAGE = 0x8000 + 0x50
     _TASKBAR_CREATED = ctypes.windll.user32.RegisterWindowMessageW("TaskbarCreated")
@@ -497,7 +634,7 @@ class BarWindow(ThemedWindow):
         win_api.appbar_register(int(self.winId()), self._APPBAR_MESSAGE)  # meldet nur an, der Arbeitsbereich bleibt
         self._registered = True
         # Läuft beim Start schon ein Spiel, darf die Leiste ihm keinen Platz wegnehmen - noch vor dem ersten Platzieren prüfen.
-        self._fullscreen = win_api.fullscreen_on(native_rect(self.bar_screen))
+        self._fullscreen = self._ask_fullscreen()
         self.reposition()
         if not (hasattr(self.ctx, "_bar_sync_timer") and self.ctx._bar_sync_timer.isActive()):
             self._fullscreen_timer.start()
@@ -509,30 +646,54 @@ class BarWindow(ThemedWindow):
         if self._on_top and self._registered and self.isVisible() and not win_api.is_topmost(int(self.winId())):
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)
 
+    def _watch(self) -> FullscreenWatch | None:
+        """Der gemeinsame Vollbild-Wächter (core/fullscreen.py), falls PopWin einen hat."""
+        watch = getattr(self.ctx, "fullscreen", None)
+        return watch if isinstance(watch, FullscreenWatch) else None
+
+    def _ask_fullscreen(self) -> bool:
+        monitor = native_rect(self.bar_screen)
+        watch = self._watch()
+        return watch.is_fullscreen(monitor) if watch is not None else win_api.fullscreen_on(monitor)
+
     def apply_fullscreen_state(self, fullscreen: bool) -> None:
-        """Vom gemeinsamen Leisten-Timer in main.py (ein EnumWindows für alle Monitore) oder von _check_fullscreen."""
+        """Vom Vollbild-Wächter über main.py, regelmäßig und bei jeder Änderung.
+
+        Wie die Windows-Taskleiste: Ein Vollbild entscheidet nur, ob die Leiste vorn oder hinter ihm liegt. Ihren Platz
+        am Rand behält sie. Früher gab sie ihn im Vollbild frei und nahm ihn danach zurück; dabei passte Windows jedes Mal
+        alle maximierten Fenster neu ein, auch das Spiel, und die Erkennung schaukelte sich hin und her."""
         self._enforce_placement()
         self._fullscreen = fullscreen
         self._place_in_z()
         if self._on_top and self._registered and self.isVisible():
             self.ensure_on_top()
         if not self._fullscreen and self._reposition_later:
+            # Aufgeschobene Platzänderung nachholen: Start mit laufendem Spiel, oder das Design hat sich im Spiel geändert.
             self._reposition_later = False
+            monitor = native_rect(self.bar_screen)
+            had_space = self._rect is not None
+            watch = self._watch()
+            if watch is not None:
+                watch.before_space_change(monitor)
             self.reposition()
+            if not had_space and self._rect is not None and self.reserves_space():
+                # Windows passt nur maximierte Fenster neu ein. Normale Fenster, die während des Spiels geöffnet oder
+                # verschoben wurden, lägen sonst weiter unter Topbar und Taskbar.
+                placer = getattr(self.ctx, "placer", None)
+                if placer is not None:
+                    placer.bars_returned(monitor)
 
     def _check_fullscreen(self, fresh: bool = False) -> None:
-        # Eigene Prüfung statt ABN_FULLSCREENAPP: Das Signal unterscheidet Monitore nicht zuverlässig,
-        # und ein Spiel auf Monitor 1 soll die Leisten auf Monitor 2 nicht wegnehmen.
-        monitor = native_rect(self.bar_screen)
-        # Topbar und Taskbar desselben Monitors fragen dasselbe: Der regelmäßige Blick teilt sich eine Antwort.
-        shared = None if fresh else getattr(self.ctx, "fullscreen_on", None)
-        self.apply_fullscreen_state(shared(monitor) if shared else win_api.fullscreen_on(monitor))
+        """Ohne gemeinsamen Wächter (Tests, einzelne Leiste) prüft die Leiste selbst."""
+        watch = self._watch()
+        if watch is not None and fresh:
+            watch.refresh()
+        self.apply_fullscreen_state(self._ask_fullscreen())
 
     def _on_foreground(self, hwnd: int) -> None:
-        """Ein anderes Programm hat den Fokus. Ist es das Vollbild auf diesem Monitor, gibt die Leiste sofort frei,
-        statt bis zur nächsten Prüfung und dem Ende des Hereinschauens vorn zu bleiben."""
-        if not self._registered or not shiboken6.isValid(self):
-            return
+        """Ohne Wächter: Ein anderes Programm hat den Fokus. Ist es das Vollbild auf diesem Monitor, geht die Leiste sofort."""
+        if not self._registered or not shiboken6.isValid(self) or self._watch() is not None:
+            return  # der Wächter meldet das selbst (main.py)
         if hwnd and win_api.fullscreen_window_on(hwnd, native_rect(self.bar_screen)):
             self.release_to_game()
             return
@@ -542,11 +703,16 @@ class BarWindow(ThemedWindow):
         """Ein Menü hat den Fokus abgegeben. Ging er ans Spiel, verschwindet die Leiste im selben Moment wie das Menü."""
         if not self._registered or not shiboken6.isValid(self):
             return
+        watch = self._watch()
+        if watch is not None:
+            watch.focus_returned()
+            return
         hwnd = win_api.foreground_window()
         if hwnd and win_api.fullscreen_window_on(hwnd, native_rect(self.bar_screen)):
             self.release_to_game()
 
     def release_to_game(self) -> None:
+        """Das Vollbild hat (wieder) den Fokus: Hereinschauen endet, die Leiste gleitet hinter das Spiel."""
         self._fullscreen = True
         self._peek_until = 0.0
         self._hot_since = None
@@ -657,8 +823,13 @@ class BarWindow(ThemedWindow):
 
     def _game_behind(self) -> bool:
         """Vor dem ersten Platznehmen (Start, Neustart, Leiste wieder eingeschaltet): Liegt auf dem Monitor ein Vollbild,
-        auch verdeckt oder während ein PopWin-Fenster den Fokus hat, wartet die Leiste, bis es zu ist."""
-        return self._rect is None and self.reserves_space() and win_api.fullscreen_present(native_rect(self.bar_screen))
+        auch verdeckt oder während ein PopWin-Fenster den Fokus hat, wartet die Leiste.
+        Ist aber eine normale App vorn (Alt+Tab aus dem Spiel), nimmt sie sich ihren Platz: Sonst bekämen Apps den ganzen
+        Bildschirm und lägen über Topbar und Taskbar. Beim Zurückwechseln gibt sie ihn wieder frei."""
+        if self._rect is not None or not self.reserves_space():
+            return False
+        monitor = native_rect(self.bar_screen)
+        return win_api.fullscreen_present(monitor) and not win_api.normal_app_in_front(monitor)
 
     def reserves_space(self) -> bool:
         return not self.auto_hides()
@@ -780,6 +951,7 @@ class PopupPanel(ThemedWindow):
 
     WINDOW_KIND = Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint
     CENTERED = False  # waagerecht in der Bildschirmmitte statt am Knopf
+    UNDER_ANCHOR = False  # waagerecht mittig unter (oder über) dem Knopf statt an seiner linken Kante
     ANIM_SCALE = 0.85
     ANIM_MAX_REDUCED = 80
     ANIM_MAX_DURATION = 0
@@ -876,7 +1048,12 @@ class PopupPanel(ThemedWindow):
             return
         # --- [Antigravity Ende: Sidebar Support] ---
         top_left = anchor.mapToGlobal(QPoint(0, 0)) - QPoint(0, offset)
-        x = screen.center().x() - self.width() // 2 if self.CENTERED else top_left.x()
+        if self.CENTERED:
+            x = screen.center().x() - self.width() // 2
+        elif self.UNDER_ANCHOR:
+            x = top_left.x() + anchor.width() // 2 - self.width() // 2
+        else:
+            x = top_left.x()
         x = min(max(x, screen.left() + 4), screen.right() - self.width() - 4)
         below = top_left.y() + anchor.height() + 6
         opens_below = below + self.height() <= screen.bottom()

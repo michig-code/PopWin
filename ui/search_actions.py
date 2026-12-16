@@ -53,6 +53,7 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
          lambda: ctx.set_dark_mode("light" if dark else "dark")),
         (("taskbar", "leiste"), "Taskbar-Einstellungen", lambda: ctx.open_settings_at("Taskbar")),
         (("widget",), "Widget-Galerie öffnen", ctx.open_widget_settings),
+        (("paket", "package", "import"), "Paket importieren", lambda: ctx.import_package()),
         (("einstellungen", "popwin", "settings"), "PopWin-Einstellungen", ctx.open_settings),
         (("nova",), "Nova öffnen oder schließen", ctx.nova.toggle),
         (("explorer", "dateien", "ordner"), "PopWin Explorer öffnen", ctx.open_explorer),
@@ -60,6 +61,8 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
         (("sperren", "lock"), "PC sperren", win_api.lock_workstation),
         (("screenshot", "bildschirmfoto"), "Screenshot aufnehmen", lambda: win_api.send_keys(0x5B, 0x10, 0x53)),
     ]
+    if getattr(getattr(ctx, "games", None), "enabled", False):
+        entries.append((("spiele", "spiel", "games", "game", "bibliothek"), "Spiele-Bibliothek öffnen", ctx.open_games))
     if ctx.has_feature("bluetooth"):
         entries.append((("bluetooth",), "Bluetooth ausschalten" if bluetooth else "Bluetooth einschalten",
                         lambda: ctx.status.set_bluetooth(not bluetooth)))
@@ -74,8 +77,23 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
             found.insert(0, Suggestion(title, lambda: open_dev_menu(ctx), DEV_GLYPH))
     if any(word.startswith(text) or text.startswith(word) for word in OUTPUT_WORDS):
         found += [Suggestion(f"Audio auf {device.name} umstellen", lambda d=device.id: system_status.set_audio_output(d))
-                  for device in system_status.audio_outputs() if not device.active]
+                  for device in recent_outputs() if not device.active]
     return found
+
+
+_outputs: tuple[float, list] = (0.0, [])
+OUTPUTS_SECONDS = 10.0
+
+
+def recent_outputs() -> list:
+    """Audiogeräte höchstens alle 10 s fragen: Die Abfrage über COM ist langsam und lief sonst bei jeder Taste."""
+    global _outputs
+    if time.monotonic() - _outputs[0] > OUTPUTS_SECONDS:
+        try:
+            _outputs = (time.monotonic(), list(system_status.audio_outputs()))
+        except Exception:  # kein Audiodienst: keine Vorschläge, aber auch kein Fehler beim Tippen
+            _outputs = (time.monotonic(), [])
+    return _outputs[1]
 
 
 def _newest(folder: Path, skip: tuple[str, ...] = ()) -> Path | None:
@@ -193,6 +211,7 @@ class VoiceInput(QObject):
         self._last_partial = 0.0
         self._started = 0.0
         self.gate: SpeechGate | None = None
+        self.level = 0.0  # Lautstärke des letzten Stücks, für die Welle im Nova-Fenster
 
     @property
     def recording(self) -> bool:
@@ -225,8 +244,9 @@ class VoiceInput(QObject):
     def _on_audio(self, data, _frames, _time, _status) -> None:
         chunk = bytes(data)
         self._frames.append(chunk)
+        self.level = audio_level(chunk)
         if self.gate is not None:
-            self.gate.feed(audio_level(chunk), time.monotonic())
+            self.gate.feed(self.level, time.monotonic())
 
     def check_limit(self) -> None:
         if not self.recording:
@@ -237,7 +257,8 @@ class VoiceInput(QObject):
             self.stop()
         elif options.get("auto_stop") and self.gate is not None and self.gate.finished(now):
             self.stop()
-        elif options.get("live") and self.gate is not None and self.gate.spoke and now - self._last_partial >= PARTIAL_SECONDS:
+        elif (options.get("live") and self.gate is not None and self.gate.spoke
+              and now - self._last_partial >= options.get("every", PARTIAL_SECONDS)):
             self._show_partial(now)
 
     def _show_partial(self, now: float) -> None:
@@ -255,6 +276,7 @@ class VoiceInput(QObject):
         stream, self._stream = self._stream, None
         if stream is None:
             return
+        self.level = 0.0
         stream.stop()
         stream.close()
         self.state_changed.emit(False)

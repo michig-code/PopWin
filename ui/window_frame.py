@@ -10,10 +10,10 @@ from ctypes import wintypes
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QTabBar, QVBoxLayout, QWidget,
+    QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QTabBar, QVBoxLayout, QWidget,
 )
 
 from core import win_api
@@ -103,29 +103,6 @@ class TitleBar(QWidget):
         return child is not None and child is not self and not isinstance(child, QLabel)
 
 
-class MouseButtons(QObject):
-    """Maustasten 4 und 5 für alle Fenster; ohne Filter fingen Listen und Felder sie ab."""
-    _installed: "MouseButtons | None" = None
-
-    @classmethod
-    def install(cls) -> None:
-        if cls._installed is None:
-            cls._installed = cls(QApplication.instance())
-            QApplication.instance().installEventFilter(cls._installed)
-
-    def eventFilter(self, watched, event) -> bool:
-        if event.type() != QEvent.Type.MouseButtonPress or not isinstance(watched, QWidget):
-            return False
-        button = event.button()
-        if button not in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
-            return False
-        window = watched.window()
-        if not isinstance(window, NativeWindow):
-            return False
-        window.mouse_step(-1 if button == Qt.MouseButton.BackButton else 1)
-        return True
-
-
 class NativeWindow(ThemedWindow):
     def __init__(self, ctx, title: str, icon: str = "popwin", system_frame: bool = False):
         """icon: Name der Bilddatei in assets, ohne Endung."""
@@ -151,7 +128,6 @@ class NativeWindow(ThemedWindow):
         self._normal_rect: tuple[int, int, int, int] | None = None
         if not self._system_frame:
             self._frame_styles()  # schon vor dem ersten Zeigen, sonst fehlt beim ersten Öffnen die Animation von Windows
-        MouseButtons.install()
 
     def mouse_step(self, step: int) -> None:
         """Maustaste 4 (-1) oder 5 (+1); jede App legt selbst fest, was das bedeutet."""

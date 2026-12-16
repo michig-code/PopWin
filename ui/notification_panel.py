@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollA
 
 from core import quick_settings, win_api
 from core.notifications import Notice, app_name, format_age, visible_notices
-from ui.base import G, IconButton, PopupPanel, glyph_icon, icon_for_target
+from ui.base import G, IconButton, PopupPanel, glyph_icon, icon_later
 
 EDGE_GAP = 6
 ICON_SIZE = 20
@@ -134,8 +134,7 @@ class NotificationPanel(PopupPanel):
             self._pictures[key] = None if image.isNull() else image
         return self._pictures[key]
 
-    def _app_icon(self, notice: Notice) -> QIcon:
-        icon = icon_for_target(notice.target)
+    def _app_icon(self, notice: Notice, icon: QIcon) -> QIcon:
         if icon.isNull() and notice.logo:
             icon = QIcon(notice.logo)
         if not icon.isNull():
@@ -147,7 +146,15 @@ class NotificationPanel(PopupPanel):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(2, 6, 0, 0)
         icon = QLabel()
-        icon.setPixmap(self._app_icon(notices[0]).pixmap(QSize(ICON_SIZE, ICON_SIZE)))
+        icon.setFixedSize(ICON_SIZE, ICON_SIZE)
+
+        def show(found: QIcon) -> None:
+            if shiboken6.isValid(icon) and shiboken6.isValid(self):
+                icon.setPixmap(self._app_icon(notices[0], found).pixmap(QSize(ICON_SIZE, ICON_SIZE)))
+
+        known = icon_later(notices[0].target, show)  # kommt sonst nach, das Panel wartet nicht auf Windows
+        if known is not None:
+            show(known)
         layout.addWidget(icon)
         layout.addWidget(plain_label(app_name(notices[0].app_id, self.ctx.apps.apps), "MediaTitle"), 1)
         if len(notices) > 1:

@@ -11,7 +11,7 @@ import logging
 import re
 
 from PySide6.QtCore import QEvent, QLocale, QObject
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QComboBox, QGroupBox, QHeaderView, QLabel, QLineEdit, QListWidget, QMenu, QPlainTextEdit,
     QTableWidget, QTabBar, QTreeWidget, QWidget,
@@ -94,7 +94,8 @@ def wanted_language(setting: str, system: str | None = None) -> str:
 
 def _read(code: str) -> dict[str, str]:
     try:
-        return json.loads((_lang_dir() / f"{code}.json").read_text(encoding="utf-8"))
+        from core import overlay  # in der EXE kann ein importiertes Paket die Sprachdatei liefern
+        return json.loads(overlay.resource(f"assets/lang/{code}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         log.warning("Sprache %s nicht lesbar: %s", code, exc)
         return {}
@@ -120,6 +121,10 @@ def translate(text: str) -> str:
     direct = _table.get(text)
     if direct is not None:
         return direct
+    if "&&" in text:  # „&“ in Gruppentiteln ist verdoppelt, damit Qt es zeigt statt als Tastenkürzel zu schlucken
+        plain = text.replace("&&", "&")
+        found = translate(plain)
+        return found.replace("&", "&&") if found != plain else text
     for pattern, target in _patterns:
         match = pattern.match(text)
         if match:
@@ -182,6 +187,9 @@ class _Translator(QObject):
     """Fängt alles, was im Konstruktor gesetzt wurde: Das läuft an den Setzern vorbei."""
 
     def eventFilter(self, watched, event) -> bool:
+        kind = type(event)  # sieht jedes Ereignis der App: Maus, Zeichnen und Timer sind hier sofort durch
+        if kind is not QEvent and kind is not QShowEvent:
+            return False
         if event.type() in (QEvent.Type.Polish, QEvent.Type.Show) and isinstance(watched, QWidget):
             _translate_widget(watched)
         return False

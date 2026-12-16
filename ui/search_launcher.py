@@ -1,4 +1,4 @@
-"""Werbefreier Launcher: lokale Apps, Systemaktionen, Win+R-Befehle, optional Gemini."""
+"""Werbefreier Launcher: lokale Apps, Systemaktionen, Win+R-Befehle, optional KI (Gemini, OpenAI, Claude …)."""
 from __future__ import annotations
 
 import os
@@ -16,11 +16,12 @@ from PySide6.QtWidgets import (
 from core import i18n, win_api
 from core import quick_answers
 from core.ai_actions import settings_catalog
+from core import ai_providers
 from core.gemini_client import GeminiWorker, PlanWorker
 from core.replacements import launch
 from core.paths import ROOT
 from ui.animation import WindowAnimator
-from ui.base import G, IconButton, ThemedWindow, glyph_icon, icon_for_target, set_prop
+from ui.base import G, IconButton, ThemedWindow, blank_icon, glyph_icon, icon_later, set_prop
 from ui.search_actions import VoiceInput, situation_actions, typed_actions
 
 STUDIO_ICON = str(ROOT / "assets" / "apps" / "studio.ico")
@@ -105,6 +106,7 @@ class Result:
     target: str = ""
     glyph: str = ""
     app_name: str = ""  # [Antigravity: App-Name für Nutzungstracking]
+TYPING_MS = 40  # Treffer so lange nach der letzten Taste berechnen
 
 
 class SearchLauncher(ThemedWindow):
@@ -123,7 +125,10 @@ class SearchLauncher(ThemedWindow):
         body.setSpacing(6)
 
         self.input = QLineEdit(objectName="SearchInput")
-        self.input.textChanged.connect(self._update_results)
+        # Treffer erst kurz nach der letzten Taste: Der Buchstabe steht sofort im Feld, auch bei langsamen Quellen
+        self._typing = QTimer(self, singleShot=True, interval=TYPING_MS)
+        self._typing.timeout.connect(lambda: self._update_results(self.input.text()))
+        self.input.textChanged.connect(self._typed)
         self.input.returnPressed.connect(self._accept)
         self.input.installEventFilter(self)
         self.voice = VoiceInput(ctx)
@@ -214,6 +219,8 @@ class SearchLauncher(ThemedWindow):
             if key == Qt.Key.Key_Escape:
                 self.dismiss()
                 return True
+            if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self.flush_results()  # Pfeile direkt nach dem Tippen wandern durch die aktuellen Treffer
             # --- [Antigravity Start: TAB- & Pfeiltasten-Navigation durch Suchergebnisse (Rest: Claude Code)] ---
             if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
                 if self.results.count():
@@ -260,6 +267,10 @@ class SearchLauncher(ThemedWindow):
         if mode:
             label = "Hellen Modus aktivieren" if mode == "light" else "Dunklen Modus aktivieren"
             results.append(Result(label, lambda: self.ctx.set_dark_mode(mode)))
+        games = getattr(self.ctx, "games", None)
+        if games is not None:
+            results += [Result(i18n.translate("{} (Spiel)").replace("{}", g.name), lambda g=g: games.start(g), glyph=G.GAME)
+                        for g in games.search(query)]
         if wants_studio(query):
             results.append(Result("PowerShell Studio", lambda: self.ctx.open_app("studio"), STUDIO_ICON))
         results += [Result(a.name, lambda t=a.target, n=a.name: self._run_app(n, t), a.target, app_name=a.name)  # [Antigravity]
@@ -289,6 +300,13 @@ class SearchLauncher(ThemedWindow):
         answer = quick_answers.convert(query) or quick_answers.calculate(query)
         if answer:
             results.append(Result(f"= {answer}", lambda: QApplication.clipboard().setText(answer), glyph=G.QUICK))
+        if query.lower().startswith(("profil", "profile")):
+            wanted = query.split(" ", 1)[1].strip().lower() if " " in query else ""
+            for profile in self.ctx.config.get("profiles.list") or []:
+                name = profile.get("name", "")
+                if name and wanted in name.lower():
+                    results.append(Result(i18n.translate("Profil verwenden: {}").replace("{}", name),
+                                          lambda n=name: self.ctx.profiles.choose(n), glyph=G.LIST))
         minutes = quick_answers.timer_minutes(query)
         if minutes:
             results.append(Result(i18n.translate(f"Fokus-Timer starten ({minutes} Minuten)"), lambda: self.ctx.focus.start(minutes),
@@ -302,6 +320,19 @@ class SearchLauncher(ThemedWindow):
             layout.activate()
         self.adjustSize()
 
+    def _typed(self, text: str) -> None:
+        if not text.strip():  # leeren geht sofort, damit die Liste ohne Verzögerung zusammenklappt
+            self._typing.stop()
+            self._update_results(text)
+        else:
+            self._typing.start()
+
+    def flush_results(self) -> None:
+        """Ausstehende Treffer sofort berechnen (Enter, Pfeiltasten, Tests)."""
+        if self._typing.isActive():
+            self._typing.stop()
+            self._update_results(self.input.text())
+
     def _update_results(self, text: str) -> None:
         self._clear_answer()
         self.results.clear()
@@ -312,13 +343,22 @@ class SearchLauncher(ThemedWindow):
             if result.glyph and config["show_icons"]:
                 item.setIcon(glyph_icon(result.glyph, 20, "#FFFFFF" if self.ctx.theme.mode == "dark" else "#202020"))
             elif result.target and config["show_icons"]:
-                item.setIcon(icon_for_target(result.target))
+                item.setIcon(icon_later(result.target, lambda icon, target=result.target: self._icon_ready(target, icon))
+                             or blank_icon())
             self.results.addItem(item)
         count = self.results.count()
         if count:
             self.results.setCurrentRow(0)
         self.results.setVisible(count > 0)
         self._size_results()
+
+    def _icon_ready(self, target: str, icon: QIcon) -> None:
+        """Ein Icon kam nach: in jede Zeile, die es jetzt noch braucht. Inzwischen kann die Liste eine andere sein."""
+        for row in range(self.results.count()):
+            item = self.results.item(row)
+            result = item.data(Qt.ItemDataRole.UserRole)
+            if result is not None and not result.glyph and result.target == target:
+                item.setIcon(icon)
 
     def _size_results(self) -> None:
         config = self.ctx.config.get("launcher")
@@ -343,6 +383,7 @@ class SearchLauncher(ThemedWindow):
         result.action()
 
     def _accept(self) -> None:
+        self.flush_results()  # Enter direkt nach dem Tippen nimmt den gerade getippten Text
         text = self.input.text().strip()
         prompt = split_ai_prefix(text)
         if prompt is not None:
@@ -376,17 +417,19 @@ class SearchLauncher(ThemedWindow):
             self.input.setText(text)
             self.input.setFocus()
 
-    # --- Gemini -------------------------------------------------------------
+    # --- KI -----------------------------------------------------------------
+    def _no_key(self, provider) -> None:
+        self._show_answer(f"Kein {provider.name} API-Key hinterlegt. Trage ihn unter Einstellungen → KI & Modelle ein.")
+
     def plan(self, prompt: str) -> None:
         """Lässt die KI Aktionen vorschlagen; ausgeführt wird erst nach Bestätigung."""
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
-            self._show_answer("Kein Gemini API-Key hinterlegt. Trage ihn unter Einstellungen → Setup ein.")
+            self._no_key(provider)
             return
         self._clear_answer()
         self._show_answer("Denke nach …")
-        worker = PlanWorker(self._request_id, key, self.ctx.config.models("search"), prompt,
-                            settings_catalog(self.ctx), self)
+        worker = PlanWorker(self._request_id, key, models, prompt, settings_catalog(self.ctx), self, provider)
         worker.planned.connect(self._on_plan)
         worker.failed.connect(self._on_failed)
         worker.finished.connect(lambda w=worker: (self._workers.discard(w), w.deleteLater()))
@@ -404,7 +447,7 @@ class SearchLauncher(ThemedWindow):
             self._show_answer(plan["answer"] or "Dazu habe ich keine passende Aktion gefunden.")
 
     def _show_model(self, model: str) -> None:
-        first = (self.ctx.config.models("search") or [""])[0]
+        first = (ai_providers.search_setup(self.ctx.config)[2] or [""])[0]
         self.model_label.setText(f"Antwort von {model}" + ("" if model == first else " (Ersatzmodell)"))
         self.model_label.setVisible(bool(model))
         self._fit_height()
@@ -427,13 +470,13 @@ class SearchLauncher(ThemedWindow):
             self.dismiss()
             self.ctx.nova.ask(prompt)
             return
-        key = self.ctx.config.api_key()
+        provider, key, models = ai_providers.search_setup(self.ctx.config)
         if not key:
-            self._show_answer("Kein Gemini API-Key hinterlegt. Trage ihn unter Einstellungen → Setup ein.")
+            self._no_key(provider)
             return
         self._clear_answer()
         self._show_answer("Denke nach …")
-        worker = GeminiWorker(self._request_id, key, self.ctx.config.models("search"), prompt, self)
+        worker = GeminiWorker(self._request_id, key, models, prompt, self, provider)
         worker.chunk.connect(self._on_chunk)
         worker.failed.connect(self._on_failed)
         worker.model_used.connect(lambda rid, model: rid == self._request_id and self._show_model(model))
