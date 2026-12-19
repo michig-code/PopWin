@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -11090,6 +11091,29 @@ class FreezeWatchTest(unittest.TestCase):
             watch.stop()
         report = watch.report()
         self.assertTrue(report and "slow_spot" in report[0], report)
+
+    def test_busy_threads_name_who_works_and_skip_who_waits(self):
+        from core.diagnostics import busy_threads
+        stop, started = threading.Event(), threading.Event()
+
+        def rechnet():
+            started.set()
+            while not stop.is_set():
+                sum(range(100))
+
+        worker = threading.Thread(target=rechnet, name="Rechner", daemon=True)
+        sleeper = threading.Thread(target=stop.wait, name="Wartet", daemon=True)
+        worker.start()
+        sleeper.start()
+        started.wait(1)
+        try:
+            frames = sys._current_frames()
+            names = {thread.ident: thread.name for thread in threading.enumerate()}
+            text = busy_threads(frames, ROOT_PATH, {threading.get_ident()}, names)
+        finally:
+            stop.set()
+        self.assertIn("Rechner: tests/test_logic.py", text)
+        self.assertNotIn("Wartet", text)
 
 
 class BuildSync(unittest.TestCase):
