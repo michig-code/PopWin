@@ -17,3 +17,4 @@ pyvirtualcam>=0.11
 numpy
 chess>=1.11
 ovh>=1.1
+vosk>=0.3.45

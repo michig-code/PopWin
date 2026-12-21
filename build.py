@@ -116,7 +116,8 @@ APP_MODULES = (
 )
 # ovh: Damit Werkzeuge, die Nova für jemanden schreibt, OVH ansprechen können.
 COLLECT = ("winsdk", "winpty", "pyte", "wcwidth", "google.genai", "pyvirtualcam", "mss", "sounddevice", "ovh")
-OPTIONAL_COLLECT = ("_sounddevice_data",)
+# vosk: Offline-Weckwort „Nova“ (optional, fehlt es, bleibt das Weckwort aus).
+OPTIONAL_COLLECT = ("_sounddevice_data", "vosk")
 INSTALLER_MODULES = (
     "shiboken6",
     "PySide6.QtCore",
