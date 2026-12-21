@@ -1,0 +1,131 @@
+"""Alle Stimmen aller Anbieter, unabhängig davon, wer gerade antwortet (etwa Gemini-Chat mit OpenAI-Stimme).
+
+Eine Stimme heißt in der Config "anbieter:name", etwa "openai:coral". Alte Werte ohne Präfix ("Zephyr") sind Gemini.
+Windows-Stimmen laufen offline und kosten nichts; ihre Namen enthalten selbst Doppelpunkte ("windows:sapi:…").
+"""
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+
+GEMINI, OPENAI, XAI, WINDOWS = "gemini", "openai", "xai", "windows"
+PROVIDERS = {GEMINI: "Gemini", OPENAI: "OpenAI", XAI: "Grok", WINDOWS: "Windows"}
+KEY_USERS = {OPENAI: "openai_api_key", XAI: "xai_api_key"}  # Gemini: Novas eigener Key oder der von PopWin
+
+# Dieselben Stimmen wie beim alten Nova, mit dem, wonach sie klingen.
+GEMINI_VOICES = {
+    "Zephyr": "Hell", "Puck": "Aufgeweckt", "Charon": "Sachlich", "Kore": "Bestimmt", "Fenrir": "Temperamentvoll",
+    "Leda": "Jugendlich", "Orus": "Fest", "Aoede": "Luftig", "Callirrhoe": "Entspannt", "Autonoe": "Strahlend",
+    "Enceladus": "Hauchig", "Iapetus": "Klar", "Umbriel": "Gelassen", "Algieba": "Geschmeidig", "Despina": "Sanft",
+    "Erinome": "Deutlich", "Algenib": "Rau", "Rasalgethi": "Informativ", "Laomedeia": "Munter", "Achernar": "Weich",
+    "Alnilam": "Kraftvoll", "Schedar": "Ausgeglichen", "Gacrux": "Reif", "Pulcherrima": "Direkt", "Achird": "Freundlich",
+    "Zubenelgenubi": "Lässig", "Vindemiatrix": "Zart", "Sadachbia": "Lebhaft", "Sadaltager": "Kenntnisreich", "Sulafat": "Warm",
+}
+# platform.openai.com/docs/guides/text-to-speech (Dezember 2026); marin und cedar klingen am besten
+OPENAI_VOICES = {
+    "marin": "Natürlich", "cedar": "Natürlich und tief", "alloy": "Neutral", "ash": "Klar", "ballad": "Weich",
+    "coral": "Warm", "echo": "Ruhig", "fable": "Erzählend", "nova": "Freundlich", "onyx": "Tief", "sage": "Besonnen",
+    "shimmer": "Hell", "verse": "Lebendig",
+}
+OPENAI_LIVE_VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
+# docs.x.ai: GET /v1/tts/voices; alle sprechen mit language "de" auch Deutsch
+XAI_VOICES = {name: "" for name in (
+    "eve", "ara", "leo", "rex", "sal", "carina", "zagan", "helix", "orion", "luna", "iris", "altair", "zenith", "perseus",
+    "helios", "lux", "kepler", "rigel", "cosmo", "celeste", "ursa", "sirius", "lumen", "castor", "naksh", "atlas")}
+DEFAULTS = {GEMINI: "Zephyr", OPENAI: "marin", XAI: "eve", WINDOWS: "auto"}
+
+
+@dataclass(frozen=True)
+class Voice:
+    provider: str
+    name: str  # wie der Anbieter sie nennt
+    label: str = ""  # wie sie im Raster heißt
+    trait: str = ""  # wonach sie klingt
+
+    @property
+    def key(self) -> str:
+        return voice_key(self.provider, self.name)
+
+    @property
+    def title(self) -> str:
+        return self.label or self.name[:1].upper() + self.name[1:]
+
+
+def voice_key(provider: str, name: str) -> str:
+    return f"{provider}:{name}"
+
+
+def parse_voice(value: str, provider: str = "") -> tuple[str, str]:
+    """"openai:coral" -> ("openai", "coral"). Ohne Präfix zählt provider, alte Gemini-Namen bleiben Gemini."""
+    value = str(value or "").strip()
+    head, _sep, rest = value.partition(":")
+    if rest and head in PROVIDERS:
+        return head, rest
+    if value in GEMINI_VOICES:
+        return GEMINI, value
+    if provider in (OPENAI, XAI) and value.lower() in catalog(provider):
+        return provider, value.lower()
+    if provider == WINDOWS and value:
+        return WINDOWS, value
+    if provider in PROVIDERS and not value:
+        return provider, DEFAULTS[provider]
+    return GEMINI, DEFAULTS[GEMINI]
+
+
+def chosen(settings: dict) -> tuple[str, str]:
+    """Die eingestellte Stimme: nova.voice (mit oder ohne Präfix) und nova.voice_provider."""
+    return parse_voice(settings.get("voice", ""), settings.get("voice_provider", ""))
+
+
+def catalog(provider: str) -> dict[str, str]:
+    return {GEMINI: GEMINI_VOICES, OPENAI: OPENAI_VOICES, XAI: XAI_VOICES}.get(provider, {})
+
+
+def windows_voices() -> list[Voice]:
+    """Die installierten Windows-Stimmen (OneCore und SAPI). Unter Linux und in Tests keine."""
+    if sys.platform != "win32":
+        return []
+    try:
+        from tts.audio import list_available_voices
+        found = list_available_voices()
+    except Exception:
+        return []
+    return [Voice(WINDOWS, voice_id, label.replace(" [SAPI5]", ""), "Offline, kostenlos")
+            for voice_id, label in found if voice_id != "auto"]
+
+
+def all_voices(windows: list[Voice] | None = None) -> list[Voice]:
+    """Alle Stimmen aller Anbieter in fester Reihenfolge: Gemini, OpenAI, Grok, Windows."""
+    voices = [Voice(provider, name, "", trait) for provider in (GEMINI, OPENAI, XAI) for name, trait in catalog(provider).items()]
+    return voices + (windows_voices() if windows is None else windows)
+
+
+def find(key: str, voices: list[Voice] | None = None) -> Voice | None:
+    provider, name = parse_voice(key)
+    return next((v for v in voices or all_voices() if v.provider == provider and v.name == name), None)
+
+
+def key_for(nova, provider: str) -> str:
+    """API-Key für die Stimmen eines Anbieters; Windows braucht keinen."""
+    if provider == GEMINI:
+        return nova.gemini_key()
+    if provider in KEY_USERS:
+        return nova.ctx.config.api_key(KEY_USERS[provider]) or ""
+    return ""
+
+
+def usable(nova, provider: str) -> bool:
+    if provider == WINDOWS:
+        return sys.platform == "win32"
+    return bool(key_for(nova, provider))
+
+
+def speaking_voice(nova) -> tuple[str, str] | None:
+    """Wer vorliest: die gewählte Stimme; fehlt dafür der Key, Gemini, sonst Windows. None: niemand kann."""
+    provider, name = chosen(nova.ctx.config.get("nova") or {})
+    if usable(nova, provider):
+        return provider, name
+    for fallback in (GEMINI, WINDOWS):
+        if usable(nova, fallback):
+            return fallback, DEFAULTS[fallback]
+    return None
