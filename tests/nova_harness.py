@@ -79,6 +79,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 class FakeConfig(QObject):
     """Wie config.config_manager.ConfigManager, nur im Speicher und ohne Anmeldespeicher."""
     changed = Signal(str)
+    undo_changed = Signal()
 
     def __init__(self):
         super().__init__()

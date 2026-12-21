@@ -2728,7 +2728,7 @@ class SetupFolder(unittest.TestCase):
         self.assertEqual(list(self.folder.glob(".alt-*")), [])
         self.assertTrue(callable(real))
 
-    def test_old_nova_goes_and_her_memory_stays(self):
+    def test_old_nova_goes_without_taking_data(self):
         local = self.folder / "local"
         old = local / "CopilotPro"
         (old / "webview").mkdir(parents=True)
@@ -2739,7 +2739,7 @@ class SetupFolder(unittest.TestCase):
         self.setup.retire_old_nova(self.folder / "app", local, new_memory)
         self.assertFalse(program.exists())
         self.assertFalse(old.exists())
-        self.assertEqual(new_memory.read_text(encoding="utf-8"), "[1]")
+        self.assertFalse(new_memory.exists())  # Daten aus CopilotPlus werden nicht übernommen
 
     def test_newer_memory_is_not_overwritten(self):
         local = self.folder / "local"

@@ -545,17 +545,13 @@ def run_as_admin(arguments: str) -> bool:
 
 
 def retire_old_nova(folder: Path, local_data: Path, new_memory: Path) -> None:
-    """Das frühere Nova verschwindet ganz. Nur ihre Erinnerungen ziehen vorher um, falls das noch nicht passiert ist."""
+    """Das frühere Nova verschwindet ganz. Seit 4.8 wird aus CopilotPlus nichts mehr übernommen, auch kein Gedächtnis."""
     for old_dir in ("Nova", "nova"):
         clear_old(folder / old_dir)
     for stale_pattern in ("popwin.pid", "popwin.log*"):
         for stale in folder.glob(stale_pattern):
             clear_old(stale)
     old = local_data / OLD_NOVA_DATA
-    memory = old / "memory.json"
-    if memory.is_file() and not new_memory.exists():
-        new_memory.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(memory, new_memory)
     for leftover in (old, new_memory.parent / "webview", new_memory.parent / "EBWebView"):
         try:
             remove_path(leftover)
