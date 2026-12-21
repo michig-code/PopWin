@@ -27,6 +27,7 @@
 - **Neue Funktionen selbst wählen:** Nach einem Update fragt PopWin bei großen neuen Funktionen, ob du sie nutzen möchtest.
 - **Flüssigere Taskbar:** Fährst du über die Apps, gleitet die Fenster-Vorschau weich von App zu App und blendet das neue Bild ein, statt zu springen. Vergrößerte Icons wachsen und schrumpfen sanft wie am Mac. Schließt du eine App, schrumpft ihr Icon weich weg und die anderen rücken nach.
 - **Flüssiger überall:** Die Einstellungen öffnen sich fast sofort, der Wechsel zwischen Hell und Dunkel hält PopWin kürzer an, und Icons in Suche und Benachrichtigungen laden im Hintergrund.
+- **Weniger Hänger:** Die Taskbar wartet nicht mehr auf Windows, wenn eine App ein neues Icon braucht, die Oberfläche kommt schneller wieder dran, und die Hängerwache schreibt zu jedem Hänger, wer schuld war.
 - **Ruhiger im Spiel:** Solange ein Vollbild-Spiel läuft, fragt PopWin Windows seltener ab und pausiert, was du gerade nicht siehst.
 
 ## 4.7.0
