@@ -36,7 +36,8 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
 - **Live-Gespräch:** Klick auf den Wellen-Knopf im Eingabefeld (oder 🎤 halten), noch ein Klick beendet es. Flüssiges
   Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
   wo es keinen gibt, Gemini Live. Schaltest du „Nach der Antwort weiter zuhören“ aus, endet das Gespräch nach Novas
-  Antwort. Ein Klick auf 🎤 im Gespräch schaltet das Mikro aus, der nächste wieder an.
+  Antwort. Ein Klick auf 🎤 im Gespräch schaltet das Mikro aus, der nächste wieder an. Ein kurzer Ton sagt dir, wann
+  das Gespräch beginnt und endet, und jede Nachricht bekommt ihre eigene Blase.
 - **Vorlesen:** Alle Stimmen aller Anbieter sind wählbar (Gemini, OpenAI, Grok und die Windows-Stimmen), egal welcher
   Anbieter antwortet. Nach der Einrichtung nimmt Nova einmal eine kurze Hörprobe jeder Stimme auf; danach kostet das
   Anhören im Stimmen-Raster nichts mehr.

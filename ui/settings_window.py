@@ -2761,6 +2761,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.wake_word", "Auf das Weckwort hören (erkennt es offline, erst danach hört die KI zu)"))
         form.addRow("Weckwort", self._line("nova.wake_phrase"))
         form.addRow(self._check("nova.listen_after_answer", "Nach der Antwort weiter zuhören"))
+        form.addRow(self._check("nova.live_sounds", "Ton, wenn ein Live-Gespräch beginnt und endet"))
         form.addRow(self._check("nova.listen_auto_stop", "Hört auf, sobald du eine Pause machst"))
         silence = QDoubleSpinBox()
         silence.setRange(0.4, 5.0)

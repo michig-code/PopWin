@@ -64,6 +64,21 @@ def level_of(rms: float) -> float:
     return max(0.0, min(1.0, rms / LOUD))
 
 
+def chime(kind: str, rate: int = RATE_OUT) -> bytes:
+    """Kurzer, leiser Ton für das Live-Gespräch: "start" steigt (zwei Töne nach oben), "end" fällt."""
+    import numpy
+    notes = (660.0, 880.0) if kind == "start" else (880.0, 587.0)
+    pieces = []
+    for frequency in notes:
+        length = int(rate * 0.11)
+        t = numpy.arange(length, dtype=numpy.float32) / rate
+        envelope = numpy.minimum(1.0, t / 0.008) * numpy.exp(-t * 18.0)  # weicher Anschlag, klingt schnell aus
+        tone = numpy.sin(2 * numpy.pi * frequency * t) + 0.25 * numpy.sin(4 * numpy.pi * frequency * t)
+        pieces.append(tone * envelope)
+    wave_ = numpy.concatenate(pieces) * 0.22 * 32767
+    return wave_.astype(numpy.int16).tobytes()
+
+
 def list_inputs() -> tuple[list[str], str]:
     """(Mikrofone der Standard-Schnittstelle, Standard-Mikro)."""
     sd = sounddevice()

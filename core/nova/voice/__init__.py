@@ -352,6 +352,8 @@ class VoiceHub(QObject):
         talk.stage.connect(nova.stage)
         talk.listening.connect(nova.listening)
         talk.text.connect(nova.text)
+        if hasattr(nova, "live_turn"):
+            talk.turn_done.connect(nova.live_turn)
         talk.failed.connect(nova.failed)
         talk.event.connect(self._live_event)
         talk.finished.connect(lambda talk=talk: self._live_done(talk))
@@ -370,5 +372,5 @@ class VoiceHub(QObject):
 
     def _live_done(self, talk) -> None:
         if self.nova.live is talk:
-            self.nova.end_live(talk.heard_text, talk.answer)
+            self.nova.end_live(talk.heard_text, talk.answer, talk.all_exchanges())
         talk.deleteLater()

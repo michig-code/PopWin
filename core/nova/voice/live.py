@@ -32,6 +32,7 @@ CONTEXT_MESSAGES = 16  # so viel vom Text-Chat kennt Nova im Gespräch
 IDLE_SECONDS = 10  # so lange wartet Nova nach ihrer Antwort auf eine neue Frage
 FIRST_WORD_SECONDS = 8  # so lange wartet das offene Mikro auf das erste Wort
 TALK_LIMIT = 60  # Sekunden am Stück, die eine Frage höchstens dauert
+VOICE_LEVEL = 0.05  # ab diesem Pegel (0..1) zählt das Mikro als „jemand spricht“
 VOICE_RULE = "\n\nDu sprichst gerade mit dem Host. Antworte kurz und natürlich, wie im Gespräch."
 LIVE_DEFAULT_MODEL = "gemini-3.8-live"
 LIVE_FALLBACK_MODEL = "gemini-3.1-flash-live-preview"
@@ -72,6 +73,7 @@ class LiveTalk(QThread):
     text = Signal(str)  # Novas Antwort, mitgeschrieben
     failed = Signal(str)
     event = Signal(str, object)  # Agent-Ereignisse der Werkzeuge: step, approval, change, tasks
+    turn_done = Signal()  # ein Wechsel ist vorbei: die nächste Nachricht bekommt eine neue Blase
     provider = ""
 
     def __init__(self, nova, key: str, contents: list, typed: str = ""):
@@ -84,6 +86,9 @@ class LiveTalk(QThread):
         self.settings = dict(nova.settings() or {})
         self.answer = ""
         self.heard_text = ""
+        self.exchanges: list[tuple[str, str]] = []  # (gesagt, Antwort) je Wechsel, für den Chat-Verlauf
+        self._turn_heard = ""
+        self._turn_answer = ""
         self._cancelled = threading.Event()
         self.stop_listening = threading.Event()
         self.interrupted = threading.Event()
@@ -153,6 +158,10 @@ class LiveTalk(QThread):
             if self.microphone is not None:
                 self.microphone.close()
             if self.speaker is not None:
+                self.chime("end")
+                waited = time.monotonic()
+                while not self.speaker.idle() and time.monotonic() - waited < 1.0:
+                    time.sleep(0.05)
                 self.speaker.close()
             self.listening.emit(False)
 
@@ -187,11 +196,13 @@ class LiveTalk(QThread):
     def add_heard(self, text: str) -> None:
         if text:
             self.heard_text += text
+            self._turn_heard += text
             self.heard.emit(text)
 
     def add_answer(self, text: str) -> None:
         if text:
             self.answer += text
+            self._turn_answer += text
             self.text.emit(text)
 
     def end_turn(self) -> None:
@@ -199,6 +210,24 @@ class LiveTalk(QThread):
             self.answer += "\n\n"
         if self.heard_text and not self.heard_text.endswith("\n"):
             self.heard_text += "\n"
+        if self._turn_heard.strip() or self._turn_answer.strip():
+            self.exchanges.append((self._turn_heard.strip(), self._turn_answer.strip()))
+        self._turn_heard = self._turn_answer = ""
+        self.turn_done.emit()
+
+    def all_exchanges(self) -> list[tuple[str, str]]:
+        """Alle Wechsel, dazu ein angefangener, falls das Gespräch mittendrin endet."""
+        rest = [(self._turn_heard.strip(), self._turn_answer.strip())] \
+            if self._turn_heard.strip() or self._turn_answer.strip() else []
+        return [*self.exchanges, *rest]
+
+    def chime(self, kind: str) -> None:
+        """Kleiner Ton, wenn das Gespräch beginnt ("start") und endet ("end"); Einstellung nova.live_sounds."""
+        if self.speaker is None or not self.settings.get("live_sounds", True):
+            return
+        with contextlib.suppress(Exception):
+            from core.nova.voice.audio import chime
+            self.speaker.play(chime(kind, self.speaker.rate))
 
     def open_mic(self) -> None:
         if self.muted:
@@ -232,6 +261,12 @@ class Turns:
             return False
         self.needs_listen, self.waiting_since, self.spoke = False, now, False
         return True
+
+    def heard_voice(self, now: float) -> None:
+        """Das Mikro hört jemanden reden, auch bevor der Dienst etwas mitschreibt: die Wartezeit beginnt neu.
+        Sonst endet ein Gespräch, während man noch einen langen Satz sagt."""
+        if self.waiting_since is not None:
+            self.waiting_since = now
 
     def user_spoke(self) -> None:
         self.spoke = True
@@ -323,6 +358,7 @@ class GeminiLive(LiveTalk):
                 await session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={GEMINI_RATE_IN}"))
 
     async def _loop(self, session, speaker: Speaker, nova_turn: bool) -> None:
+        self.chime("start")  # das Mikro geht erst auf, wenn der Ton verklungen ist
         from google.genai import types
         turns = self.turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
         played, turn_text = False, ""
@@ -337,8 +373,12 @@ class GeminiLive(LiveTalk):
                     self.stage.emit("hört zu")
             if self.muted:
                 turns.waiting_since = None  # stumm geschaltet: das Gespräch wartet
-            elif turns.over(now):
-                break
+            else:
+                microphone = self.microphone
+                if microphone is not None and microphone.is_open and microphone.level > VOICE_LEVEL:
+                    turns.heard_voice(now)
+                if turns.over(now):
+                    break
             if self.stop_listening.is_set() or (self.microphone and self.microphone.is_open and turns.spoke
                                                 and now - self.microphone.opened_at > TALK_LIMIT):
                 self.stop_listening.clear()
@@ -502,6 +542,7 @@ class RealtimeTalk(LiveTalk):
                 await self._send(socket, {"type": "input_audio_buffer.append", "audio": base64.b64encode(chunk).decode("ascii")})
 
     async def _loop(self, socket, speaker: Speaker, nova_turn: bool) -> None:
+        self.chime("start")
         turns = self.turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
         calls: list[dict] = []
         while not self.cancelled:
@@ -514,8 +555,12 @@ class RealtimeTalk(LiveTalk):
                     self.stage.emit("hört zu")
             if self.muted:
                 turns.waiting_since = None  # stumm geschaltet: das Gespräch wartet
-            elif turns.over(now):
-                break
+            else:
+                microphone = self.microphone
+                if microphone is not None and microphone.is_open and microphone.level > VOICE_LEVEL:
+                    turns.heard_voice(now)
+                if turns.over(now):
+                    break
             if self.stop_listening.is_set():
                 self.stop_listening.clear()
                 await self._send(socket, {"type": "input_audio_buffer.commit"})

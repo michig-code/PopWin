@@ -203,6 +203,8 @@ class NovaPanel(PopupPanel):
         nova.persona_changed.connect(self._on_persona)
         nova.point.connect(self._on_point)
         nova.heard.connect(self._on_heard)
+        if hasattr(nova, "live_turn"):
+            nova.live_turn.connect(self._on_live_turn)
         nova.stage.connect(self._on_stage)
         nova.listening.connect(self._on_listening)
         nova.notice.connect(self._on_notice)
@@ -892,6 +894,11 @@ class NovaPanel(PopupPanel):
             self._start_live()
         self.live.heard += chunk
         self.live.set_plain(self.live.heard.strip())
+
+    def _on_live_turn(self) -> None:
+        """Ein Wechsel im Gespräch ist vorbei: Was du als Nächstes sagst und was Nova antwortet, bekommt neue Blasen."""
+        self.chat.end_reply()
+        self._end_live()
 
     def _start_live(self) -> None:
         if self.live is not None and shiboken6.isValid(self.live):

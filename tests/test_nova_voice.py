@@ -459,6 +459,34 @@ class Live(unittest.TestCase):
         self.assertFalse(talk.muted)
         self.assertTrue(talk.turns.ready(1.0))  # wieder an: die Wartezeit beginnt von vorn
 
+    def test_voice_keeps_conversation_open(self):
+        turns = live.Turns(idle=5, first_word=2)
+        turns.ready(0.0)
+        turns.heard_voice(1.9)  # man redet noch, der Dienst hat nichts mitgeschrieben
+        self.assertFalse(turns.over(3.0))
+        self.assertTrue(turns.over(4.0))
+
+    def test_each_turn_gets_own_bubble(self):
+        ctx = make_ctx()
+        talk = live.GrokTalk(ctx.nova, "k", [])
+        turns = []
+        talk.turn_done.connect(lambda: turns.append(1))
+        talk.add_heard("Hallo, wie geht es dir?")
+        talk.add_answer("Gut!")
+        talk.end_turn()
+        talk.add_heard("Und dir?")
+        self.assertEqual(turns, [1])
+        self.assertEqual(talk.all_exchanges(), [("Hallo, wie geht es dir?", "Gut!"), ("Und dir?", "")])
+        ctx.nova.live = talk
+        ctx.nova.end_live(talk.heard_text, talk.answer, talk.all_exchanges())
+        self.assertEqual([m["text"] for m in ctx.nova.log.messages][-3:], ["Hallo, wie geht es dir?", "Gut!", "Und dir?"])
+
+    def test_chime(self):
+        from core.nova.voice import audio
+        start, end = audio.chime("start", 24000), audio.chime("end", 24000)
+        self.assertEqual(len(start), len(end))
+        self.assertGreater(len(start), 4000)
+
     def test_live_models(self):
         self.assertEqual(live.live_models(None)[0], live.LIVE_DEFAULT_MODEL)
         self.assertEqual(live.live_models("gemini-2.0-flash-live-001")[0], live.LIVE_DEFAULT_MODEL)

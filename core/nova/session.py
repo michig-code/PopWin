@@ -111,6 +111,7 @@ class Nova(QObject):
     mode_changed = Signal(str)
     point = Signal(int, int, str)  # Hinzeigen: Bildschirm-Pixel und Label
     heard = Signal(str)  # Live-Gespräch: was Nova gerade hört
+    live_turn = Signal()  # Live-Gespräch: ein Wechsel ist vorbei, die nächste Nachricht bekommt eine neue Blase
     stage = Signal(str)
     listening = Signal(bool)
     _main_call = Signal(object)
@@ -351,16 +352,20 @@ class Nova(QObject):
         if self.waiting:
             self.send(self.waiting.pop(0))
 
-    def end_live(self, heard: str, answer: str) -> None:
-        """Das Live-Gespräch ist vorbei: Gesprochenes steht danach wie Getipptes im Chat."""
+    def end_live(self, heard: str, answer: str, exchanges: list | None = None) -> None:
+        """Das Live-Gespräch ist vorbei: Gesprochenes steht danach wie Getipptes im Chat, jeder Wechsel für sich."""
         from google.genai import types
         contents = self._history()
-        if heard.strip():
-            self.log.add("user", heard.strip())
-            contents.append(types.Content(role="user", parts=[types.Part(text=heard.strip())]))
+        if exchanges is None:
+            exchanges = [(heard.strip(), answer.strip())]
+        for said, reply in exchanges:
+            if said:
+                self.log.add("user", said)
+                contents.append(types.Content(role="user", parts=[types.Part(text=said)]))
+            if reply:
+                self.log.add("nova", reply)
+                contents.append(types.Content(role="model", parts=[types.Part(text=reply)]))
         if answer.strip():
-            self.log.add("nova", answer.strip())
-            contents.append(types.Content(role="model", parts=[types.Part(text=answer.strip())]))
             self._summarize_later()
             self._name_later()
         self.live = None

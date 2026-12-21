@@ -310,6 +310,7 @@ DEFAULTS: dict[str, Any] = {
         "wake_phrase": "nova",
         "wake_device": "",  # Mikrofon für Weckwort und Diktat, leer: Standard (aber kein Bluetooth-Headset)
         "live_interrupt": True,  # im Gespräch darf man Nova ins Wort fallen (nicht mit Bluetooth-Headset)
+        "live_sounds": True,  # kleiner Ton, wenn ein Live-Gespräch beginnt und endet
         "listen_after_answer": True,  # Live-Gespräch: nach Novas Antwort weiter zuhören, sonst endet es danach
         "live_idle_seconds": 10,  # so lange wartet Nova nach ihrer Antwort auf eine neue Frage
         "openai_live_model": "",  # leer: gpt-realtime-2.1 und Rückfälle (core/nova/voice/live.py)
