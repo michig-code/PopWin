@@ -21,6 +21,8 @@ from core.ai_actions import settings_catalog
 from core import ai_providers
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
+from core.nova import permissions as nova_permissions
+from core.nova.providers import euro as nova_euro
 from core.nova.session import NOVA_KEY
 from core.nova.voice import voices as nova_voices
 from core.paths import DATA_DIR, LOG_DIR, app_shortcut
@@ -2702,6 +2704,20 @@ class SettingsWindow(NativeWindow):
         form.addRow("Breite", self._spin("nova.width", 320, 800, " px"))
         form.addRow(self._check("nova.keep_open", "Bleibt offen, wenn man woanders klickt"))
         form.addRow(self._check("nova.from_search", "Fragen aus der Suche gehen an Nova"))
+        # Was früher unten im Panel stand (Modell, Mikrofon, Freigabe-Modus, Kosten): das Panel bleibt schlank
+        form = page.group("Arbeiten")
+        models = QPushButton("Modell und Anbieter wählen", objectName="Secondary")
+        models.clicked.connect(lambda: self.open_named("KI & Modelle"))
+        form.addRow("Modell", models)
+        form.addRow("Freigabe-Modus", self._combo("nova.approval_mode", dict(nova_permissions.MODE_NAMES)))
+        form.addRow(self._check("nova.mic", "Mikrofon an"))
+        form.addRow("Schritte pro Aufgabe", self._spin("nova.max_steps", 5, 200, ""))
+        nova_session = getattr(self.ctx, "nova", None)
+        spent = nova_session.cost_today() if nova_session is not None and hasattr(nova_session, "cost_today") else 0.0
+        form.addRow("Kosten heute", QLabel(nova_euro(spent), objectName="Muted"))
+        page.note("Fragen: Nova fragt vor jeder Aktion mit Nebenwirkung. Bearbeiten erlaubt: Dateien lesen und schreiben "
+                  "ohne Frage. Auto: alles ohne Frage, außer PowerShell, Löschen und Überschreiben außerhalb des "
+                  "Arbeitsordners. Einzelne Werkzeuge stellst du in Nova unter 🔧 ein.")
         self._persona_group(page)
         # --- [Antigravity Start: Novas Persönlichkeit anpassen und zurücksetzen (Rest: Claude Code)] ---
         form = page.group("Persönlichkeit & Charakter")
@@ -2773,7 +2789,7 @@ class SettingsWindow(NativeWindow):
                   "Windows-Anmeldespeicher, Nova sieht sie nie.")
         nova = self.tabs.addTab(hub, "Nova", G.NOVA, "Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen")
         for title, glyph, note, groups in (
-                ("Chat", G.NOVA, "Öffnen, Aussehen, Seite, Breite, Verlauf, Fragen aus der Suche", ("Chat", "Chats")),
+                ("Chat", G.NOVA, "Öffnen, Aussehen, Modell, Freigabe-Modus, Kosten, Verlauf", ("Chat", "Arbeiten", "Chats")),
                 ("Stimme und Sprechen", G.VOLUME, "Ob und wie Nova spricht und zuhört", ("Stimme", "Sprechen")),
                 ("Persönlichkeit", G.PERSONALIZE, "Wie Nova sich verhält und spricht", ("Persönlichkeiten", "Persönlichkeit & Charakter")),
                 ("Artefakte und Verbindungen", G.LIST, "Aufgaben, Notizen, Überwachungen und Dienste",

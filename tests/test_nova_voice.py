@@ -446,6 +446,19 @@ class Live(unittest.TestCase):
         ctx.config.set("nova.listen_after_answer", False)
         self.assertFalse(live.GrokTalk(ctx.nova, "k", []).listen_after_answer())
 
+    def test_mute_in_conversation(self):
+        ctx = make_ctx()
+        talk = live.GrokTalk(ctx.nova, "k", [])
+        talk.turns = live.Turns(idle=5, first_word=2)
+        talk.turns.ready(0.0)
+        talk.set_muted(True)
+        self.assertTrue(talk.muted)
+        talk.open_mic()  # stumm: das Mikro bleibt zu
+        self.assertIsNone(talk.microphone)
+        talk.set_muted(False)
+        self.assertFalse(talk.muted)
+        self.assertTrue(talk.turns.ready(1.0))  # wieder an: die Wartezeit beginnt von vorn
+
     def test_live_models(self):
         self.assertEqual(live.live_models(None)[0], live.LIVE_DEFAULT_MODEL)
         self.assertEqual(live.live_models("gemini-2.0-flash-live-001")[0], live.LIVE_DEFAULT_MODEL)

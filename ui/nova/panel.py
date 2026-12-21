@@ -691,6 +691,8 @@ class NovaPanel(PopupPanel):
 
     def _on_busy(self, busy: bool) -> None:
         self.send_button.set_kind("stop" if busy else "send", "Stoppen" if busy else "Senden")
+        if not busy:
+            self._mic_reset()  # Gespräch vorbei: ein stumm geschaltetes Mikro gilt nicht weiter
         self._show_ready()
         if busy:
             self.chat.show_thinking()
@@ -784,11 +786,29 @@ class NovaPanel(PopupPanel):
         self._mic_clicked()
 
     def _mic_clicked(self) -> None:
-        """Klick: diktieren. Das Verstandene wächst im Eingabefeld und geht beim Ende ab."""
+        """Klick: diktieren. Das Verstandene wächst im Eingabefeld und geht beim Ende ab. Läuft ein Gespräch,
+        schaltet der Klick das Mikro aus und beim nächsten Mal wieder an."""
+        live = getattr(self.nova, "live", None)
+        if live is not None and hasattr(live, "set_muted"):
+            self._set_live_muted(live, not live.muted)
+            return
         if self.dictation.recording or not hasattr(self.voice_hub, "toggle_dictation"):
             self.dictation.toggle()
         else:
             self.voice_hub.toggle_dictation()
+
+    def _set_live_muted(self, live, muted: bool) -> None:
+        live.set_muted(muted)
+        self.mic.set_kind("mic_off" if muted else "mic",
+                          "Mikro ist aus · Klicken: wieder an" if muted else "Klicken: Mikro aus · Halten: Live-Gespräch")
+        if muted:
+            self.mic.set_active(False)
+            self._listening = False
+        self._refresh_state()
+
+    def _mic_reset(self) -> None:
+        if self.mic.kind != "mic":
+            self.mic.set_kind("mic", "Klicken: diktieren · Halten: Live-Gespräch")
 
     def _on_dictation(self, recording: bool) -> None:
         self.mic.set_active(recording)

@@ -89,6 +89,8 @@ class LiveTalk(QThread):
         self.interrupted = threading.Event()
         self.microphone: Microphone | None = None
         self.speaker: Speaker | None = None
+        self.muted = False  # 🎤 im Gespräch ausgeschaltet
+        self.turns: Turns | None = None
         self.agent = Agent(None, nova.toolset, nova.settings, on_event=lambda kind, data: self.event.emit(kind, data),
                            allowed_now=nova.allowed_now, tasks=nova.tasks)
 
@@ -106,6 +108,15 @@ class LiveTalk(QThread):
 
     def resolve(self, number: int, allowed: bool, for_chat: bool = False) -> None:
         self.agent.resolve(number, allowed, for_chat)
+
+    def set_muted(self, muted: bool) -> None:
+        """Klick auf 🎤 im Gespräch: Mikro aus (Nova hört nichts mehr) oder wieder an. Stumm wartet das Gespräch,
+        statt nach der Wartezeit zu enden; wieder an, beginnt die Wartezeit von vorn."""
+        self.muted = bool(muted)
+        if self.muted:
+            self.close_mic()
+        elif self.turns is not None:
+            self.turns.needs_listen = True
 
     def finish_speaking(self) -> None:
         """Der Host sagt per Klick, dass er fertig ist; sonst merkt der Dienst das an der Pause."""
@@ -190,6 +201,8 @@ class LiveTalk(QThread):
             self.heard_text += "\n"
 
     def open_mic(self) -> None:
+        if self.muted:
+            return
         if self.microphone is not None and not self.microphone.is_open:
             self.microphone.open()
             self.listening.emit(True)
@@ -311,7 +324,7 @@ class GeminiLive(LiveTalk):
 
     async def _loop(self, session, speaker: Speaker, nova_turn: bool) -> None:
         from google.genai import types
-        turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
+        turns = self.turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
         played, turn_text = False, ""
         receiver = session.receive().__aiter__()
         while not self.cancelled:
@@ -322,7 +335,9 @@ class GeminiLive(LiveTalk):
                 self.open_mic()
                 if turns.ready(now):
                     self.stage.emit("hört zu")
-            if turns.over(now):
+            if self.muted:
+                turns.waiting_since = None  # stumm geschaltet: das Gespräch wartet
+            elif turns.over(now):
                 break
             if self.stop_listening.is_set() or (self.microphone and self.microphone.is_open and turns.spoke
                                                 and now - self.microphone.opened_at > TALK_LIMIT):
@@ -487,7 +502,7 @@ class RealtimeTalk(LiveTalk):
                 await self._send(socket, {"type": "input_audio_buffer.append", "audio": base64.b64encode(chunk).decode("ascii")})
 
     async def _loop(self, socket, speaker: Speaker, nova_turn: bool) -> None:
-        turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
+        turns = self.turns = Turns(self.idle_seconds(), follow_up=self.listen_after_answer())
         calls: list[dict] = []
         while not self.cancelled:
             now = time.monotonic()
@@ -497,7 +512,9 @@ class RealtimeTalk(LiveTalk):
                 self.open_mic()
                 if turns.ready(now):
                     self.stage.emit("hört zu")
-            if turns.over(now):
+            if self.muted:
+                turns.waiting_since = None  # stumm geschaltet: das Gespräch wartet
+            elif turns.over(now):
                 break
             if self.stop_listening.is_set():
                 self.stop_listening.clear()

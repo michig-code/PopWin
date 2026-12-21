@@ -148,8 +148,10 @@ class StatusBar(Glass):
         self.stop.clicked.connect(self._stop)
         self.stop.hide()
         box.addWidget(self.stop)
-        has_mic = self.voice is not None and hasattr(self.voice, "mic_enabled") and hasattr(self.voice, "set_mic_enabled")
-        self.mic.setVisible(has_mic)
+        # Modell, Mikrofon und Modus stehen in den Einstellungen (Nova → Chat → Arbeiten); hier bleiben STOPP und Kosten
+        has_mic = False
+        for chip in (self.model, self.mic, self.mode):
+            chip.setVisible(False)
         if has_mic and hasattr(self.voice, "mic_changed"):
             self.voice.mic_changed.connect(lambda _on: self.show_mic())
         self.nova.mode_changed.connect(lambda _mode: self.show_mode())
@@ -282,6 +284,7 @@ class StatusBar(Glass):
 
     def set_busy(self, busy: bool) -> None:
         self.stop.setVisible(bool(busy))
+        self.setVisible(bool(busy))  # schlank: die Leiste gibt es nur, solange Nova arbeitet (STOPP)
         self.show_cost(self.nova.cost_today())  # neben STOPP nur der Betrag, „heute“ steht im Tooltip
 
     def resizeEvent(self, event) -> None:

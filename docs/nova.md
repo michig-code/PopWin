@@ -8,12 +8,13 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
   nachdenkt, arbeitet, pausiert, zuhört oder spricht.
 - **Links** die Seitenleiste, die du mit dem Menü (☰) oben links ein- und ausklappst: 💬 Chat, 🕘 Verlauf, 🧠 Gedächtnis,
   🔧 Werkzeuge und Rechte, 🎭 Personas und Look. Eingeklappt bekommt der Chat den ganzen Platz.
-- **Unten** die Statusleiste: Modell, Mikrofon, Freigabe-Modus, Kosten heute und, solange Nova arbeitet, **STOPP**.
+- **Unten** nur das Eingabefeld. Solange Nova arbeitet, erscheint darunter **STOPP** mit den Kosten. Modell, Mikrofon,
+  Freigabe-Modus und Kosten heute stellst du in den Einstellungen unter Nova → Chat → Arbeiten ein.
 
 ## Arbeitsweise
 - **Aufgabenliste:** Bei Aufgaben mit mehreren Schritten legt Nova eine Liste an und hakt sie live ab.
 - **Schritt-Karten:** Jeder Werkzeug-Aufruf erscheint als Karte. Aufgeklappt zeigt sie Eingabe und Ergebnis.
-- **Freigabe-Modi** (Statusleiste oder 🔧):
+- **Freigabe-Modi** (Einstellungen oder 🔧):
   - *Fragen:* Jede Aktion mit Nebenwirkung wird abgefragt.
   - *Bearbeiten erlaubt:* Dateien lesen und schreiben ohne Frage.
   - *Auto:* alles ohne Frage, außer PowerShell, Löschen und Überschreiben außerhalb des Arbeitsordners.
@@ -34,7 +35,7 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
   beim Einschalten nach deiner Zustimmung.
 - **Live-Gespräch:** flüssiges Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
   wo es keinen gibt, Gemini Live. Schaltest du „Nach der Antwort weiter zuhören“ aus, endet das Gespräch nach Novas
-  Antwort.
+  Antwort. Ein Klick auf 🎤 im Gespräch schaltet das Mikro aus, der nächste wieder an.
 - **Vorlesen:** Alle Stimmen aller Anbieter sind wählbar (Gemini, OpenAI, Grok und die Windows-Stimmen), egal welcher
   Anbieter antwortet. Nach der Einrichtung nimmt Nova einmal eine kurze Hörprobe jeder Stimme auf; danach kostet das
   Anhören im Stimmen-Raster nichts mehr.
