@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton
 
 from core import ai_providers
@@ -16,7 +16,7 @@ from core.nova import permissions
 from core.nova.providers import euro
 from ui.nova.chat import Glass, _icon, to_color
 
-MODEL_WIDTH = 92  # so viele Pixel darf der Modellname höchstens breit sein
+MODEL_WIDTH = 110  # so viele Pixel darf der Modellname höchstens breit sein
 MODE_SHORT = {permissions.ASK: "Fragen", permissions.EDITS: "Bearbeiten", permissions.AUTO: "Auto"}
 GLOW_MS = 2400
 FRAME_MS = 40
@@ -53,12 +53,12 @@ class StopButton(QPushButton):
         self.setToolTip("Nova sofort anhalten")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        font = QFont(self.font())
-        font.setPixelSize(12)
-        font.setBold(True)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.6)
-        self.setFont(font)
-        self.setFixedSize(self.fontMetrics().horizontalAdvance("STOPP") + 44, 32)
+        # Eigene Schrift, die kein Stil (etwa ein Classic-Theme) vergrößern kann: Der Knopf hat eine feste Breite.
+        self.label_font = QFont(self.font())
+        self.label_font.setPixelSize(12)
+        self.label_font.setBold(True)
+        self.label_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.6)
+        self.setFixedSize(QFontMetrics(self.label_font).horizontalAdvance(self.text()) + 46, 32)
         self._timer = QTimer(self, interval=FRAME_MS)
         self._timer.timeout.connect(self._tick)
 
@@ -67,6 +67,7 @@ class StopButton(QPushButton):
         self.update()
 
     def showEvent(self, event) -> None:
+        self.setFixedWidth(QFontMetrics(self.label_font).horizontalAdvance(self.text()) + 46)  # auch übersetzt
         if self.animated:
             self._timer.start()
         super().showEvent(event)
@@ -105,7 +106,7 @@ class StopButton(QPushButton):
         _icon(painter, "stop", 20)
         painter.restore()
         painter.setPen(to_color("#ffffff"))
-        painter.setFont(self.font())
+        painter.setFont(self.label_font)
         painter.drawText(rect.adjusted(24, 0, -8, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
 
     def enterEvent(self, event) -> None:
@@ -170,8 +171,8 @@ class StatusBar(Glass):
         self.stop.set_colors(colors)
         accent = colors["accent"]
         self.setStyleSheet(
-            f"QPushButton#NovaChip {{ background: transparent; border: 1px solid {colors['line']}; border-radius: 12px; "
-            f"padding: 3px 8px; color: {colors['fg']}; font-size: 12px; font-weight: 500; }}"
+            f"QPushButton#NovaChip {{ background: transparent; border: 1px solid {colors['line']}; border-radius: 10px; "
+            f"padding: 3px 8px; min-height: 18px; color: {colors['fg']}; font-size: 12px; font-weight: 500; }}"
             f"QPushButton#NovaChip:hover {{ background: {_rgba(accent, 0.14)}; border-color: {_rgba(accent, 0.55)}; }}"
             f"QPushButton#NovaChip[warn=\"true\"] {{ color: {colors['warn']}; border-color: {_rgba(colors['warn'], 0.55)}; }}"
             f"QPushButton#NovaChip[off=\"true\"] {{ color: {colors['muted']}; }}"
@@ -198,7 +199,9 @@ class StatusBar(Glass):
         provider = self.nova.provider()
         chain = ai_providers.models_for(self.ctx.config, provider, "nova")
         name = chain[0] if chain else provider.name
+        self.model_name = name
         self.model.setText(self.model.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, MODEL_WIDTH) + "  ▾")
+        self._fit_model()
         self.model.setToolTip(f"{provider.name}: {', '.join(chain)}" if chain else provider.name)
 
     def _model_menu(self) -> None:
@@ -273,10 +276,32 @@ class StatusBar(Glass):
 
     # --- Kosten und STOPP ----------------------------------------------------------------------
     def show_cost(self, amount: float) -> None:
-        self.cost.setText(f"{euro(amount)} heute")
+        self.cost_text = euro(amount)
+        self.cost.setText(self.cost_text if self.stop.isVisibleTo(self) else f"{self.cost_text} heute")
+        self._fit_model()
 
     def set_busy(self, busy: bool) -> None:
         self.stop.setVisible(bool(busy))
+        self.show_cost(self.nova.cost_today())  # neben STOPP nur der Betrag, „heute“ steht im Tooltip
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_model()
+
+    def _fit_model(self) -> None:
+        """Der Modellname bekommt, was in der Leiste übrig bleibt (mit STOPP ist es weniger)."""
+        if not getattr(self, "model_name", ""):
+            return
+        box = self.layout()
+        margins = box.contentsMargins()
+        shown = [widget for widget in (self.mic, self.mode, self.cost, self.stop) if widget.isVisibleTo(self)]
+        others = sum(max(widget.sizeHint().width(), widget.minimumWidth()) + box.spacing() for widget in shown)
+        chrome = self.model.sizeHint().width() - self.model.fontMetrics().horizontalAdvance(self.model.text())
+        room = self.width() - margins.left() - margins.right() - others - chrome - box.spacing() - 6
+        room = max(40, min(MODEL_WIDTH, room))
+        text = self.model.fontMetrics().elidedText(self.model_name, Qt.TextElideMode.ElideMiddle, room) + "  ▾"
+        if text != self.model.text():
+            self.model.setText(text)
 
     def _stop(self) -> None:
         self.nova.abort()

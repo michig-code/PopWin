@@ -28,12 +28,18 @@ _VIRTUAL = re.compile(r"steam|virtual|stereo ?mix|stereomix|cable|voicemeeter|oc
 _MAPPER = re.compile(r"sound ?mapper|soundzuordnung|primärer", re.I)
 
 
+_MISSING: list = []  # einmal gescheitert: nicht bei jedem Aufruf neu suchen (PortAudio fehlt)
+
+
 def sounddevice():
     """sounddevice oder None (fehlt, kein Audiodienst)."""
+    if _MISSING:
+        return None
     try:
         import sounddevice as sd
         return sd
     except Exception:
+        _MISSING.append(True)
         return None
 
 

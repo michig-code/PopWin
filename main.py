@@ -63,8 +63,8 @@ from core.media_controller import MediaController  # noqa: E402
 from core.lyrics import LyricsService  # noqa: E402
 from core.process_trim import ProcessTrimmer  # noqa: E402
 from core.monitor_manager import MonitorManager, native_rect, screen_key  # noqa: E402
-from core.nova_controller import NovaController  # noqa: E402
-from ui.nova_panel import NovaPanel  # noqa: E402
+from core.nova.session import Nova  # noqa: E402
+from ui.nova.panel import NovaPanel  # noqa: E402
 from core.quick_settings import FocusTimer  # noqa: E402
 from core.shell_hooks import ShellHooks  # noqa: E402
 from core.system_status import SystemStatus  # noqa: E402
@@ -158,7 +158,7 @@ class PopWinApp(QObject):
         QGuiApplication.clipboard().dataChanged.connect(self._remember_clip)
         self.task_preview = TaskPreview(self)
         self.tasks = TaskController(self)
-        self.nova = NovaController(self)
+        self.nova = Nova(self)
         self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py), vor Suche und Home-Menü
         self.games_window = None
         self.launcher = SearchLauncher(self)

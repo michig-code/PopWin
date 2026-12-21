@@ -6,7 +6,6 @@ Das Panel hört nur auf die Signale von ctx.nova (core/nova/session.py) und baut
 """
 from __future__ import annotations
 
-import random
 
 import shiboken6
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
@@ -105,9 +104,9 @@ QLineEdit#NovaKeyField {{ background: {field}; color: {c['fg']}; border: 1px sol
 QLineEdit#NovaKeyField:focus {{ border-color: {accent}; }}
 QPushButton#NovaGo {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {style.rgba(accent, 0.5)},
                      stop:1 {style.rgba(c['b3'], 0.38)}); color: {c['fg']}; border: 1px solid {style.rgba(accent, 0.8)};
-                     border-radius: 15px; padding: 6px 16px; font-weight: 600; }}
+                     border-radius: 13px; padding: 6px 16px; font-weight: 600; }}
 QPushButton#NovaGo:hover {{ background: {style.rgba(accent, 0.6)}; }}
-QPushButton#NovaGhost {{ background: transparent; color: {c['fg']}; border: 1px solid {c['line']}; border-radius: 15px;
+QPushButton#NovaGhost {{ background: transparent; color: {c['fg']}; border: 1px solid {c['line']}; border-radius: 13px;
                         padding: 6px 16px; font-weight: 500; }}
 QPushButton#NovaGhost:hover {{ background: {style.rgba(accent, 0.14)}; border-color: {style.rgba(accent, 0.55)}; }}
 """
@@ -140,7 +139,8 @@ class NovaPanel(PopupPanel):
         self._ptt = False
         self._long_press = False
         voice = self.voice_hub = getattr(self.nova, "voice", None)
-        self.dictation = VoiceInput(ctx, self.nova.gemini_key, self._listen_options)  # Rückfall, wenn die Stimme kein Diktat kann
+        # Rückfall, wenn die Stimme kein Diktat kann
+        self.dictation = VoiceInput(ctx, self.nova.gemini_key, self._listen_options)
         self._dictation_timer = QTimer(self, interval=150)
         self._dictation_timer.timeout.connect(self.dictation.check_limit)
         self._press = QTimer(self, singleShot=True, interval=LONG_PRESS_MS)

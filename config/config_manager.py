@@ -299,6 +299,19 @@ DEFAULTS: dict[str, Any] = {
         "max_steps": 40,  # Werkzeug-Schritte pro Aufgabe, danach fragt Nova, ob sie weitermachen soll
         "max_cost": 0.5,  # geschätzte Euro pro Aufgabe, danach fragt Nova
         "section": "chat",  # zuletzt offener Bereich der Seitenleiste
+        # Sprache (core/nova/voice): Stimmen aller Anbieter, Taste halten, Weckwort, Live-Gespräch, Hörproben
+        "voice_provider": "",  # Anbieter der Vorlese-Stimme; nova.voice darf ihn als Präfix tragen ("openai:coral")
+        "voice_samples": True,  # nach der Einrichtung je Stimme eine Hörprobe aufnehmen (nova/data/hoerproben)
+        "mic": True,  # aus: Nova hört gar nicht zu (keine Taste, kein Weckwort, kein Gespräch)
+        "ptt": True,  # Taste halten zum Sprechen, global
+        "ptt_key": "f9",
+        "wake_word": False,  # Weckwort offline mit Vosk; das Modell lädt PopWin erst nach Zustimmung
+        "wake_phrase": "nova",
+        "wake_device": "",  # Mikrofon für Weckwort und Diktat, leer: Standard (aber kein Bluetooth-Headset)
+        "live_interrupt": True,  # im Gespräch darf man Nova ins Wort fallen (nicht mit Bluetooth-Headset)
+        "live_idle_seconds": 10,  # so lange wartet Nova nach ihrer Antwort auf eine neue Frage
+        "openai_live_model": "",  # leer: gpt-realtime-2.1 und Rückfälle (core/nova/voice/live.py)
+        "xai_live_model": "",  # leer: grok-voice-latest
     },
     "ai": {  # welcher KI-Anbieter Suche und Nova antwortet (core/ai_providers.py); die Keys liegen im Anmeldespeicher
         "search_provider": "gemini",

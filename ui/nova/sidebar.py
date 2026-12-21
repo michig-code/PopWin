@@ -28,9 +28,8 @@ class SectionButton(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCheckable(True)
-        font = QFont(self.font())
-        font.setPixelSize(17)
-        self.setFont(font)
+        self.symbol_font = QFont(self.font())  # eigene Schrift: Der Stil des Themes soll die Symbole nicht verkleinern
+        self.symbol_font.setPixelSize(18)
         self.colors: dict = {}
         self.badge = 0
 
@@ -43,7 +42,7 @@ class SectionButton(QPushButton):
             painter.setBrush(to_color(self.colors.get("accent", "#8b6cff"), 0.12))
             painter.drawRoundedRect(rect, 12, 12)
         painter.setOpacity(1.0 if self.isChecked() or self.underMouse() else 0.62)
-        painter.setFont(self.font())
+        painter.setFont(self.symbol_font)
         painter.setPen(to_color(self.colors.get("fg", "#ffffff")))
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
         painter.setOpacity(1.0)

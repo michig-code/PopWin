@@ -21,7 +21,7 @@ from core.ai_actions import settings_catalog
 from core import ai_providers
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
-from core.nova_controller import NOVA_KEY
+from core.nova.session import NOVA_KEY
 from core.nova_voice import VOICES
 from core.paths import DATA_DIR, LOG_DIR, app_shortcut
 from core import diagnostics

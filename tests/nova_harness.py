@@ -115,10 +115,17 @@ class FakeConfig(QObject):
 class FakeTheme(QObject):
     changed = Signal()
     mode = "dark"
+    config = None  # FakeCtx setzt das; ohne config gibt es keinen echten Stil
 
     def meta(self, name: str = "") -> dict:
-        return {"ind": "#8b6cff", "ind_active": "#00b7ff", "ind_light": "#5b4bff", "ind_active_light": "#35c4ff",
+        from core.theme_manager import META_DEFAULTS
+        return {**META_DEFAULTS, "blur": "acrylic", "rounded": "1", "corner": "16",
+                "ind": "#8b6cff", "ind_active": "#00b7ff", "ind_light": "#5b4bff", "ind_active_light": "#35c4ff",
                 "tint": "#202230", "tint_light": "#f0f0f8"}
+
+    def tint(self, name: str = "") -> str:
+        meta = self.meta(name)
+        return (self.mode == "light" and meta["tint_light"]) or meta["tint"]
 
     def nova_classic(self, name: str) -> str:
         from core.theme_manager import THEME_DIR, NOVA_CLASSICS, _soft
@@ -129,8 +136,18 @@ class FakeTheme(QObject):
         qss = (THEME_DIR / "nova_classic.qss").read_text(encoding="utf-8")
         return re.sub(r"@(\w+)", lambda match: values[match[1]], qss)
 
-    def stylesheet(self, *args, **kwargs) -> str:
-        return ""
+    def stylesheet(self, name: str = "") -> str:
+        """Der echte Stil des eingestellten PopWin-Themes, damit Bildschirmfotos wie in PopWin aussehen."""
+        if self.config is None:
+            return ""
+        try:
+            from core.theme_manager import ThemeManager
+            if not hasattr(self, "_real"):
+                self._real = ThemeManager(self.config)
+            self.config.set("mode", self.mode, notify=False)
+            return self._real.stylesheet(name)
+        except Exception:  # ohne Theme-Dateien geht es auch, nur schlichter
+            return ""
 
 
 class FakeCtx(QObject):
@@ -140,6 +157,7 @@ class FakeCtx(QObject):
         super().__init__()
         self.config = FakeConfig()
         self.theme = FakeTheme()
+        self.theme.config = self.config
         self.bars: list = []
         self.nova = None
         self.nova_panel = None

@@ -147,6 +147,10 @@ class WakeListener(QObject):
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def start(self, phrase: str = WAKE_PHRASE, device: str = "") -> None:
         self.stop()
         self.phrase, self.device = phrase or WAKE_PHRASE, device

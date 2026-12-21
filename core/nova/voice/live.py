@@ -36,10 +36,10 @@ VOICE_RULE = "\n\nDu sprichst gerade mit dem Host. Antworte kurz und natürlich,
 LIVE_DEFAULT_MODEL = "gemini-3.8-live"
 LIVE_FALLBACK_MODEL = "gemini-3.1-flash-live-preview"
 OPENAI_URL = "wss://api.openai.com/v1/realtime"
-OPENAI_MODELS = ("gpt-realtime-2.1", "gpt-realtime")
+OPENAI_MODELS = ("gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime")  # developers.openai.com, Dezember 2026
 OPENAI_TRANSCRIBE = "gpt-4o-mini-transcribe"
 XAI_URL = "wss://api.grok.com/v1/realtime"
-XAI_MODEL = "grok-voice-latest"
+XAI_MODEL = "grok-voice-latest"  # docs.grok.com: zeigt auf grok-voice-3.0
 FATAL_ERRORS = ("invalid_api_key", "model_not_found", "insufficient_quota", "session_expired")
 
 
@@ -511,7 +511,8 @@ class RealtimeTalk(LiveTalk):
                           "response.output_text.delta"):
                 nova_turn = True
                 self.add_answer(message.get("delta", ""))
-            elif kind == "conversation.item.input_audio_transcription.delta":
+            elif kind in ("conversation.item.input_audio_transcription.delta",
+                          "conversation.item.input_audio_transcription.updated"):  # .updated: Grok
                 turns.user_spoke()
                 self.add_heard(message.get("delta", ""))
             elif kind == "conversation.item.input_audio_transcription.completed":
@@ -575,8 +576,21 @@ class GrokTalk(RealtimeTalk):
         provider, name = voices.chosen(self.settings)
         return name if provider == voices.XAI else voices.DEFAULTS[voices.XAI]
 
+    def session_config(self) -> dict:
+        session = super().session_config()
+        session["voice"] = self.voice()  # docs.grok.com: die Stimme steht direkt in session
+        return session
+
 
 LIVE = {voices.GEMINI: GeminiLive, voices.OPENAI: RealtimeTalk, voices.XAI: GrokTalk}
+
+
+def speaks(talk: type[LiveTalk], voice: tuple[str, str]) -> bool:
+    """Kann dieser Live-Dienst die gewählte Stimme sprechen? Sonst klänge Nova im Gespräch plötzlich anders."""
+    provider, name = voice
+    if talk.provider != provider:
+        return False
+    return name in voices.OPENAI_LIVE_VOICES if provider == voices.OPENAI else True
 
 
 def live_for(nova) -> tuple[type[LiveTalk], str] | None:

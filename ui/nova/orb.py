@@ -14,7 +14,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayo
 from ui.nova.chat import Glass, LineButton, to_color
 from ui.nova_visuals import spawn_scale
 
-ORB_SIZE = 64
+ORB_SIZE = 88
+DRIFT = 0.16  # so weit wandern die Farbschichten um die Mitte (Anteil des Radius)
 FRAME_MS = 33
 STATES = {"bereit": "bereit", "denkt": "denkt nach", "arbeitet": "arbeitet", "pausiert": "pausiert", "hoert": "hört zu",
           "spricht": "spricht", "verbindet": "verbindet …"}
@@ -22,7 +23,8 @@ ORB_MODES = {"bereit": "idle", "denkt": "busy", "arbeitet": "busy", "pausiert": 
              "verbindet": "busy"}
 STATE_COLORS = {"bereit": "good", "denkt": "accent", "arbeitet": "warn", "pausiert": "warn", "hoert": "b2", "spricht": "b3",
                 "verbindet": "muted"}
-LAYERS = (("b1", 1.0, 0.0, 3, 0.9), ("b2", 1.04, 2.1, 4, 0.55), ("b3", 0.98, 4.2, 5, 0.45))  # Farbe, Größe, Phase, Wellen, Deckkraft
+# Farbe, Größe, Phase, Wellen, Deckkraft
+LAYERS = (("b1", 1.0, 0.0, 3, 0.95), ("b2", 0.86, 2.1, 4, 0.6), ("b3", 0.78, 4.2, 5, 0.55))
 
 
 class BigOrb(QWidget):
@@ -122,8 +124,8 @@ class BigOrb(QWidget):
         dim = 0.55 if self.mode == "paused" else 1.0
         # Glühen
         glow = QRadialGradient(QPointF(0, 0), c)
-        glow.setColorAt(0, to_color(colors["b1"], 0.4 * (0.55 + self.glow * 0.45) * dim))
-        glow.setColorAt(0.55, to_color(colors["accent"], 0.18 * (0.55 + self.glow * 0.45) * dim))
+        glow.setColorAt(0, to_color(colors["b1"], 0.55 * (0.55 + self.glow * 0.45) * dim))
+        glow.setColorAt(0.55, to_color(colors["accent"], 0.24 * (0.55 + self.glow * 0.45) * dim))
         glow.setColorAt(1, to_color(colors["accent"], 0.0))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(glow)
@@ -131,6 +133,9 @@ class BigOrb(QWidget):
         # drei weiche Schichten, die wabern
         speaking = self.mode == "speak"
         for index, (key, grow, shift, waves, alpha) in enumerate(LAYERS):
+            # Die Schichten kreisen leicht gegeneinander, so mischen sich die drei Farben wie bei CopilotPlus.
+            wander = base * DRIFT * (index > 0) * (1 + self.level * 0.8)
+            drift = QPointF(wander * math.cos(t * 0.7 + shift), wander * math.sin(t * 0.9 + shift))
             path = QPainterPath()
             steps = 72
             for step in range(steps + 1):
@@ -138,7 +143,7 @@ class BigOrb(QWidget):
                 radius = base * grow * (1 + amp * math.sin(waves * angle + t * (1.2 + index * 0.5) + shift)
                                         + amp * 0.5 * math.sin((waves + 2) * angle - t * 1.7 + shift)
                                         + (self.level * 0.12 * math.sin(9 * angle + t * 9) if speaking else 0.0))
-                point = QPointF(radius * math.cos(angle), radius * math.sin(angle))
+                point = QPointF(drift.x() + radius * math.cos(angle), drift.y() + radius * math.sin(angle))
                 if step:
                     path.lineTo(point)
                 else:
@@ -303,7 +308,7 @@ class OrbHeader(Glass):
         color = own if own and QColor(own).isValid() else self.colors["fg"]
         weight = 300 if self.classic else 700
         self.title.setStyleSheet(f"QPushButton#NovaPersona {{ background: transparent; border: none; padding: 0; "
-                                 f"text-align: left; color: {color}; font-size: 17px; font-weight: {weight}; }}"
+                                 f"text-align: left; color: {color}; font-size: 20px; font-weight: {weight}; }}"
                                  f"QPushButton#NovaPersona:hover {{ color: {self.colors['accent']}; }}")
 
     def _persona_menu(self) -> None:

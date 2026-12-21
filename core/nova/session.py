@@ -366,6 +366,8 @@ class Nova(QObject):
         self.live = None
         self.finished.emit({"stopped": False, "error": "", "answer": answer.strip()})
         self.busy_changed.emit(False)
+        if self.waiting:  # während des Gesprächs Getipptes kommt jetzt dran
+            self.send(self.waiting.pop(0))
 
     # --- STOPP, Pause, Freigaben -----------------------------------------------------------
     def resolve(self, number: int, allowed: bool, for_chat: bool = False) -> None:

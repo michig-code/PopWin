@@ -366,6 +366,7 @@ class Bubble(QWidget):
         self.colors = colors
         self.animated = animated
         self.live = False
+        self.thinking = False  # nur die Denk-Punkte, noch ohne Text
         self.limit = 0
         self.stream: StreamedText | None = None
         self.ticker = Ticker(self, self.update)
@@ -394,7 +395,7 @@ class Bubble(QWidget):
 
     def set_plain(self, text: str) -> None:
         self.text.setPlainText(text)
-        self.dots.setVisible(self.live and not text)
+        self.dots.setVisible(self.thinking or (self.live and not text))
         self.fit()
 
     def set_markdown(self, text: str) -> None:
@@ -406,7 +407,7 @@ class Bubble(QWidget):
 
     def set_live(self, live: bool) -> None:
         self.live = live
-        self.dots.setVisible(live and not self.plain())
+        self.dots.setVisible(self.thinking or (live and not self.plain()))
         (self.ticker.start if live and self.animated and self.isVisible() else self.ticker.stop)()
         self.fit()
         self.update()
@@ -607,7 +608,8 @@ class ChatView(QScrollArea):
 
     def _tint_greeting(self, greeting: QWidget) -> None:
         colors = self.colors
-        greeting.title.setStyleSheet(f"QLabel {{ color: {colors['fg']}; font-size: 18px; font-weight: 700; background: transparent; }}")
+        greeting.title.setStyleSheet(f"QLabel {{ color: {colors['fg']}; font-size: 18px; font-weight: 700; "
+                                     "background: transparent; }")
         greeting.hint.setStyleSheet(f"QLabel {{ color: {colors['muted']}; font-size: 12px; background: transparent; }}")
 
     # --- Breite und Autoscroll -------------------------------------------------------------------
@@ -620,7 +622,17 @@ class ChatView(QScrollArea):
             limit = self.limit()
             for bubble in self._alive(self.bubbles):
                 bubble.fit(limit)
+            for note in self._alive(self.notes):
+                self._size_note(note, limit)
         return super().eventFilter(watched, event)
+
+    @staticmethod
+    def _size_note(note: QLabel, limit: int) -> None:
+        """Ein Hinweis bricht erst um, wenn er breiter als eine Blase würde (sonst wird er im Zeilenlayout ganz schmal)."""
+        note.ensurePolished()
+        wanted = note.fontMetrics().horizontalAdvance(note.text()) + 30
+        note.setMaximumWidth(limit)
+        note.setMinimumWidth(min(limit, wanted))
 
     def _follow(self, _low: int, high: int) -> None:
         if self._stick:
@@ -733,7 +745,7 @@ class ChatView(QScrollArea):
         line.addStretch(1)
         line.addWidget(note, 0)
         line.addStretch(1)
-        note.setMaximumWidth(self.limit())
+        self._size_note(note, self.limit())
         self._insert(row, True)
         return note
 
@@ -770,6 +782,7 @@ class ChatView(QScrollArea):
         if self.thinking is not None:
             return
         bubble = Bubble("nova", self.colors, self.animated)
+        bubble.thinking = True
         bubble.text.hide()
         bubble.dots.show()
         bubble.setFixedWidth(bubble.dots.width() + 2 * BUBBLE_PAD_X)

@@ -16,10 +16,11 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton,
-    QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
+from core import ai_providers
 from core.version import VERSION
 
 PURPLE, PINK, CYAN, GREEN = "#8B5CF6", "#FF2FB3", "#38E8FF", "#7CFF6B"
@@ -48,6 +49,9 @@ QToolButton#IntroCard {{ color: #F4F0FF; font-size: 13px; font-weight: 600; text
 QToolButton#IntroCard:hover {{ border-color: rgba(139, 92, 246, 0.8); background: rgba(139, 92, 246, 0.1); }}
 QToolButton#IntroCard:checked {{ border: 2px solid {PINK}; background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
     stop:0 rgba(139, 92, 246, 0.28), stop:1 rgba(255, 47, 179, 0.22)); }}
+QLineEdit#IntroField {{ color: #F4F0FF; font-size: 14px; border-radius: 16px; padding: 9px 16px; min-height: 20px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); selection-background-color: {PURPLE}; }}
+QLineEdit#IntroField:focus {{ border: 1px solid {PINK}; }}
 QWidget#IntroPanel {{ background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; }}
 QCheckBox {{ color: #F4F0FF; font-size: 14px; spacing: 10px; background: transparent; }}
 QCheckBox::indicator {{ width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.3);
@@ -240,6 +244,16 @@ class PageDots(QWidget):
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.animation.valueChanged.connect(self._step)
         self._from: list[float] = list(self.widths)
+
+    def set_count(self, count: int) -> None:
+        """Punkte dazu oder weg, wenn Schritte ein- oder ausgeblendet werden."""
+        if count == self.count:
+            return
+        self.count = count
+        self.widths = [24.0 if i == self.current else 8.0 for i in range(count)]
+        self._from = list(self.widths)
+        self.setFixedSize(count * 16 + 24, 12)
+        self.update()
 
     def set_current(self, index: int, animate: bool = True) -> None:
         self.current = index
@@ -477,7 +491,8 @@ def _row(*widgets: QWidget) -> QWidget:
 
 # --- Einrichtung ------------------------------------------------------------------------------
 class SetupWizard(IntroWindow):
-    STEPS = ("Willkommen", "Theme", "Leisten", "Nova", "Leistung", "Fertig")
+    STEPS = ("Willkommen", "Theme", "Leisten", "Nova", "KI", "Key", "Leistung", "Fertig")
+    NOVA_PAGES = (4, 5)  # nur mit Nova: Anbieter und API-Key
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -487,10 +502,10 @@ class SetupWizard(IntroWindow):
         foot = QHBoxLayout(self.footer)
         foot.setContentsMargins(28, 0, 28, 18)
         self.back = QPushButton("Zurück", objectName="IntroLink")
-        self.back.clicked.connect(lambda: self.go(self.index - 1))
+        self.back.clicked.connect(lambda: self._move(-1))
         self.skip = QPushButton("Überspringen", objectName="IntroLink")
         self.skip.clicked.connect(self.done)
-        self.dots = PageDots(len(self.STEPS))
+        self.dots = PageDots(len(self.STEPS) - (0 if self._nova_on() else len(self.NOVA_PAGES)))
         self.next = QPushButton("Weiter", objectName="IntroPrimary")
         self.next.clicked.connect(self._next)
         foot.addWidget(self.back)
@@ -558,6 +573,57 @@ class SetupWizard(IntroWindow):
         box.addStretch(1)
         self.add_page(page)
 
+        page, box = _page(G.NOVA, "SCHRITT 3", "Welche KI soll Nova nutzen?",
+                          "Du kannst jeden Anbieter wählen und später unter Einstellungen → Nova wechseln.")
+        self.provider_cards: list[QToolButton] = []
+        grid_holder = QWidget()
+        grid = QGridLayout(grid_holder)
+        grid.setSpacing(10)
+        for number, (pid, provider) in enumerate(ai_providers.PROVIDERS.items()):
+            card = _card(provider.name, self._provider_hint(provider), self.provider_cards)
+            card.setFixedSize(190, 76)
+            card.clicked.connect(lambda _c=False, p=pid: self._pick_provider(p))
+            grid.addWidget(card, number // 4, number % 4)
+        box.addWidget(grid_holder, 0, Qt.AlignmentFlag.AlignHCenter)
+        later = QPushButton("Später", objectName="IntroLink")
+        later.clicked.connect(lambda: self._move(1))
+        box.addWidget(_row(later))
+        box.addStretch(1)
+        self._mark_provider()
+        self.add_page(page)
+
+        page, box = _page(G.LOCK, "SCHRITT 3", "API-Key", "")
+        self.key_title = page.findChildren(QLabel, "IntroTitle")[0]
+        self.key_lead = page.findChildren(QLabel, "IntroLead")[0]
+        self.key_field = QLineEdit(objectName="IntroField")
+        self.key_field.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key_field.setFixedWidth(400)
+        self.key_field.returnPressed.connect(self._save_key)
+        self.key_eye = QPushButton("Zeigen", objectName="IntroLink")
+        self.key_eye.setCheckable(True)
+        self.key_eye.toggled.connect(self._show_key)
+        field_row = QWidget()
+        field_box = QHBoxLayout(field_row)
+        field_box.setContentsMargins(0, 6, 0, 0)
+        field_box.setSpacing(8)
+        field_box.addStretch(1)
+        field_box.addWidget(self.key_field)
+        field_box.addWidget(self.key_eye)
+        field_box.addStretch(1)
+        box.addWidget(field_row)
+        self.key_status = _label("", "IntroSmall")
+        box.addWidget(self.key_status)
+        self.key_page = QPushButton("Key-Seite öffnen", objectName="IntroGhost")
+        self.key_page.clicked.connect(self._open_key_page)
+        self.key_save = QPushButton("Speichern", objectName="IntroPrimary")
+        self.key_save.clicked.connect(self._save_key)
+        box.addWidget(_row(self.key_page, self.key_save))
+        key_later = QPushButton("Später", objectName="IntroLink")
+        key_later.clicked.connect(lambda: self._move(1))
+        box.addWidget(_row(key_later))
+        box.addStretch(1)
+        self.add_page(page)
+
         page, box = _page(G.QUICK, "SCHRITT 4", "Leistung", "Wie viel darf PopWin für Effekte tun?")
         self.power_cards: list[QToolButton] = []
         power = {"saver": _card("Sparsam", "Keine Animationen, ideal für schwache PCs", self.power_cards),
@@ -590,11 +656,31 @@ class SetupWizard(IntroWindow):
         super().resizeEvent(event)
         self.footer.setGeometry(0, self.height() - self.footer_height(), self.width(), self.footer_height())
 
+    def _nova_on(self) -> bool:
+        return bool(self.ctx.config.get("nova.enabled", True))
+
+    def _shown_pages(self) -> list[int]:
+        """Seiten, die diesmal vorkommen: Anbieter und Key nur, wenn Nova aktiv ist."""
+        return [i for i in range(len(self.pages)) if self._nova_on() or i not in self.NOVA_PAGES]
+
+    def _move(self, step: int) -> None:
+        shown = self._shown_pages()
+        later = [i for i in shown if (i > self.index if step > 0 else i < self.index)]
+        if later:
+            self.go(later[0] if step > 0 else later[-1])
+
     def go(self, index: int) -> None:
         super().go(index)
         if hasattr(self, "dots"):
-            self.dots.set_current(self.index, bool(self.duration))
+            shown = self._shown_pages()
+            self.dots.set_count(len(shown))
+            self.dots.set_current(shown.index(self.index) if self.index in shown else 0, bool(self.duration))
             self._update_footer()
+
+    def page_shown(self, index: int) -> None:
+        if hasattr(self, "key_field") and index == self.NOVA_PAGES[1]:
+            self._refresh_key_page()
+        super().page_shown(index)
 
     def _update_footer(self) -> None:
         last = self.index == len(self.pages) - 1
@@ -605,8 +691,10 @@ class SetupWizard(IntroWindow):
     def _next(self) -> None:
         if self.index == len(self.pages) - 1:
             self._finish()
-        else:
-            self.go(self.index + 1)
+            return
+        if self.index == self.NOVA_PAGES[1] and self.key_field.text().strip():
+            self._save_key()  # was schon getippt ist, geht nicht verloren
+        self._move(1)
 
     def _finish(self) -> None:
         if self.autostart.isChecked():
@@ -651,6 +739,74 @@ class SetupWizard(IntroWindow):
         for key, card in zip(("saver", "balanced", "beautiful"), self.power_cards):
             card.setChecked(key == level)
 
+    # Anbieter und Key für Nova
+    @staticmethod
+    def _provider_hint(provider) -> str:
+        if provider.id == ai_providers.GEMINI:
+            return "Empfohlen"
+        if not provider.tools and not provider.vision:
+            return "Nur Chat"
+        if not provider.tools:
+            return "Ohne Werkzeuge"
+        if not provider.vision:
+            return "Ohne Bilder"
+        return "Werkzeuge + Bilder"
+
+    def _pick_provider(self, pid: str) -> None:
+        self.ctx.config.set("ai.nova_provider", pid)
+        self._mark_provider()
+
+    def _mark_provider(self) -> None:
+        current = ai_providers.chosen(self.ctx.config, "nova").id
+        for pid, card in zip(ai_providers.PROVIDERS, self.provider_cards):
+            card.setChecked(pid == current)
+
+    def _key_user(self, provider) -> str:
+        from core.nova.session import NOVA_KEY
+        return NOVA_KEY if provider.api == "gemini" else provider.key_user
+
+    def _key_present(self, provider) -> bool:
+        config = self.ctx.config
+        if provider.api == "gemini":
+            return bool(config.api_key(self._key_user(provider)) or config.api_key())
+        return bool(ai_providers.key_for(config, provider))
+
+    def _refresh_key_page(self) -> None:
+        provider = ai_providers.chosen(self.ctx.config, "nova")
+        self.key_title.setText(f"API-Key für {provider.name}")
+        self.key_lead.setText(f"Den Key bekommst du kostenlos oder gegen Guthaben bei {provider.name}. "
+                              "Er liegt sicher im Windows-Anmeldespeicher. Du kannst das auch später tun.")
+        self.key_field.clear()
+        self.key_field.setPlaceholderText("Key hier einfügen")
+        self.key_eye.setChecked(False)
+        self._key_state()
+
+    def _key_state(self) -> None:
+        present = self._key_present(ai_providers.chosen(self.ctx.config, "nova"))
+        self.key_status.setText("✔ Key ist schon gespeichert. Du kannst weiter oder einen neuen eingeben." if present
+                                else "Noch kein Key gespeichert.")
+
+    def _show_key(self, shown: bool) -> None:
+        self.key_field.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password)
+        self.key_eye.setText("Verbergen" if shown else "Zeigen")
+
+    def _open_key_page(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl(ai_providers.chosen(self.ctx.config, "nova").key_page))
+
+    def _save_key(self) -> None:
+        key = self.key_field.text().strip()
+        if not key:
+            self.key_status.setText("Füge zuerst deinen Key ein, oder wähle „Später“.")
+            return
+        provider = ai_providers.chosen(self.ctx.config, "nova")
+        if self.ctx.config.set_api_key(key, self._key_user(provider)):
+            self.key_field.clear()
+            self.key_status.setText("✔ Gespeichert.")
+        else:
+            self.key_status.setText("Der Key ließ sich nicht speichern. Du kannst ihn später in den Einstellungen eintragen.")
+
     def _nova(self, wanted: bool) -> None:
         """Bei Nein verschwinden die Knöpfe, und Nova verkriecht sich in den Einstellungen."""
         self.ctx.config.set("nova.enabled", wanted)
@@ -661,6 +817,8 @@ class SetupWizard(IntroWindow):
             "jederzeit zurück.")
         self.nova_choice.hide()
         self.nova_answer.show()
+        if hasattr(self, "dots"):
+            self.dots.set_count(len(self._shown_pages()))
         rise_in([self.nova_answer], self.duration, self)
 
 
