@@ -451,16 +451,17 @@ class Toolbox:
         return self.on_main(lambda: ai_actions.settings_catalog(self.ctx))
 
     def t_voices_list(self) -> str:
-        from core.nova_voice import VOICES
+        from core.nova.voice import voices
         settings = self.ctx.config.get("nova")
-        lines = [f"{name}: {text}" for name, text in VOICES.items()]
+        lines = [f"{value}: {text}" for value, text in voices.choices().items()]
         return (f"Jetzt: {settings['voice']}, Sprechweise: {settings['voice_style'] or 'natürlich'}, "
                 f"Vorlesen {'an' if settings['speak'] else 'aus'}\n" + "\n".join(lines))
 
     def t_set_voice(self, voice: str = "", style: str = "", speak: bool | None = None) -> str:
-        from core.nova_voice import VOICES
+        from core.nova.voice import voices
         config = self.ctx.config
-        name = next((known for known in VOICES if known.lower() == voice.strip().lower()), "")
+        name = next((known for known in voices.choices() if known.lower() == voice.strip().lower()
+                     or known.lower().endswith(":" + voice.strip().lower())), "")
         if voice.strip() and not name:
             raise ValueError(f"Die Stimme {voice} gibt es nicht. Sieh mit voices_list nach.")
 

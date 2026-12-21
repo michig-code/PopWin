@@ -477,6 +477,9 @@ class Nova(QObject):
             self.worker = None  # _on_event und _after erkennen sie so als verworfen
             self._mouse.stop()
             self.busy_changed.emit(False)
+        if self.live is not None:  # das Gespräch endet; was darin gesagt wurde, gehört nicht in den neuen Chat
+            self.live = None
+            self.busy_changed.emit(False)
         self.contents = None
         self.allowed_now.clear()
         self.tasks.clear()

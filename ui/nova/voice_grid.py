@@ -459,7 +459,7 @@ class VoiceGrid(QWidget):
         """Nur auswählen: kostet nichts. Gilt ab der nächsten Antwort (und für die aktive Persona)."""
         config = self.ctx.config
         config.set("nova.voice_provider", voice.provider, notify=False)
-        config.set("nova.voice", voice.key)
+        config.set("nova.voice", voice.name if voice.provider == voices.GEMINI else voice.key)  # Gemini wie früher ohne Präfix
         self._update_states()
 
     def play(self, voice: voices.Voice) -> None:

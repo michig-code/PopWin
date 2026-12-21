@@ -22,7 +22,7 @@ from core import ai_providers
 from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
 from core.nova.session import NOVA_KEY
-from core.nova_voice import VOICES
+from core.nova.voice import voices as nova_voices
 from core.paths import DATA_DIR, LOG_DIR, app_shortcut
 from core import diagnostics
 from core import native
@@ -2733,13 +2733,16 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.speak", "Nova antwortet mit Stimme"))
         form.addRow("Wie", self._combo("nova.speak_engine", {
             "live": "Gemini Live: hört und spricht live, wie früher", "tts": "Normales Modell, Antwort wird vorgelesen"}))
-        form.addRow("Stimme", self._combo("nova.voice", {name: f"{name} · {trait}" for name, trait in VOICES.items()}))
+        form.addRow("Stimme", self._combo("nova.voice", nova_voices.choices()))
         form.addRow("Sprechweise", self._line("nova.voice_style"))
         form.addRow("Live-Modell", self._line("nova.live_model"))
         page.note("Die Sprechweise in eigenen Worten, etwa „ruhig und etwas langsamer“. Du kannst Nova auch einfach sagen, "
                   "wie sie klingen soll. Mit Stimme läuft Nova über Gemini Live, getippt wie gesprochen; ohne Stimme über die "
                   "Modelle unten.")
         form = page.group("Sprechen")
+        form.addRow(self._check("nova.ptt", "Taste halten zum Sprechen, auch wenn PopWin nicht vorn ist"))
+        form.addRow("Taste", self._line("nova.ptt_key"))
+        form.addRow(self._check("nova.wake_word", "Auf „Nova“ hören (erkennt das Wort offline, erst danach hört die KI zu)"))
         form.addRow(self._check("nova.listen_auto_stop", "Hört auf, sobald du eine Pause machst"))
         silence = QDoubleSpinBox()
         silence.setRange(0.4, 5.0)
@@ -2814,7 +2817,6 @@ class SettingsWindow(NativeWindow):
     # --- KI-Persönlichkeiten: Nova und eigene, je mit Name, Text, Stimme, Farbe und Symbol ----------------------
     def _persona_group(self, page: Page) -> None:
         from core import nova_brain, taskbar_folders
-        from core.nova_voice import VOICES
         form = page.group("Persönlichkeiten")
         self.persona_active = QComboBox()
         self.persona_active.currentIndexChanged.connect(self._persona_activated)
@@ -2837,8 +2839,8 @@ class SettingsWindow(NativeWindow):
         form.addRow("Farbe", self.persona_color)
         self.persona_voice = QComboBox()
         self.persona_voice.addItem("Wie bisher", "")
-        for voice, sound in VOICES.items():
-            self.persona_voice.addItem(f"{voice} ({sound})", voice)
+        for voice, shown in nova_voices.choices().items():
+            self.persona_voice.addItem(shown, voice)
         form.addRow("Stimme", self.persona_voice)
         self.persona_style = QLineEdit()
         self.persona_style.setPlaceholderText("etwa „ruhig und etwas langsamer“")

@@ -129,3 +129,12 @@ def speaking_voice(nova) -> tuple[str, str] | None:
         if usable(nova, fallback):
             return fallback, DEFAULTS[fallback]
     return None
+
+
+def choices(windows: list[Voice] | None = None) -> dict[str, str]:
+    """Für Auswahllisten: Wert -> Anzeige. Gemini-Stimmen ohne Präfix, wie sie schon immer gespeichert waren."""
+    result = {}
+    for voice in all_voices(windows):
+        value = voice.name if voice.provider == GEMINI else voice.key
+        result[value] = " · ".join(part for part in (PROVIDERS[voice.provider], voice.title, voice.trait) if part)
+    return result

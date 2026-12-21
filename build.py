@@ -232,7 +232,7 @@ PRIVATE_STAGE_SKIP_SUFFIXES = (".py", ".pyc", ".md", ".txt", ".bak")
 # Dev-Dateinamen, die im öffentlichen Paket nie vorkommen dürfen
 DEV_FILE_NAMES = ("dev.qss", "SCHLUESSEL.txt", "next_changes.md", "prompt_nova_artefakte.md", PRIVATE_MARKER)
 # Die einzigen Dateien, die den Dev-Teil ansprechen dürfen (Einhängepunkte, keine Oberfläche)
-DEV_HOOK_FILES = ("core/dev.py", "core/nova_tools.py", "core/nova_controller.py")
+DEV_HOOK_FILES = ("core/dev.py", "core/nova_tools.py", "core/nova/session.py")
 
 
 def pyinstaller(*arguments: str, dist: Path) -> None:
