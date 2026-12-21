@@ -30,7 +30,7 @@ from ui.dock_tools import TOOL_ITEMS, ToolRow
 from ui.drag_switch import DragHover
 from ui.one_player import ONE_STYLES, OnePill
 from ui import sidebar  # [Antigravity]
-from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, glyph_icon, icon_for_target, in_hot_zone, set_prop, themed_menu  # noqa: F401
+from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, blank_icon, glyph_icon, icon_for_target, icon_later, in_hot_zone, set_prop, themed_menu  # noqa: F401
 from ui.calendar_panel import OpensCalendar
 
 
@@ -2967,7 +2967,7 @@ class Dock(BarWindow):
             button = FolderButton(self, key, folder) if folder is not None else TaskButton(self, key)
             button.setIconSize(QSize(size, size))
             if folder is None:
-                button.setIcon(self._icon(group))
+                button.setIcon(self._icon(group, key))
             self._buttons[key] = button
             self.apps.addWidget(button)
             button.show()  # sonst fehlt das Icon noch in der Breitenberechnung und die Leiste zuckt
@@ -3084,26 +3084,44 @@ class Dock(BarWindow):
         grow(0.25)
         animation.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
-    def _icon(self, group: dict) -> QIcon:
+    def _icon(self, group: dict, key: str | None = None) -> QIcon:
         """Wie die Windows-Taskleiste: angeheftet das Icon der Verknüpfung, sonst das der App-Kennung des Fensters,
-        bei Programmen wie javaw.exe das Fenster-Icon und erst danach das Icon der .exe."""
+        bei Programmen wie javaw.exe das Fenster-Icon und erst danach das Icon der .exe.
+        Mit `key` wartet die Taskbar nie auf Windows: Ein noch unbekanntes Icon holt der Icon-Thread, bis dahin steht
+        ein durchsichtiger Platzhalter da (ein Icon brauchte im Hauptthread bis zu 0,5 s, die Leiste stand so lange)."""
+        load = (lambda target: self._later_icon(target, group, key)) if key is not None else icon_for_target
         if group.get("icon"):
-            return icon_for_target(group["icon"])
+            icon = load(group["icon"])
+            return blank_icon() if icon is None else icon
         target = group["target"]
         windows = group["windows"]
         if group.get("pinned") or not windows:
-            return self._first_icon(lambda: icon_for_target(target) if target else QIcon(), lambda: self._window_icon(windows))
+            return self._first_icon(lambda: load(target) if target else QIcon(), lambda: self._window_icon(windows))
         aumid = next((w.aumid for w in windows if w.aumid), "")
         exe = windows[0].exe
-        steps = [lambda: icon_for_target(f"shell:AppsFolder\\{aumid}") if aumid else QIcon()]
+        steps = [lambda: load(f"shell:AppsFolder\\{aumid}") if aumid else QIcon()]
         if win_api.is_host_exe(exe) or (exe and win_api.has_generic_icon(exe)):
             steps.append(lambda: self._window_icon(windows))
-        steps += [lambda: icon_for_target(target) if target else QIcon(), lambda: self._window_icon(windows)]
+        steps += [lambda: load(target) if target else QIcon(), lambda: self._window_icon(windows)]
         return self._first_icon(*steps)
+
+    def _later_icon(self, target: str, group: dict, key: str) -> QIcon | None:
+        """Bekanntes Icon sofort, sonst None; sobald Windows es geliefert hat, bekommt der Knopf sein Icon neu."""
+        return icon_later(target, lambda _icon: self._icon_arrived(key, group))
+
+    def _icon_arrived(self, key: str, group: dict) -> None:
+        if not shiboken6.isValid(self):
+            return
+        button = self._buttons.get(key)
+        if button is None or not shiboken6.isValid(button) or isinstance(button, FolderButton):
+            return
+        button.setIcon(self._icon(group, key))
 
     def _first_icon(self, *steps) -> QIcon:
         for step in steps:
             icon = step()
+            if icon is None:  # lädt noch: nicht schon zum nächsten Schritt springen, das Icon würde gleich wechseln
+                return blank_icon()
             if not icon.isNull():
                 return icon
         color = "#FFFFFF" if self.ctx.theme.mode == "dark" else "#202020"

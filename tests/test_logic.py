@@ -3721,6 +3721,29 @@ class TaskbarIcons(unittest.TestCase):
         self.assertIs(icon, self.marker)
         from_window.assert_not_called()
 
+    def test_unknown_icon_never_waits_for_windows(self):
+        """Das Icon holt der Icon-Thread; die Taskbar zeigt bis dahin einen Platzhalter statt eines falschen Icons."""
+        from ui.taskbar import TaskButton
+        window = win_api.WindowInfo(1, "Rechner", r"C:\Apps\CalculatorApp.exe", 4, aumid="Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
+        group = {"target": window.exe, "name": "", "windows": [window]}
+        pixmap = QPixmap(8, 8)
+        pixmap.fill(QColor("red"))
+        marker = QIcon(pixmap)
+        requests = []
+        with unittest.mock.patch("ui.taskbar.icon_later", side_effect=lambda target, use: requests.append((target, use))), \
+                unittest.mock.patch("ui.taskbar.icon_for_target") as waits, \
+                unittest.mock.patch.object(Dock, "_window_icon", return_value=marker) as from_window:
+            icon = self.dock._icon(group, "rechner")
+        waits.assert_not_called()
+        from_window.assert_not_called()  # kein Zwischen-Icon, das gleich wieder wechselt
+        self.assertEqual([target for target, _use in requests], ["shell:AppsFolder\\" + window.aumid])
+        self.assertFalse(icon.isNull())
+        button = TaskButton(self.dock, "rechner")
+        self.dock._buttons["rechner"] = button
+        with unittest.mock.patch("ui.taskbar.icon_later", return_value=marker):
+            requests[0][1](marker)  # Windows hat geliefert
+        self.assertEqual(button.icon().cacheKey(), marker.cacheKey())
+
     def test_nothing_found_gives_the_app_glyph(self):
         window = win_api.WindowInfo(1, "?", "", 4)
         icon, _ = self.resolve({"target": "", "name": "", "windows": [window]}, "never")
@@ -11256,6 +11279,37 @@ class FreezeWatchTest(unittest.TestCase):
             stop.set()
         self.assertIn("Rechner: tests/test_logic.py", text)
         self.assertNotIn("Wartet", text)
+
+    def test_freeze_cause_tells_own_work_from_waiting(self):
+        from core.diagnostics import freeze_cause
+        names = {2: "PopWin-Icons"}
+        before = {1: 0.0, 2: 0.0, 3: 0.0}
+        # Hauptthread rechnete fast die ganze Zeit selbst: Zeichnen in Qt oder Windows
+        verdict, detail = freeze_cause(300, before, {1: 0.28, 2: 0.0, 3: 0.0}, 1, names)
+        self.assertEqual(verdict, "Hauptthread rechnet selbst")
+        self.assertIn("Hauptthread 280 ms", detail)
+        # Hauptthread stand, der Icon-Thread rechnete: Er hielt den Python-Lock
+        verdict, detail = freeze_cause(300, before, {1: 0.01, 2: 0.25, 3: 0.0}, 1, names)
+        self.assertEqual(verdict, "wartet auf PopWin-Icons (Python-Lock)")
+        self.assertIn("PopWin-Icons 250 ms", detail)
+        # ein Thread, der erst während des Hängers losging, zählt ganz
+        verdict, _detail = freeze_cause(300, {1: 0.0}, {1: 0.0, 2: 0.2}, 1, names)
+        self.assertEqual(verdict, "wartet auf PopWin-Icons (Python-Lock)")
+        # niemand rechnete, ein Thread ohne Python-Namen erscheint mit Kennung
+        verdict, detail = freeze_cause(300, before, {1: 0.01, 2: 0.0, 3: 0.05}, 1, names)
+        self.assertEqual(verdict, "wartet auf Windows oder eine andere App")
+        self.assertIn("Thread 3 50 ms", detail)
+        self.assertEqual(freeze_cause(300, {}, {1: 0.1}, 1, names), ("", ""))
+
+    def test_report_names_the_usual_cause(self):
+        from core.diagnostics import FreezeWatch
+        watch = FreezeWatch(ROOT_PATH)
+        watch.stop()
+        watch.record("main.py:1062 main", 200, verdict="wartet auf PopWin-Status", detail="Rechenzeit: …")
+        watch.record("main.py:1062 main", 300, verdict="wartet auf PopWin-Status", detail="Rechenzeit: …")
+        watch.record("main.py:1062 main", 150, verdict="Hauptthread rechnet selbst", detail="Rechenzeit: …")
+        self.assertEqual(watch.report(), ["3× bis 300 ms (zusammen 650 ms): main.py:1062 main "
+                                          "[meist: wartet auf PopWin-Status, 2×]"])
 
 
 class BuildSync(unittest.TestCase):

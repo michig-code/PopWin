@@ -103,6 +103,7 @@ TASKBAR_GUARD_CALM_TICKS = 4
 TASKBAR_GUARD_GAME_MS = 2000  # ein Vollbild-Spiel liegt ohnehin darüber
 GC_SETTLE_MS = 25_000  # wenn der Start durch ist, siehe core/main_thread_gc.settle
 ERROR_ALREADY_EXISTS = 183
+GIL_SWITCH_S = 0.001  # siehe create_application
 
 
 class PopWinApp(QObject):
@@ -997,6 +998,10 @@ def apply_ui_scale(environ=os.environ, scale: int | None = None) -> None:
 
 def create_application(argv: list[str]) -> QApplication:
     apply_ui_scale()
+    # Jeder Windows-Aufruf über ctypes und jeder Sprung von Qt nach Python gibt den Python-Lock (GIL) kurz ab. Rechnet
+    # gerade ein Hintergrund-Thread, bekam der Hauptthread ihn erst nach bis zu 5 ms zurück, bei Hunderten solcher
+    # Sprünge pro Durchlauf stand die Oberfläche so ganze Zehntelsekunden. 1 ms holt ihn fünfmal schneller zurück.
+    sys.setswitchinterval(GIL_SWITCH_S)
     app = QApplication(argv)
     app.setApplicationName("PopWin")
     app.setQuitOnLastWindowClosed(False)

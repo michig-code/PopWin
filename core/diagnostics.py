@@ -229,10 +229,14 @@ __all__ = ["SESSION_MARK", "DiagnosticHub", "sanitize", "parse_lines", "sessions
 FREEZE_TICK = 0.05  # so oft meldet sich der UI-Thread
 FREEZE_LIMIT = 0.12  # länger still: Tasten und Mausklicks warten spürbar
 FREEZE_DEPTH = 6
+CPU_EVERY = 5  # alle so viele Takte ohne Hänger misst die Wache die Rechenzeit der Threads neu (Ausgangsstand)
 FREEZE_OTHERS_MS = 250  # ab so langen Hängern steht im Log auch, was die anderen Threads gerade tun
 FREEZE_OTHERS_GAP = 30.0  # Sekunden zwischen zwei solchen Zeilen
 # Wer hier wartet, hält die Oberfläche nicht auf
 IDLE_FILES = ("threading.py", "queue.py", "selectors.py", "socket.py", "ssl.py", "subprocess.py")
+CPU_SHOWN_MS = 20  # wer während eines Hängers weniger Rechenzeit hatte, fehlt in der Aufstellung
+SELF_BUSY = 0.6  # so viel der Hängerzeit hat der Hauptthread selbst gerechnet: Er war es selbst
+OTHER_BUSY = 0.5  # so viel rechnete ein anderer Thread, während der Hauptthread wartete
 
 
 def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
@@ -264,6 +268,39 @@ def busy_threads(frames: dict, root: str, skip: set[int], names: dict[int, str])
     return "; ".join(sorted(parts))
 
 
+def thread_cpu() -> dict[int, float]:
+    """Rechenzeit (Sekunden) jedes Threads dieses Prozesses nach Windows-Thread-Kennung, auch der ohne Python
+    (Qt, Rust, COM). Leer, wenn Windows sie nicht verrät."""
+    try:
+        import psutil
+        return {thread.id: thread.user_time + thread.system_time for thread in psutil.Process().threads()}
+    except Exception:  # psutil fehlt oder der Prozess darf sich selbst nicht lesen
+        return {}
+
+
+def freeze_cause(ms: float, before: dict[int, float], after: dict[int, float], main: int,
+                 names: dict[int, str]) -> tuple[str, str]:
+    """Wer während eines Hängers gerechnet hat: (kurzes Urteil, Aufstellung). Rechnet der Hauptthread selbst fast
+    die ganze Zeit, hält ihn eigene Arbeit auf (Zeichnen in Qt, Windows, Python). Rechnet er kaum, aber ein anderer
+    Thread viel, wartet er auf den Python-Lock (GIL). Rechnet keiner, wartet er auf Windows oder eine andere App.
+    `before` stammt von kurz vor dem Hänger, `after` von seinem Ende."""
+    if not before or not after or ms <= 0:
+        return "", ""
+    used = {ident: (after[ident] - before.get(ident, 0.0)) * 1000 for ident in after}  # neu: alles seit dem Start
+    own = used.get(main, 0.0)
+    others = sorted(((spent, ident) for ident, spent in used.items() if ident != main and spent >= CPU_SHOWN_MS),
+                    reverse=True)
+    parts = [f"Hauptthread {round(own)} ms"] + [f"{names.get(ident, f'Thread {ident}')} {round(spent)} ms"
+                                                for spent, ident in others[:4]]
+    if own >= SELF_BUSY * ms:
+        verdict = "Hauptthread rechnet selbst"
+    elif others and others[0][0] >= OTHER_BUSY * ms:
+        verdict = f"wartet auf {names.get(others[0][1], f'Thread {others[0][1]}')} (Python-Lock)"
+    else:
+        verdict = "wartet auf Windows oder eine andere App"
+    return verdict, "Rechenzeit: " + ", ".join(parts)
+
+
 class FreezeWatch(QObject):
     """Merkt, wenn der UI-Thread länger als FREEZE_LIMIT nicht drankommt, und wo er gerade steckt. Ein Hintergrund-
     Thread liest dafür den Python-Stapel des UI-Threads; gesammelt je Stelle mit Anzahl und längster Dauer."""
@@ -276,6 +313,9 @@ class FreezeWatch(QObject):
         self.spots: dict[str, list[float]] = {}  # Stelle -> [Anzahl, längste ms, Summe ms]
         self._beat = time.monotonic()
         self._main = threading.get_ident()
+        self._main_native = threading.get_native_id()
+        self.causes: dict[str, dict[str, int]] = {}  # Stelle -> Urteil -> Anzahl
+        self._cpu: dict[int, float] = {}
         self._others = ""
         self._others_logged = 0.0
         self._running = True
@@ -308,11 +348,13 @@ class FreezeWatch(QObject):
     def _watch(self) -> None:
         seen: dict[str, int] = {}
         frozen_since = None
+        tick = 0
         while self._running:
             time.sleep(FREEZE_TICK)
             if not self._awake.is_set():
                 frozen_since, seen = None, {}
                 self._awake.wait()
+                self._cpu = {}  # nach der Pause neu messen, sonst zählte die ganze Spielzeit mit
                 continue
             beat = self._beat
             gap = time.monotonic() - beat
@@ -331,8 +373,15 @@ class FreezeWatch(QObject):
                     seen[spot] = seen.get(spot, 0) + 1
                 self._longest = gap
             elif frozen_since is not None and seen:
-                self.record(max(seen, key=seen.get), getattr(self, "_longest", gap) * 1000, self._others)
+                ms = getattr(self, "_longest", gap) * 1000
+                verdict, detail = self._cause(ms)
+                self.record(max(seen, key=seen.get), ms, self._others, verdict, detail)
                 frozen_since, seen = None, {}
+                self._cpu, tick = thread_cpu(), 0
+            elif frozen_since is None:
+                tick += 1
+                if tick >= CPU_EVERY or not self._cpu:
+                    self._cpu, tick = thread_cpu(), 0
 
     def _busy_others(self, frames: dict) -> str:
         try:
@@ -342,19 +391,42 @@ class FreezeWatch(QObject):
         except Exception:  # die Wache selbst darf nie stolpern
             return ""
 
-    def record(self, spot: str, ms: float, others: str = "") -> None:
+    def _cause(self, ms: float) -> tuple[str, str]:
+        """Urteil über den gerade beendeten Hänger. Der Ausgangsstand ist von vor dem Hänger: Hält ein anderer Thread
+        den Python-Lock fest, kommt auch die Wache erst nach dem Hänger wieder dran."""
+        try:
+            import threading
+            names = {thread.native_id: thread.name for thread in threading.enumerate() if thread.native_id}
+            return freeze_cause(ms, self._cpu, thread_cpu(), self._main_native, names)
+        except Exception:  # die Wache selbst darf nie stolpern
+            return "", ""
+
+    def record(self, spot: str, ms: float, others: str = "", verdict: str = "", detail: str = "") -> None:
         entry = self.spots.setdefault(spot, [0, 0.0, 0.0])
         entry[0] += 1
         entry[1] = max(entry[1], ms)
         entry[2] += ms
+        if verdict:
+            causes = self.causes.setdefault(spot, {})
+            causes[verdict] = causes.get(verdict, 0) + 1
         if entry[0] == 1 or entry[0] % 25 == 0:
-            log.warning("Oberfläche hing %d ms (%d. Mal) in %s", ms, entry[0], spot)
+            log.warning("Oberfläche hing %d ms (%d. Mal) in %s%s", ms, entry[0], spot,
+                        f" ({verdict}; {detail})" if verdict else "")
         now = time.monotonic()
-        if others and ms >= FREEZE_OTHERS_MS and now - self._others_logged >= FREEZE_OTHERS_GAP:
+        if (others or detail) and ms >= FREEZE_OTHERS_MS and now - self._others_logged >= FREEZE_OTHERS_GAP:
             self._others_logged = now
-            log.warning("Während des Hängers (%d ms in %s) liefen: %s", ms, spot, others)
+            log.warning("Während des Hängers (%d ms in %s) liefen: %s%s", ms, spot, others or "nur wartende Threads",
+                        f" ({verdict}; {detail})" if verdict else "")
 
     def report(self, limit: int = 10) -> list[str]:
+        """Die teuersten Stellen; dahinter, was dort meistens los war (siehe freeze_cause)."""
         ranked = sorted(self.spots.items(), key=lambda item: item[1][2], reverse=True)[:limit]
-        return [f"{int(count)}× bis {int(longest)} ms (zusammen {int(total)} ms): {spot}"
-                for spot, (count, longest, total) in ranked]
+        lines = []
+        for spot, (count, longest, total) in ranked:
+            causes = self.causes.get(spot)
+            why = ""
+            if causes:
+                verdict, times = max(causes.items(), key=lambda item: item[1])
+                why = f" [meist: {verdict}, {times}×]"
+            lines.append(f"{int(count)}× bis {int(longest)} ms (zusammen {int(total)} ms): {spot}{why}")
+        return lines
