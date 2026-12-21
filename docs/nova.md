@@ -4,9 +4,10 @@ Nova sitzt im Seitenpanel am Bildschirmrand und gleitet wie gewohnt herein. Seit
 plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Dateiänderung als Diff.
 
 ## Das Panel
-- **Oben** der große Orb in der Farbe der aktiven Persona. Er wabert mit der Stimme und zeigt, ob Nova bereit ist,
+- **Oben** eine schmale Zeile mit dem Orb in der Farbe der aktiven Persona. Er wabert mit der Stimme und zeigt, ob Nova bereit ist,
   nachdenkt, arbeitet, pausiert, zuhört oder spricht.
-- **Links** die Seitenleiste: 💬 Chat, 🕘 Verlauf, 🧠 Gedächtnis, 🔧 Werkzeuge und Rechte, 🎭 Personas und Look.
+- **Links** die Seitenleiste, die du mit dem Menü (☰) oben links ein- und ausklappst: 💬 Chat, 🕘 Verlauf, 🧠 Gedächtnis,
+  🔧 Werkzeuge und Rechte, 🎭 Personas und Look. Eingeklappt bekommt der Chat den ganzen Platz.
 - **Unten** die Statusleiste: Modell, Mikrofon, Freigabe-Modus, Kosten heute und, solange Nova arbeitet, **STOPP**.
 
 ## Arbeitsweise
@@ -32,7 +33,8 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
 - **Weckwort „Nova“:** erkennt ein kleines Offline-Modell ohne Tokens; erst danach hört die KI zu. Das Modell lädt PopWin
   beim Einschalten nach deiner Zustimmung.
 - **Live-Gespräch:** flüssiges Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
-  wo es keinen gibt, Gemini Live.
+  wo es keinen gibt, Gemini Live. Schaltest du „Nach der Antwort weiter zuhören“ aus, endet das Gespräch nach Novas
+  Antwort.
 - **Vorlesen:** Alle Stimmen aller Anbieter sind wählbar (Gemini, OpenAI, Grok und die Windows-Stimmen), egal welcher
   Anbieter antwortet. Nach der Einrichtung nimmt Nova einmal eine kurze Hörprobe jeder Stimme auf; danach kostet das
   Anhören im Stimmen-Raster nichts mehr.
