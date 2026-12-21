@@ -252,3 +252,7 @@ class Agent:
         if change is not None and result.get("ok"):
             self.emit("change", {"step": step_id, "change": change.id, "asked": asked})
         return result
+
+    def use_tool(self, call: Call) -> dict:
+        """Ein einzelnes Werkzeug mit Freigabe und Schritt-Karte, etwa für das Live-Gespräch (eigene Schleife)."""
+        return self._use(call)
