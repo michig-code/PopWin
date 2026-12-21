@@ -229,6 +229,10 @@ __all__ = ["SESSION_MARK", "DiagnosticHub", "sanitize", "parse_lines", "sessions
 FREEZE_TICK = 0.05  # so oft meldet sich der UI-Thread
 FREEZE_LIMIT = 0.12  # länger still: Tasten und Mausklicks warten spürbar
 FREEZE_DEPTH = 6
+FREEZE_OTHERS_MS = 250  # ab so langen Hängern steht im Log auch, was die anderen Threads gerade tun
+FREEZE_OTHERS_GAP = 30.0  # Sekunden zwischen zwei solchen Zeilen
+# Wer hier wartet, hält die Oberfläche nicht auf
+IDLE_FILES = ("threading.py", "queue.py", "selectors.py", "socket.py", "ssl.py", "subprocess.py")
 
 
 def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
@@ -243,6 +247,23 @@ def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
     return " ‹ ".join(parts) or "Qt/Windows (ohne Python-Code)"
 
 
+def busy_threads(frames: dict, root: str, skip: set[int], names: dict[int, str]) -> str:
+    """Welche anderen Threads gerade etwas tun (nicht nur warten). Hält einer davon lange den Python-Lock (GIL),
+    steht die Oberfläche still, und ihr eigener Stapel zeigt nur zufällig die Stelle, an der sie gerade war."""
+    parts = []
+    for ident, frame in frames.items():
+        if ident in skip or frame is None:
+            continue
+        inner = frame.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+        if inner in IDLE_FILES:
+            continue
+        spot = freeze_spot(frame, root, 3)
+        if spot.startswith("Qt/Windows"):
+            spot = f"{inner}:{frame.f_lineno} {frame.f_code.co_name}"  # fremdes Paket, z. B. psutil oder comtypes
+        parts.append(f"{names.get(ident, ident)}: {spot}")
+    return "; ".join(sorted(parts))
+
+
 class FreezeWatch(QObject):
     """Merkt, wenn der UI-Thread länger als FREEZE_LIMIT nicht drankommt, und wo er gerade steckt. Ein Hintergrund-
     Thread liest dafür den Python-Stapel des UI-Threads; gesammelt je Stelle mit Anzahl und längster Dauer."""
@@ -255,6 +276,8 @@ class FreezeWatch(QObject):
         self.spots: dict[str, list[float]] = {}  # Stelle -> [Anzahl, längste ms, Summe ms]
         self._beat = time.monotonic()
         self._main = threading.get_ident()
+        self._others = ""
+        self._others_logged = 0.0
         self._running = True
         self._awake = threading.Event()
         self._awake.set()
@@ -296,7 +319,9 @@ class FreezeWatch(QObject):
             if gap > FREEZE_LIMIT:
                 if frozen_since != beat:  # neuer Hänger
                     frozen_since = beat
-                    frame = sys._current_frames().get(self._main)
+                    frames = sys._current_frames()
+                    frame = frames.get(self._main)
+                    self._others = self._busy_others(frames)
                     seen = {}
                     spot = freeze_spot(frame, self.root)
                     seen[spot] = seen.get(spot, 0) + 1
@@ -306,16 +331,28 @@ class FreezeWatch(QObject):
                     seen[spot] = seen.get(spot, 0) + 1
                 self._longest = gap
             elif frozen_since is not None and seen:
-                self.record(max(seen, key=seen.get), getattr(self, "_longest", gap) * 1000)
+                self.record(max(seen, key=seen.get), getattr(self, "_longest", gap) * 1000, self._others)
                 frozen_since, seen = None, {}
 
-    def record(self, spot: str, ms: float) -> None:
+    def _busy_others(self, frames: dict) -> str:
+        try:
+            import threading
+            names = {thread.ident: thread.name for thread in threading.enumerate()}
+            return busy_threads(frames, self.root, {self._main, threading.get_ident()}, names)
+        except Exception:  # die Wache selbst darf nie stolpern
+            return ""
+
+    def record(self, spot: str, ms: float, others: str = "") -> None:
         entry = self.spots.setdefault(spot, [0, 0.0, 0.0])
         entry[0] += 1
         entry[1] = max(entry[1], ms)
         entry[2] += ms
         if entry[0] == 1 or entry[0] % 25 == 0:
             log.warning("Oberfläche hing %d ms (%d. Mal) in %s", ms, entry[0], spot)
+        now = time.monotonic()
+        if others and ms >= FREEZE_OTHERS_MS and now - self._others_logged >= FREEZE_OTHERS_GAP:
+            self._others_logged = now
+            log.warning("Während des Hängers (%d ms in %s) liefen: %s", ms, spot, others)
 
     def report(self, limit: int = 10) -> list[str]:
         ranked = sorted(self.spots.items(), key=lambda item: item[1][2], reverse=True)[:limit]

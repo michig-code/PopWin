@@ -4,8 +4,9 @@ from __future__ import annotations
 from datetime import datetime
 from itertools import groupby
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
+import shiboken6
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from core import quick_settings, win_api
@@ -45,12 +46,12 @@ class NoticeCard(QWidget):
         box.addLayout(head)
         if notice.body:
             box.addWidget(plain_label(notice.body, "Muted"))
-        picture = panel.picture(notice.image)
-        if picture is not None:
+        if notice.image:
             image = QLabel()
-            image.setPixmap(picture)
+            image.hide()  # bis das Bild da ist; ohne Bild bleibt die Karte so klein wie vorher
             box.addSpacing(4)
             box.addWidget(image)
+            panel.picture_later(notice.image, image)
 
     def mouseReleaseEvent(self, event) -> None:
         self.panel.dismiss()
@@ -61,6 +62,8 @@ class NotificationPanel(PopupPanel):
     def __init__(self, ctx):
         super().__init__(ctx)
         self._pictures: dict[tuple, QPixmap | None] = {}
+        self._picture_queue: list[tuple[str, QLabel]] = []
+        self._picture_pending = False
         header = QHBoxLayout()
         header.addWidget(QLabel("Benachrichtigungen", objectName="PanelTitle"))
         self.count = QLabel(objectName="Muted")
@@ -118,21 +121,60 @@ class NotificationPanel(PopupPanel):
         if self.isVisible():
             self.rebuild()
 
+    def _picture_key(self, path: str) -> tuple:
+        return path, self.ctx.config.get("notifications.width") - CARD_MARGIN, self.devicePixelRatioF()
+
     def picture(self, path: str) -> QPixmap | None:
-        """Passt in die Breite der Karte. Das Ergebnis bleibt gemerkt: Große Bilder zu laden dauert spürbar."""
+        """Passt in die Breite der Karte. Das Ergebnis bleibt gemerkt: Große Bilder zu laden dauert spürbar.
+        Gelesen wird gleich in der kleinen Größe, ein Foto mit 4000 px muss so nicht erst ganz entpackt werden."""
         if not path:
             return None
-        width = self.ctx.config.get("notifications.width") - CARD_MARGIN
-        ratio = self.devicePixelRatioF()
-        key = (path, width, ratio)
+        key = self._picture_key(path)
+        _path, width, ratio = key
         if key not in self._pictures:
-            image = QPixmap(path)
+            reader = QImageReader(path)
+            reader.setAutoTransform(True)
+            size = reader.size()
+            box = QSize(round(width * ratio), round(PICTURE_HEIGHT * ratio))
+            if size.isValid() and (size.width() > box.width() or size.height() > box.height()):
+                reader.setScaledSize(size.scaled(box, Qt.AspectRatioMode.KeepAspectRatio))
+            image = QPixmap.fromImage(reader.read())
             if not image.isNull():
-                image = image.scaled(QSize(round(width * ratio), round(PICTURE_HEIGHT * ratio)),
-                                     Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                if image.width() > box.width() or image.height() > box.height():  # Formate ohne Größenangabe
+                    image = image.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
+                                         Qt.TransformationMode.SmoothTransformation)
                 image.setDevicePixelRatio(ratio)
             self._pictures[key] = None if image.isNull() else image
         return self._pictures[key]
+
+    def picture_later(self, path: str, label: QLabel) -> None:
+        """Das Panel geht sofort auf; Bilder, die noch nicht bekannt sind, kommen eins nach dem anderen nach."""
+        if self._picture_key(path) in self._pictures:  # schon bekannt: gleich zeigen, sonst flackert jedes Neuaufbauen
+            self._show_picture(self.picture(path), label)
+            return
+        self._picture_queue.append((path, label))
+        if not self._picture_pending:
+            self._picture_pending = True
+            QTimer.singleShot(0, self._next_picture)
+
+    @staticmethod
+    def _show_picture(picture: QPixmap | None, label: QLabel) -> None:
+        if picture is not None and shiboken6.isValid(label):
+            label.setPixmap(picture)
+            label.show()
+
+    def _next_picture(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self._picture_pending = False
+        if not self._picture_queue:
+            return
+        path, label = self._picture_queue.pop(0)
+        if shiboken6.isValid(label):
+            self._show_picture(self.picture(path), label)
+        if self._picture_queue:
+            self._picture_pending = True
+            QTimer.singleShot(0, self._next_picture)
 
     def _app_icon(self, notice: Notice, icon: QIcon) -> QIcon:
         if icon.isNull() and notice.logo:
@@ -164,6 +206,7 @@ class NotificationPanel(PopupPanel):
         return row
 
     def rebuild(self) -> None:
+        self._picture_queue.clear()  # die alten Karten verschwinden gleich
         while self.list.count():
             item = self.list.takeAt(0)
             if item.widget():

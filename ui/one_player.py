@@ -1122,6 +1122,9 @@ class PlayerPopup(PopupPanel):
         self._stack_key: tuple = ()
         self._margins = (BOUNCE_ROOM,) * 4  # links, oben, rechts, unten; beim Öffnen reicht das Fenster bis über die Pille
         self._grow_layer: GrowLayer | None = None
+        self._settle_queued = False
+        self._own_sizes: set[tuple[int, int]] = set()  # Größen, die PopWin dem Fenster zuletzt selbst gegeben hat
+        self._watched_handle = None
 
     def native_backdrop(self) -> bool:
         return False  # die Karten malen ihren Hintergrund selbst, ein Windows-Blur gäbe ein eckiges Rechteck dahinter
@@ -1161,7 +1164,10 @@ class PlayerPopup(PopupPanel):
                 self.cards.append(card)
         for card, session in zip(self.cards, ordered):
             card.set_session(session)
-        self.adjustSize()
+        if self.is_open() and self._grow_layer is None:
+            self._settle()  # offen: neue oder weggefallene Karten wachsen zur Seite weg von der Leiste, nicht über sie
+        else:
+            self.adjustSize()
         if not self.isVisible():
             self.layout().activate()  # Größen der Karten festlegen, damit prepare die richtige Größe kennt
             for card in self.cards:
@@ -1224,6 +1230,8 @@ class PlayerPopup(PopupPanel):
             layer.deleteLater()
         if self.panel.graphicsEffect() is not None and getattr(self, "_grow_layer", None) is None:
             self.panel.setGraphicsEffect(None)  # während die Karte wächst, bleiben die echten Karten unsichtbar
+        if layer is not None:
+            self._queue_settle()
 
     def open_at(self, anchor: QWidget) -> None:
         if not self.sessions:
@@ -1239,6 +1247,7 @@ class PlayerPopup(PopupPanel):
         self._finish_swap()
         self._end_layer()
         self._closing = False  # wieder geöffnet, während sie noch zuging
+        self._own_sizes = set()
         self._set_margins((BOUNCE_ROOM,) * 4)
         self._anchor = anchor  # vor rebuild: die Leiste bestimmt, auf welcher Seite die hinteren Karten stehen
         self.rebuild()
@@ -1270,7 +1279,7 @@ class PlayerPopup(PopupPanel):
         front = self.cards[0]
         card = QRect(front.mapTo(self, QPoint(0, 0)), front.size())
         stack = self._card_rect().toRect()
-        pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+        pill = self._pill_global(anchor)
         room = anchor.screen().availableGeometry()
         x, y = self.x(), self.y()
         # Die große Karte steht genau dort, wo die Pille ist, und ragt von dort über die Leiste hinaus.
@@ -1309,12 +1318,73 @@ class PlayerPopup(PopupPanel):
     def _reach_over(self, anchor: QWidget) -> None:
         """Fenster so vergrößern, dass es die Pille mit abdeckt; die Karten bleiben dabei genau an ihrem Platz."""
         own = self.geometry()
-        pill = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+        pill = self._pill_global(anchor)
         both = own.united(pill)
         left, top, right, bottom = self._margins
         self._set_margins((left + own.left() - both.left(), top + own.top() - both.top(),
                            right + both.right() - own.right(), bottom + both.bottom() - own.bottom()))
+        self._own_sizes.add((both.width(), both.height()))
         self.setGeometry(both)
+
+    @staticmethod
+    def _pill_global(anchor: QWidget) -> QRect:
+        """Platz der Pille auf dem Bildschirm, so wie er bei ruhender Leiste ist. Fährt die Leiste gerade ein (etwa
+        beim Öffnen per Hover über eine ausgeblendete Leiste), stünde die Karte sonst um den Rest der Fahrt zu tief."""
+        bar = anchor.window()
+        offset = round(getattr(bar, "slide_offset", 0) / max(anchor.devicePixelRatio(), 1.0))
+        shift = QPoint(offset, 0) if getattr(bar, "edge", "bottom") in ("left", "right") else QPoint(0, offset)
+        return QRect(anchor.mapToGlobal(QPoint(0, 0)) - shift, anchor.size())
+
+    def _queue_settle(self) -> None:
+        if not self._settle_queued:
+            self._settle_queued = True
+            QTimer.singleShot(0, self._settle)
+
+    def _settle(self) -> None:
+        """Offene Karte neu an die Pille setzen und das Fenster genau so groß wie die Karten machen. Wechselt Windows
+        das Fenster auf einen Bildschirm mit anderer Skalierung, ändert es dessen Größe; ohne das stünde die Karte dann
+        zu tief (über den Bildschirmrand hinaus) oder eine hintere Karte würde mit dem freien Platz größer."""
+        self._settle_queued = False
+        anchor = getattr(self, "_anchor", None)
+        if (anchor is None or not shiboken6.isValid(anchor) or not self.is_open() or not self.cards
+                or self._grow_layer is not None or getattr(self, "_swap_layer", None) is not None):
+            return  # während einer Animation stimmen deren Bilder nur mit der alten Größe; danach kommt _settle erneut
+        edge = getattr(anchor.window(), "edge", "bottom")
+        self.layout().activate()
+        if self.size() == self.sizeHint() and self._at_pill(anchor, edge):
+            return  # steht schon richtig; kein Umbau, der kurz flackern könnte
+        self._set_margins((BOUNCE_ROOM,) * 4)
+        self.layout().activate()
+        hint = self.sizeHint()
+        self._own_sizes = {(hint.width(), hint.height())}
+        self.resize(hint)
+        self._center_on(anchor, edge)
+        self._reach_over(anchor)
+
+    def _at_pill(self, anchor: QWidget, edge: str) -> bool:
+        """Schließt die große Karte an der Leistenseite genau mit der Pille ab?"""
+        front = self.cards[0]
+        card = QRect(front.mapToGlobal(QPoint(0, 0)), front.size())
+        pill = self._pill_global(anchor)
+        return {"left": card.left() == pill.left(), "right": card.right() == pill.right(),
+                "top": card.top() == pill.top()}.get(edge, card.bottom() == pill.bottom())
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        handle = self.windowHandle()
+        if handle is not None and handle is not self._watched_handle:
+            self._watched_handle = handle
+            handle.screenChanged.connect(self._screen_changed)
+
+    def _screen_changed(self, _screen) -> None:
+        self._queue_settle()
+        QTimer.singleShot(150, self._queue_settle)  # Windows passt die Größe für die neue Skalierung teils erst danach an
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        size = (event.size().width(), event.size().height())
+        if self.is_open() and self._own_sizes and size not in self._own_sizes:
+            self._queue_settle()  # Windows (andere Skalierung) oder Qt hat die Größe geändert, nicht PopWin
 
     def _start_layer(self) -> None:
         """Teile von Pille und Karte aufnehmen; bis zum Ende der Animation zeigt nur die Ebene etwas."""
@@ -1390,7 +1460,7 @@ class PlayerPopup(PopupPanel):
         if anchor is None:
             full = self._card_rect()
             return QRectF(full.center().x() - 40, full.bottom() - 30, 80, 30)
-        rect = QRectF(QPointF(self.mapFromGlobal(anchor.mapToGlobal(QPoint(0, 0)))), QSizeF(anchor.size()))
+        rect = QRectF(QPointF(self.mapFromGlobal(self._pill_global(anchor).topLeft())), QSizeF(anchor.size()))
         home = anchor.home_width() if isinstance(anchor, OnePill) else anchor.width()
         if home < rect.width():  # ihr Platz ist für die Karte verbreitert; die Pille selbst steht mittig darin
             rect = QRectF(rect.center().x() - home / 2, rect.top(), home, rect.height())
@@ -1428,6 +1498,7 @@ class PlayerPopup(PopupPanel):
                 after()
             elif target >= 1.0:
                 self._end_layer()
+                self._queue_settle()
             return
         base = open_ms if target > self._from else close_ms  # Öffnen etwas länger, damit der Bounce sichtbar bleibt
         animation.setDuration(max(100, round(base * max(0.4, abs(target - self._from)))))
@@ -1439,6 +1510,7 @@ class PlayerPopup(PopupPanel):
             self._after_grow()
         elif self._target >= 1.0:
             self._end_layer()  # offen: ab jetzt die echten Karten
+            self._queue_settle()  # falls Windows die Größe während der Animation geändert hat
 
     def _step(self, t: float) -> None:
         if self._target > self._from:  # öffnen: OutBack, leicht übers Ziel und zurück
