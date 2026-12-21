@@ -1,7 +1,7 @@
 # Persönliches: kommt nie auf GitHub
 config/*
 !config/config_manager.py
-nova/
+/nova/
 _private/
 devtools/
 GEMINI.md
