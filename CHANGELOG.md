@@ -15,6 +15,9 @@
 
 ## 4.8.0
 
+- **Die neue Nova:** Nova arbeitet jetzt wie ein Agent im gewohnten Seitenpanel, im Look von CopilotPlus mit großem Orb, Chat-Blasen und Seitenleiste für Chat, Verlauf, Gedächtnis, Werkzeuge und Personas. Sie plant Aufgaben mit einer Liste, die sie live abhakt, zeigt jeden Schritt als Karte und fragt je nach Modus („Fragen“, „Bearbeiten erlaubt“ oder „Auto“) nach Freigabe. Jede Dateiänderung siehst du als Diff zum Annehmen oder Ablehnen, und „Rückgängig“ holt die alte Fassung zurück. STOPP bricht sofort ab, und bewegst du die Maus, während Nova sie steuert, pausiert sie.
+- **Nova spricht und zeigt:** Halte F9 und sprich, sag „Nova“ zum Wecken (offline erkannt) oder führe ein Live-Gespräch. Zum Vorlesen stehen alle Stimmen aller Anbieter mit Hörproben bereit, und fragst du, wo etwas ist, fliegt eine leuchtende Kugel in der Farbe deiner Persona dorthin.
+- **Einrichtung mit KI-Anbieter:** Wer Nova aktiviert, wählt gleich den KI-Anbieter und trägt seinen API-Key ein, oder überspringt beides für später.
 - **Spiele-Bibliothek:** Alle Spiele von Steam, Epic und GOG in einem eigenen Fenster mit Covern, Suche und „zuletzt gespielt“. Start über das Home-Menü oder die Suche, eigene Spiele lassen sich hinzufügen.
 - **FPS-Overlay:** Zeigt FPS, 1 % Low, Frametime, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft. Gemessen wird mit Intels PresentMon, das PopWin auf Wunsch lädt und einmal freigibt.
 - **Musik-Verlauf:** PopWin merkt sich, welche Songs du gehört hast, mit Statistik für heute, die Woche und den Monat in der Player-Karte und als Widget.

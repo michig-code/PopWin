@@ -34,7 +34,7 @@ Eine anpassbare Desktop-Oberfläche für Windows 10/11 im Stil von Pop!_OS. Rein
 | KI-Aktionen | Findet die Suche nichts, schlägt die KI Aktionen vor. Sie laufen erst nach deinem Ja, mehrere als Aufgabenliste nacheinander |
 | Spracheingabe | Mikrofon-Knopf in der Suche. Die Aufnahme geht zur Erkennung an Google |
 | PopWin Explorer | Über die Suche oder das Ordner-Symbol im Home-Menü |
-| Nova | Knopf in der Taskbar oder Strg + Alt + N, siehe [nova/README.md](nova/README.md) |
+| Nova | Knopf in der Taskbar oder Strg + Alt + N, siehe [docs/nova.md](docs/nova.md) |
 | Sprachen | Einstellungen → Design → Sprache: Deutsch, English, Español, Français oder automatisch wie Windows. Neue Sprache: Datei in `assets/lang`, siehe `core/i18n.py` |
 | Hardware | PopWin erkennt Bluetooth, WLAN, Akku, Mikrofon, Lautsprecher und Kamera und zeigt nur, was vorhanden ist. Abschaltbar unter Einstellungen → Topbar → Dieser PC |
 | Datenschutz | Einstellungen → Datenschutz: was PopWin verschickt, Novas Gedächtnis ein- oder ausschalten und löschen |

@@ -8,7 +8,7 @@
 4. **Vorschau beim Draufbleiben:** Name, Fenster schließen, „Task beenden“, Live-Bild.
 5. **KI-Suche führt Aktionen aus,** immer nach Bestätigung. Bei riskanten Befehlen zählt nur der Klick auf Ja.
 6. **Weiche Animationen für alle Popups,** auch beim Schließen.
-7. **Nova:** siehe [nova/README.md](nova/README.md).
+7. **Nova:** siehe [docs/nova.md](docs/nova.md).
 8. **Explorer-Rechtsklick:** klassisches Menü und Eintrag „Im PopWin Explorer öffnen“, als Schalter unter Kontextmenü.
 9. **PopWin Explorer:** Tabs, geteilte Ansicht, Vorschau, Blitzsuche.
 10. **Angeheftete Apps pro Monitor.**
@@ -47,6 +47,7 @@
 67. **Spiele-Bibliothek:** Steam, Epic, GOG und eigene Spiele, Start über Home-Menü und Suche.
 68. **FPS- und Leistungs-Overlay** mit PresentMon.
 69. **Neue Funktionen nach Updates einzeln wählen.**
+70. **Nova als Agent:** Aufgabenliste live, Schritt-Karten, Freigabe-Modi, Diff mit Rückgängig, STOPP, Hinzeigen, Taste halten, Weckwort, Live-Gespräch und alle Stimmen aller Anbieter (siehe [docs/nova.md](docs/nova.md)).
 
 ## Ideen für später
 

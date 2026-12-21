@@ -59,25 +59,20 @@ Blick behält.
   und Französisch
 
 ## Nova
-Nova sitzt am Bildschirmrand und bleibt offen, solange du arbeitest.
+Nova sitzt im Seitenpanel am Bildschirmrand und arbeitet wie ein Agent: Sie plant eine Aufgabe, hakt sie live ab, zeigt
+jeden Schritt als Karte, fragt nach Freigabe (Fragen, Bearbeiten erlaubt oder Auto) und zeigt jede Dateiänderung als Diff
+mit Annehmen, Ablehnen und Rückgängig. STOPP bricht sofort ab, und bewegst du die Maus, während Nova sie steuert,
+pausiert sie.
 
-- **Live-Gespräch** – mit Stimme läuft Nova über Gemini Live: Das Mikrofon hört nur, solange du sprichst, stoppt bei
-  einer Pause von selbst und zeigt schon beim Reden, was es verstanden hat. Nova antwortet mit Stimme, der Chat zeigt
-  den Text dazu. Ohne Stimme nutzt Nova die normalen Modelle, und das Mikrofon diktiert.
-- **Ihre Stimme** – 30 Stimmen und eine Sprechweise in eigenen Worten, etwa „ruhig und etwas langsamer“. Oder sag Nova
-  einfach, wie sie klingen soll.
-- **Artefakte** – für längere Aufgaben legt Nova ein Artefakt an: eine Aufgabe mit Checkliste und Fälligkeit, eine
-  Notiz, eine Überwachung, die nach Zeitplan etwas prüft, oder ein kleines Werkzeug (ein Python-Skript). Sie stehen in
-  einem eigenen Tab mit Fortschritt, Verlauf und Code, lassen sich auch selbst anlegen und bearbeiten, und findet eine
-  Überwachung etwas Neues, zeigt PopWin einen Hinweis.
-- **Verbindungen** – Nova kann sich mit Diensten wie deinem OVH-Konto verbinden. Die Keys tippst du in PopWin selbst
-  ein, nie in den Chat; sie bleiben im Windows-Anmeldespeicher, und Nova sieht sie nie.
-- **Am PC** – Nova kann auf den Bildschirm schauen, Programme öffnen, Dateien lesen und, wenn du es erlaubst, Maus und
-  Tastatur benutzen. Alles Riskante fragt vorher und zeigt den echten Befehl, nie nur Novas Zusammenfassung.
-  Werkzeuge, die etwas ändern, fragen jedes Mal, und die Nachfrage zeigt immer ihren Code.
+- **Sprache** – Taste halten (F9), Weckwort „Nova“ offline, Live-Gespräch und Vorlesen mit allen Stimmen aller Anbieter.
+- **Hinzeigen** – eine leuchtende Kugel fliegt aus dem Orb zur gesuchten Stelle auf dem Bildschirm.
+- **Personas** – eigene Charaktere mit Stimme und Farbe; der Orb trägt die Farbe der aktiven Persona.
+- **Artefakte und Verbindungen** – Aufgaben, Notizen, Überwachungen und kleine Werkzeuge; Keys für Dienste wie OVH tippst
+  du selbst in PopWin ein, Nova sieht sie nie.
+- **KI-Anbieter** – Gemini, OpenAI, Claude, Grok, Perplexity, Mistral, DeepSeek oder OpenRouter, gewählt bei der
+  Einrichtung. Die Keys liegen im Windows-Anmeldespeicher.
 
-Nova braucht einen kostenlosen [Gemini API-Key](https://aistudio.google.com/apikey). Er liegt im
-Windows-Anmeldespeicher, nicht in einer Einstellungsdatei.
+Mehr dazu in [docs/nova.md](docs/nova.md).
 
 ## Schnellstart
 1. **`PopWin Setup.exe`** aus den [Releases](https://github.com/michig-code/PopWin/releases) laden und starten, oder
