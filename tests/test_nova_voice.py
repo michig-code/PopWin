@@ -487,6 +487,23 @@ class Live(unittest.TestCase):
         self.assertEqual(len(start), len(end))
         self.assertGreater(len(start), 4000)
 
+    def test_xai_voices_from_api(self):
+        from unittest import mock
+        answers = {"/tts/voices": {"voices": [{"voice_id": "eve", "name": "Eve"}, {"voice_id": "nova2", "name": "Nova2"}]},
+                   "/custom-voices?limit=1000": {"voices": [{"voice_id": "ab12cd34", "name": "Claudia"}]}}
+        with mock.patch.object(voices, "_get_json", side_effect=lambda path, key, timeout: answers[path]):
+            found = voices.fetch_xai_voices("k")
+        try:
+            voices.remember_xai(found)
+            self.assertIn("ab12cd34", voices.catalog(voices.XAI))
+            claudia = voices.find("xai:ab12cd34")
+            self.assertEqual(claudia.title, "Claudia")
+            self.assertEqual(voices.parse_voice("ab12cd34", voices.XAI), ("xai", "ab12cd34"))
+            self.assertIn("nova2", voices.catalog(voices.XAI))
+        finally:
+            voices.remember_xai([])
+        self.assertNotIn("ab12cd34", voices.catalog(voices.XAI))
+
     def test_live_models(self):
         self.assertEqual(live.live_models(None)[0], live.LIVE_DEFAULT_MODEL)
         self.assertEqual(live.live_models("gemini-2.0-flash-live-001")[0], live.LIVE_DEFAULT_MODEL)

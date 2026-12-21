@@ -314,6 +314,7 @@ DEFAULTS: dict[str, Any] = {
         "listen_after_answer": True,  # Live-Gespräch: nach Novas Antwort weiter zuhören, sonst endet es danach
         "live_idle_seconds": 10,  # so lange wartet Nova nach ihrer Antwort auf eine neue Frage
         "openai_live_model": "",  # leer: gpt-realtime-2.1 und Rückfälle (core/nova/voice/live.py)
+        "xai_voices": [],  # was xAI zuletzt an Stimmen gemeldet hat (neue und eigene Grok-Stimmen)
         "xai_live_model": "",  # leer: grok-voice-latest
     },
     "ai": {  # welcher KI-Anbieter Suche und Nova antwortet (core/ai_providers.py); die Keys liegen im Anmeldespeicher

@@ -40,6 +40,7 @@ class VoiceHub(QObject):
     mic_changed = Signal(bool)
     wake_changed = Signal(bool)  # hört gerade aufs Weckwort
     wake_model_loaded = Signal(str)  # '' = geladen, sonst die Fehlermeldung
+    xai_voices_loaded = Signal(list)  # was xAI an Stimmen meldet (Hintergrund-Thread -> Hauptthread)
 
     def __init__(self, nova):
         super().__init__(nova)
@@ -64,6 +65,8 @@ class VoiceHub(QObject):
         self.keys.pressed.connect(self.hold_started)
         self.keys.released.connect(self.hold_stopped)
         self.wake_model_loaded.connect(self._model_loaded)
+        self.xai_voices_loaded.connect(self._xai_loaded)
+        voices.remember_xai(self.config.get("nova.xai_voices") or [])
         changed = getattr(self.config, "changed", None)
         if changed is not None:
             changed.connect(self._on_config)
@@ -72,8 +75,28 @@ class VoiceHub(QObject):
     def start(self) -> None:
         self.started = True
         self._apply()
+        self.refresh_xai_voices()
         if sys.platform == "win32" and not self.config.get("first_run", False):
             self.samples.start()  # nach der Ersteinrichtung: fehlende Hörproben im Hintergrund nachholen
+
+    def refresh_xai_voices(self) -> None:
+        """Fragt xAI im Hintergrund nach neuen und eigenen Grok-Stimmen (nur mit Grok-Key)."""
+        key = voices.key_for(self.nova, voices.XAI)
+        if not key:
+            return
+
+        def work() -> None:
+            found = voices.fetch_xai_voices(key)
+            if found:
+                self.xai_voices_loaded.emit(found)
+        threading.Thread(target=work, daemon=True, name="nova-xai-voices").start()
+
+    def _xai_loaded(self, found: list) -> None:
+        voices.remember_xai(found)
+        if found != self.config.get("nova.xai_voices"):
+            self.config.set("nova.xai_voices", found, record=False)
+            if sys.platform == "win32" and not self.config.get("first_run", False):
+                self.samples.start()  # Hörproben auch für die neuen Stimmen
 
     def stop(self) -> None:
         self.started = False

@@ -5,7 +5,9 @@ Windows-Stimmen laufen offline und kosten nichts; ihre Namen enthalten selbst Do
 """
 from __future__ import annotations
 
+import json
 import sys
+import urllib.request
 from dataclasses import dataclass
 
 GEMINI, OPENAI, XAI, WINDOWS = "gemini", "openai", "xai", "windows"
@@ -32,6 +34,12 @@ OPENAI_LIVE_VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo
 XAI_VOICES = {name: "" for name in (
     "eve", "ara", "leo", "rex", "sal", "carina", "zagan", "helix", "orion", "luna", "iris", "altair", "zenith", "perseus",
     "helios", "lux", "kepler", "rigel", "cosmo", "celeste", "ursa", "sirius", "lumen", "castor", "naksh", "atlas")}
+# Was xAI live meldet (GET /v1/tts/voices und /v1/custom-voices): neue Stimmen und eigene, geklonte Stimmen.
+# Id -> Anzeigename; gespeichert in nova.xai_voices, geladen beim Start.
+XAI_EXTRA: dict[str, str] = {}
+XAI_API = ("https://api.grok.com/v1", "https://api.x.ai/v1")
+CUSTOM_TRAIT = "Eigene Stimme"
+
 DEFAULTS = {GEMINI: "Zephyr", OPENAI: "marin", XAI: "eve", WINDOWS: "auto"}
 
 
@@ -78,7 +86,45 @@ def chosen(settings: dict) -> tuple[str, str]:
 
 
 def catalog(provider: str) -> dict[str, str]:
-    return {GEMINI: GEMINI_VOICES, OPENAI: OPENAI_VOICES, XAI: XAI_VOICES}.get(provider, {})
+    if provider == XAI:
+        return {**XAI_VOICES, **{voice_id: CUSTOM_TRAIT for voice_id in XAI_EXTRA if voice_id not in XAI_VOICES}}
+    return {GEMINI: GEMINI_VOICES, OPENAI: OPENAI_VOICES}.get(provider, {})
+
+
+def _get_json(path: str, key: str, timeout: float) -> dict:
+    error: Exception | None = None
+    for base in XAI_API:  # api.grok.com ist neu, api.x.ai der Rückfall
+        request = urllib.request.Request(f"{base}{path}", headers={"Authorization": f"Bearer {key}", "User-Agent": "PopWin"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            error = exc
+    raise error or RuntimeError("xAI nicht erreichbar")
+
+
+def fetch_xai_voices(key: str, timeout: float = 10.0) -> list[dict]:
+    """Alle Grok-Stimmen, die der Key nutzen kann: die eingebauten und die eigenen des Teams."""
+    found: list[dict] = []
+    for path, custom in (("/tts/voices", False), ("/custom-voices?limit=1000", True)):
+        try:
+            data = _get_json(path, key, timeout)
+        except Exception:
+            continue
+        for item in data.get("voices") or []:
+            voice_id = str(item.get("voice_id") or "").strip().lower()
+            if voice_id:
+                found.append({"id": voice_id, "name": str(item.get("name") or voice_id), "custom": custom})
+    return found
+
+
+def remember_xai(items: list | None) -> None:
+    """Merkt sich, was xAI über die feste Liste hinaus anbietet."""
+    XAI_EXTRA.clear()
+    for item in items or []:
+        voice_id = str((item or {}).get("id") or "").strip().lower()
+        if voice_id and voice_id not in XAI_VOICES:
+            XAI_EXTRA[voice_id] = str(item.get("name") or voice_id)
 
 
 def windows_voices() -> list[Voice]:
@@ -96,7 +142,8 @@ def windows_voices() -> list[Voice]:
 
 def all_voices(windows: list[Voice] | None = None) -> list[Voice]:
     """Alle Stimmen aller Anbieter in fester Reihenfolge: Gemini, OpenAI, Grok, Windows."""
-    voices = [Voice(provider, name, "", trait) for provider in (GEMINI, OPENAI, XAI) for name, trait in catalog(provider).items()]
+    voices = [Voice(provider, name, XAI_EXTRA.get(name, "") if provider == XAI else "", trait)
+              for provider in (GEMINI, OPENAI, XAI) for name, trait in catalog(provider).items()]
     return voices + (windows_voices() if windows is None else windows)
 
 
