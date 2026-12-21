@@ -157,6 +157,9 @@ def _icon(painter: QPainter, kind: str, size: float) -> None:
         painter.drawLine(QPointF(0, 5.5 * s), QPointF(0, 9 * s))
         if kind == "mic_off":
             painter.drawLine(QPointF(-8 * s, -9 * s), QPointF(8 * s, 9 * s))
+    elif kind == "wave":  # Live-Gespräch: Schallwellen als senkrechte Striche
+        for x, h in ((-7.5, 3), (-4.5, 6), (-1.5, 9), (1.5, 5), (4.5, 7.5), (7.5, 3)):
+            painter.drawLine(QPointF(x * s, -h * s), QPointF(x * s, h * s))
     elif kind == "menu":  # drei Striche: Seitenleiste ein- und ausklappen
         for y in (-5, 0, 5):
             painter.drawLine(QPointF(-7 * s, y * s), QPointF(7 * s, y * s))

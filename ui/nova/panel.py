@@ -250,6 +250,11 @@ class NovaPanel(PopupPanel):
         self.mic.pressed.connect(self._mic_pressed)
         self.mic.released.connect(self._mic_released)
         row.addWidget(self.mic, 0, Qt.AlignmentFlag.AlignBottom)
+        self.live_button = LineButton("wave", "Live-Gespräch starten", colors, 34, "mic")
+        self.live_button.set_ready(False)  # gefüllt und mit Ringen nur, solange das Gespräch läuft
+        self.live_button.clicked.connect(self._live_clicked)
+        self.live_button.setVisible(hasattr(self.voice_hub, "talk"))
+        row.addWidget(self.live_button, 0, Qt.AlignmentFlag.AlignBottom)
         self.send_button = LineButton("send", "Senden", colors, 34, "primary")
         self.send_button.clicked.connect(self._send_or_stop)
         row.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
@@ -691,6 +696,7 @@ class NovaPanel(PopupPanel):
 
     def _on_busy(self, busy: bool) -> None:
         self.send_button.set_kind("stop" if busy else "send", "Stoppen" if busy else "Senden")
+        self._show_live(getattr(self.nova, "live", None) is not None)
         if not busy:
             self._mic_reset()  # Gespräch vorbei: ein stumm geschaltetes Mikro gilt nicht weiter
         self._show_ready()
@@ -784,6 +790,23 @@ class NovaPanel(PopupPanel):
             self._long_press = False
             return
         self._mic_clicked()
+
+    def _live_clicked(self) -> None:
+        """Wellen-Knopf: Live-Gespräch beginnen, läuft eins, beenden."""
+        live = getattr(self.nova, "live", None)
+        if live is not None:
+            live.cancel()
+            self._show_live(False)
+            return
+        if not self.nova.gemini_key():
+            self.ask_for_key(self.composer.toPlainText())
+            return
+        self.voice_hub.talk()
+        self._show_live(getattr(self.nova, "live", None) is not None)
+
+    def _show_live(self, on: bool) -> None:
+        self.live_button.set_active(on)
+        self.live_button.setToolTip("Live-Gespräch beenden" if on else "Live-Gespräch starten")
 
     def _mic_clicked(self) -> None:
         """Klick: diktieren. Das Verstandene wächst im Eingabefeld und geht beim Ende ab. Läuft ein Gespräch,

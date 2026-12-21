@@ -31,9 +31,10 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
 
 ## Sprache
 - **Taste halten** (F9, änderbar): Das Gesagte wächst live im Eingabefeld und geht beim Loslassen ab.
-- **Weckwort „Nova“:** erkennt ein kleines Offline-Modell ohne Tokens; erst danach hört die KI zu. Das Modell lädt PopWin
+- **Weckwort** (Standard „Nova“, in den Einstellungen änderbar): erkennt ein kleines Offline-Modell ohne Tokens; erst danach hört die KI zu. Das Modell lädt PopWin
   beim Einschalten nach deiner Zustimmung.
-- **Live-Gespräch:** flüssiges Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
+- **Live-Gespräch:** Klick auf den Wellen-Knopf im Eingabefeld (oder 🎤 halten), noch ein Klick beendet es. Flüssiges
+  Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
   wo es keinen gibt, Gemini Live. Schaltest du „Nach der Antwort weiter zuhören“ aus, endet das Gespräch nach Novas
   Antwort. Ein Klick auf 🎤 im Gespräch schaltet das Mikro aus, der nächste wieder an.
 - **Vorlesen:** Alle Stimmen aller Anbieter sind wählbar (Gemini, OpenAI, Grok und die Windows-Stimmen), egal welcher
