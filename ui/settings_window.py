@@ -2743,6 +2743,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.ptt", "Taste halten zum Sprechen, auch wenn PopWin nicht vorn ist"))
         form.addRow("Taste", self._line("nova.ptt_key"))
         form.addRow(self._check("nova.wake_word", "Auf „Nova“ hören (erkennt das Wort offline, erst danach hört die KI zu)"))
+        form.addRow(self._check("nova.listen_after_answer", "Nach der Antwort weiter zuhören"))
         form.addRow(self._check("nova.listen_auto_stop", "Hört auf, sobald du eine Pause machst"))
         silence = QDoubleSpinBox()
         silence.setRange(0.4, 5.0)

@@ -27,7 +27,7 @@ from ui.nova.page_memory import MemoryPage
 from ui.nova.page_personas import PersonasPage
 from ui.nova.page_tools import ToolsPage
 from ui.nova.pointer_orb import PointerOrb
-from ui.nova.sidebar import ARTIFACTS, Sidebar
+from ui.nova.sidebar import ARTIFACTS, Sidebar, SidebarSlot
 from ui.nova.statusbar import StatusBar
 from ui.nova_artifacts_view import ArtifactsView, ConnectionForm, NovaNotice
 from ui.nova_visuals import NovaSpawn, appear, classic_backdrop, fade, voice_level
@@ -150,12 +150,13 @@ class NovaPanel(PopupPanel):
 
         animated = self._orb_animated()
         colors = self._colors
-        self.body.setContentsMargins(10, 10, 10, 10)
-        self.body.setSpacing(8)
+        self.body.setContentsMargins(8, 8, 8, 8)
+        self.body.setSpacing(6)
         self.header = OrbHeader(ctx, colors, self._voice_level, animated)
         self.header.new_chat.connect(self.nova.new_chat)
         self.header.settings.connect(lambda: self.ctx.open_settings_at("Nova"))
         self.header.closed.connect(self.dismiss)
+        self.header.menu_toggled.connect(self.toggle_sidebar)
         self.orb = self.header.orb
         self.body.addWidget(self.header)
         self.spawn = NovaSpawn(self.panel, self.orb)
@@ -163,10 +164,14 @@ class NovaPanel(PopupPanel):
 
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
-        middle.setSpacing(8)
+        middle.setSpacing(0)
         self.sidebar = Sidebar(colors, animated)
         self.sidebar.chosen.connect(self.show_page)
-        middle.addWidget(self.sidebar)
+        # Ein- und ausklappbar, damit der Chat so viel Platz hat wie bei der alten Nova. Der Zustand bleibt gespeichert.
+        sidebar_open = bool(ctx.config.get("nova.sidebar_open", False))
+        self.sidebar_slot = SidebarSlot(self.sidebar, sidebar_open, animated)
+        self.header.set_menu_open(sidebar_open)
+        middle.addWidget(self.sidebar_slot)
         self.stack = QStackedWidget()
         middle.addWidget(self.stack, 1)
         self.body.addLayout(middle, 1)
@@ -222,8 +227,8 @@ class NovaPanel(PopupPanel):
         page = self.chat_page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(8)
-        self.chat_glass = Glass(colors, radius=20)
+        box.setSpacing(6)
+        self.chat_glass = Glass(colors, radius=16)
         inner = QVBoxLayout(self.chat_glass)
         inner.setContentsMargins(1, 1, 1, 1)
         self.chat = ChatView(colors, self._orb_animated())
@@ -303,6 +308,16 @@ class NovaPanel(PopupPanel):
                 page.opened.connect(lambda: self.show_page("chat"))
             frame = self._add_page(key, page)
         return frame
+
+    def toggle_sidebar(self) -> None:
+        self.set_sidebar_open(not self.sidebar_slot.opened)
+
+    def set_sidebar_open(self, open_: bool) -> None:
+        self.sidebar_slot.animated = self._orb_animated()
+        self.sidebar_slot.set_open(open_)
+        self.header.set_menu_open(open_)
+        if bool(self.ctx.config.get("nova.sidebar_open", False)) != open_:
+            self.ctx.config.set("nova.sidebar_open", open_, record=False)
 
     def show_page(self, key) -> None:
         """Bereich zeigen: "chat", "history", "memory", "tools", "personas" oder "artifacts" (alte Nummern gehen auch)."""
@@ -423,6 +438,7 @@ class NovaPanel(PopupPanel):
             self.chat.set_animated(animated)
             self.status.set_animated(animated)
             self.sidebar.animated = animated
+            self.sidebar_slot.animated = animated
             if not animated:
                 self.spawn.stop()
         elif section.startswith("nova") and self.isVisible():

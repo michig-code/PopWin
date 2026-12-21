@@ -432,6 +432,20 @@ class Live(unittest.TestCase):
         self.assertFalse(turns.over(14))
         self.assertTrue(turns.over(15.5))
 
+    def test_turns_without_follow_up(self):
+        turns = live.Turns(idle=5, first_word=2, follow_up=False)
+        self.assertFalse(turns.done())  # vor der ersten Antwort hört Nova zu
+        turns.user_spoke()
+        turns.answered()
+        self.assertTrue(turns.done())  # danach endet das Gespräch
+        self.assertFalse(live.Turns(idle=5, follow_up=True).done())
+
+    def test_listen_after_answer_setting(self):
+        ctx = make_ctx()
+        self.assertTrue(live.GrokTalk(ctx.nova, "k", []).listen_after_answer())
+        ctx.config.set("nova.listen_after_answer", False)
+        self.assertFalse(live.GrokTalk(ctx.nova, "k", []).listen_after_answer())
+
     def test_live_models(self):
         self.assertEqual(live.live_models(None)[0], live.LIVE_DEFAULT_MODEL)
         self.assertEqual(live.live_models("gemini-2.0-flash-live-001")[0], live.LIVE_DEFAULT_MODEL)

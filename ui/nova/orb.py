@@ -9,13 +9,14 @@ import math
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QWidget
 
 from ui.nova.chat import Glass, LineButton, to_color
 from ui.nova.style import orb_colors
 from ui.nova_visuals import spawn_scale
 
 ORB_SIZE = 88
+HEADER_ORB = 40  # Orb im schlanken Kopf
 DRIFT = 0.16  # so weit wandern die Farbschichten um die Mitte (Anteil des Radius)
 FRAME_MS = 33
 STATES = {"bereit": "bereit", "denkt": "denkt nach", "arbeitet": "arbeitet", "pausiert": "pausiert", "hoert": "hört zu",
@@ -249,37 +250,42 @@ class OrbHeader(Glass):
     new_chat = Signal()
     settings = Signal()
     closed = Signal()
+    menu_toggled = Signal()
 
     def __init__(self, ctx, colors: dict, level_source=None, animated: bool = True):
-        super().__init__(colors, radius=22)
+        super().__init__(colors, radius=16)
         self.ctx = ctx
         self.classic = False
+        # Schlank wie die alte Nova: eine Zeile mit Menü, kleinem Orb, Name, Zustand und den Knöpfen
         box = QHBoxLayout(self)
-        box.setContentsMargins(8, 6, 8, 6)
-        box.setSpacing(8)
-        self.orb = BigOrb(colors, level_source, animated)
-        box.addWidget(self.orb)
-        texts = QVBoxLayout()
-        texts.setSpacing(3)
-        texts.setContentsMargins(0, 0, 0, 0)
-        texts.addStretch(1)
+        box.setContentsMargins(4, 3, 4, 3)
+        box.setSpacing(6)
+        self.buttons = []
+        self.menu = LineButton("menu", "Menü ausklappen", colors, 28)
+        self.menu.clicked.connect(self.menu_toggled.emit)
+        box.addWidget(self.menu, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.buttons.append(self.menu)
+        self.orb = BigOrb(colors, level_source, animated, HEADER_ORB)
+        box.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title = QPushButton("Nova", objectName="NovaPersona")
         self.title.setFlat(True)
         self.title.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title.setToolTip("Persönlichkeit wechseln")
         self.title.clicked.connect(self._persona_menu)
-        texts.addWidget(self.title, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.title, 0, Qt.AlignmentFlag.AlignVCenter)
         self.state = StatePill(colors)
-        texts.addWidget(self.state, 0, Qt.AlignmentFlag.AlignLeft)
-        texts.addStretch(1)
-        box.addLayout(texts, 1)
-        self.buttons = []
+        box.addWidget(self.state, 0, Qt.AlignmentFlag.AlignVCenter)
+        box.addStretch(1)
         for kind, tip, signal in (("plus", "Neuer Chat", self.new_chat), ("settings", "Einstellungen", self.settings),
                                   ("close", "Schließen", self.closed)):
-            button = LineButton(kind, tip, colors, 30)
+            button = LineButton(kind, tip, colors, 28)
             button.clicked.connect(signal.emit)
-            box.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
+            box.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
             self.buttons.append(button)
+
+    def set_menu_open(self, open_: bool) -> None:
+        self.menu.set_active(False)
+        self.menu.setToolTip("Menü einklappen" if open_ else "Menü ausklappen")
 
     def set_colors(self, colors: dict) -> None:
         super().set_colors(colors)
@@ -309,7 +315,7 @@ class OrbHeader(Glass):
         color = own if own and QColor(own).isValid() else self.colors["fg"]
         weight = 300 if self.classic else 700
         self.title.setStyleSheet(f"QPushButton#NovaPersona {{ background: transparent; border: none; padding: 0; "
-                                 f"text-align: left; color: {color}; font-size: 20px; font-weight: {weight}; }}"
+                                 f"text-align: left; color: {color}; font-size: 16px; font-weight: {weight}; }}"
                                  f"QPushButton#NovaPersona:hover {{ color: {self.colors['accent']}; }}")
 
     def _persona_menu(self) -> None:

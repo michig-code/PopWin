@@ -157,6 +157,9 @@ def _icon(painter: QPainter, kind: str, size: float) -> None:
         painter.drawLine(QPointF(0, 5.5 * s), QPointF(0, 9 * s))
         if kind == "mic_off":
             painter.drawLine(QPointF(-8 * s, -9 * s), QPointF(8 * s, 9 * s))
+    elif kind == "menu":  # drei Striche: Seitenleiste ein- und ausklappen
+        for y in (-5, 0, 5):
+            painter.drawLine(QPointF(-7 * s, y * s), QPointF(7 * s, y * s))
     elif kind == "box":  # Artefakte
         painter.drawRoundedRect(QRectF(-7 * s, -6 * s, 14 * s, 12 * s), 2.5 * s, 2.5 * s)
         painter.drawLine(QPointF(-7 * s, -1 * s), QPointF(7 * s, -1 * s))

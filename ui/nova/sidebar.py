@@ -16,6 +16,8 @@ SECTIONS = (("chat", "💬", "Chat"), ("history", "🕘", "Verlauf"), ("memory",
             ("tools", "🔧", "Werkzeuge und Rechte"), ("personas", "🎭", "Personas und Look"))
 ARTIFACTS = "artifacts"
 SLIDE_MS = 380
+GAP = 6  # Abstand zwischen Seitenleiste und Inhalt
+FOLD_MS = 220
 
 
 class SectionButton(QPushButton):
@@ -172,3 +174,58 @@ class Sidebar(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(to_color(colors["accent"], alpha))
             painter.drawRoundedRect(bar.adjusted(-spread / 2, -spread, spread, spread), 2 + spread, 2 + spread)
+
+
+class SidebarSlot(QWidget):
+    """Hält die Seitenleiste und klappt sie weich ein und aus. Eingeklappt ist sie 0 Pixel breit, damit der Chat den
+    ganzen Platz bekommt; die Leiste gleitet dabei nach links heraus, statt gequetscht zu werden."""
+    toggled = Signal(bool)
+
+    def __init__(self, sidebar: Sidebar, open_: bool = False, animated: bool = True):
+        super().__init__(objectName="NovaSidebarSlot")
+        self.sidebar = sidebar
+        self.animated = animated
+        self.opened = open_
+        sidebar.setParent(self)
+        self._fold = QVariantAnimation(self)
+        self._fold.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fold.valueChanged.connect(self._apply)
+        self.setMinimumWidth(0)
+        self._apply(1.0 if open_ else 0.0)
+
+    @staticmethod
+    def full_width() -> int:
+        return WIDTH + GAP
+
+    def _apply(self, value) -> None:
+        value = float(value)
+        width = round(self.full_width() * value)
+        self.setFixedWidth(width)
+        self.sidebar.setVisible(width > 0)
+        self._place()
+
+    def _place(self) -> None:
+        self.sidebar.setGeometry(self.width() - self.full_width(), 0, WIDTH, self.height())
+
+    def resizeEvent(self, event) -> None:
+        self._place()
+        super().resizeEvent(event)
+
+    def set_open(self, open_: bool, animate: bool = True) -> None:
+        if open_ == self.opened and self._fold.state() != QAbstractAnimation.State.Running:
+            return
+        self.opened = open_
+        start = self.width() / self.full_width()
+        end = 1.0 if open_ else 0.0
+        self._fold.stop()
+        if animate and self.animated and self.isVisible():
+            self._fold.setDuration(FOLD_MS)
+            self._fold.setStartValue(start)
+            self._fold.setEndValue(end)
+            self._fold.start()
+        else:
+            self._apply(end)
+        self.toggled.emit(open_)
+
+    def toggle(self) -> None:
+        self.set_open(not self.opened)
