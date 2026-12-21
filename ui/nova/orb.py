@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen,
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from ui.nova.chat import Glass, LineButton, to_color
+from ui.nova.style import orb_colors
 from ui.nova_visuals import spawn_scale
 
 ORB_SIZE = 88
@@ -33,7 +34,7 @@ class BigOrb(QWidget):
     def __init__(self, colors: dict, level_source=None, animated: bool = True, size: int = ORB_SIZE):
         super().__init__()
         self.setFixedSize(size, size)
-        self.colors = colors
+        self.colors = orb_colors(colors)
         self.level_source = level_source or (lambda: 0.0)
         self.mode = "idle"  # idle, busy, listen, speak, paused
         self.phase = 1.0  # Auftritt (NovaSpawn): 0 unsichtbar, 1 fertig
@@ -46,7 +47,7 @@ class BigOrb(QWidget):
         self._timer.timeout.connect(self._tick)
 
     def set_colors(self, colors: dict) -> None:
-        self.colors = colors
+        self.colors = orb_colors(colors)
         self.update()
 
     def set_mode(self, mode: str) -> None:

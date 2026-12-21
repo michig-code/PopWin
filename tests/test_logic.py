@@ -55,7 +55,7 @@ import explorer.app as explorer_app
 from explorer.app import (
     EMPTY_PREVIEW, TORN_WINDOWS, archive_stem, read_thumbnail, tab_title, free_name, inside_itself, ordered_places, ExplorerWindow, Pane, PreviewPane, date_bucket, is_torn_out, file_category, grouped_entries, is_slow_click, type_label,
 )
-from core.nova_controller import LiveSpeech, SentenceCutter
+from core.nova.voice.speech import GeminiSpeech, SentenceCutter
 from core.shell_hooks import KBDLLHOOKSTRUCT, MOD_ALT, MOD_CONTROL, ShellHooks, parse_hotkey
 from core.win_api import _abgr, covers_monitor
 from ui import one_player
@@ -89,7 +89,8 @@ from ui.widgets import clear_icons
 from ui.pin_editor import TopItemsEditor
 from ui.quick_panel import QuickPanel
 from ui.search_actions import typed_actions
-from ui.nova_panel import CARD_PADDING, ApprovalCard, ChatText
+from ui.nova.cards import ApprovalCard, StepCard
+from ui.nova.chat import BUBBLE_PAD_X, FIELD_CHROME
 from ui.pin_editor import PinEditor, TopItemsEditor, WindowsPinEditor, match_ai_answer
 from ui.settings_window import LABEL_ROLE, SettingsWindow
 from ui.start_menu import StartMenu
@@ -119,9 +120,17 @@ ROOT_PATH = Path(__file__).resolve().parent.parent
 from core import theme_manager
 from core.theme_manager import NOVA_CLASSICS, PRESETS
 from terminal.widget import PADDING, TerminalWidget
-from core.nova_brain import ChatLog, Memory
-from core.nova_controller import NovaTurn, history_entries, is_key_error, strip_images, summary_plan, trim_history
-from core import nova_artifacts, nova_voice, nova_watch
+from core.nova import permissions as nova_permissions
+from core.nova.agent import Agent
+from core.nova.edits import EditJournal
+from core.nova.history import ChatLog, history_entries, strip_images, summary_plan, trim_history
+from core.nova.memory import Memory
+from core.nova.providers import Call, CostMeter
+from core.nova.session import is_key_error
+from core.nova.tasks import TaskList
+from core.nova.tools import Toolset, grid_to_pixel
+from core.nova.voice import live as nova_live
+from core import nova_artifacts, nova_watch
 from core.nova_artifacts import ArtifactStore
 from core.nova_connections import Connections
 from ui import dock_tools
@@ -264,6 +273,8 @@ class ResetContext(popwin_main.PopWinApp):
         self.config.data["lyrics"]["online"] = False  # Tests fragen nie lrclib.net
         self.config.data["nova"]["reserve_space"] = False  # sonst schrumpfte jeder Test den echten Arbeitsbereich
         self.nova.log = ChatLog(folder / "chat.json")
+        self.nova.journal = self.nova.toolset.journal = EditJournal(folder / "sicherungen")  # Sicherungen und Kosten
+        self.nova.meter = CostMeter(folder / "kosten.json")  # landen nie in Novas echtem Datenordner
         self.wallpaper.sync = lambda: None  # ein Test darf nie echte Programme wie Wallpaper Engine starten oder beenden
         self.trimmer.run = lambda: []  # „Windows entlasten“ beendet in Tests nie ein echtes Programm
         theme_maker.CUSTOM_DIR = folder / "themes"  # eigene Themes nie in den echten Datenordner
@@ -1406,6 +1417,29 @@ class Pins(unittest.TestCase):
             self.assertEqual(ConfigManager(config.path).get("taskbar.screen_pins"), config.get("taskbar.screen_pins"))
 
 
+def nova_toolset(dev: bool = False) -> Toolset:
+    """Das Werkzeug-Register der neuen Nova ohne Sitzung: genug, um zu sehen, was Nova angeboten wird."""
+    return Toolset(None, nova_tools.TOOLS, EditJournal(Path(tempfile.mkdtemp()) / "sicherungen"), TaskList(), dev=dev)
+
+
+def nova_agent(nova, answer=None):
+    """Agent der echten Sitzung ohne Modell: use_tool läuft wie in der Schleife mit Freigabe und Schritt-Karte.
+
+    answer(daten) -> (erlaubt, für_chat) beantwortet jede Freigabe-Karte sofort. Liefert den Agent und die Ereignisse."""
+    events = []
+
+    def on_event(kind, data):
+        events.append((kind, data))
+        if kind == "approval" and answer is not None:
+            agent.resolve(data["number"], *answer(data))
+    agent = Agent(None, nova.toolset, nova.settings, on_event=on_event, allowed_now=nova.allowed_now, tasks=nova.tasks)
+    return agent, events
+
+
+def approvals_of(events) -> list[dict]:
+    return [data for kind, data in events if kind == "approval"]
+
+
 class Nova(unittest.TestCase):
     def setUp(self):
         self.ctx = ResetContext()
@@ -1415,28 +1449,30 @@ class Nova(unittest.TestCase):
     def tearDown(self):
         self.panel.hide()
 
-    def test_memory_takes_over_the_old_facts_once(self):
+    def test_memory_adds_edits_and_forgets_facts(self):
+        """Ab 4.8 übernimmt Nova keine Daten aus CopilotPlus mehr: Das Gedächtnis beginnt leer."""
         with tempfile.TemporaryDirectory() as folder:
-            old = Path(folder) / "alt.json"
-            old.write_text('[{"id": 4, "text": "Mag Pizza", "ts": "2026-10-01"}]', encoding="utf-8")
-            memory = Memory(Path(folder) / "neu" / "memory.json", old)
-            self.assertIn("Mag Pizza", memory.as_prompt())
-            self.assertEqual(memory.add("Spielt Schach"), 5)
-            self.assertEqual(memory.add("spielt schach"), 5)
+            path = Path(folder) / "neu" / "memory.json"
+            memory = Memory(path)
+            self.assertEqual(memory.as_prompt(), "")
+            self.assertEqual(memory.add("Mag Pizza"), 1)
+            self.assertEqual(memory.add("Spielt Schach"), 2)
+            self.assertEqual(memory.add("spielt schach"), 2)
             self.assertEqual(memory.remove("pizza"), 1)
-            self.assertEqual(Memory(Path(folder) / "neu" / "memory.json", old).as_prompt(), "- [5] Spielt Schach")
+            self.assertEqual(Memory(path).as_prompt(), "- [2] Spielt Schach")
+            self.assertTrue(memory.edit(2, "  Spielt   gern Schach "))
+            self.assertEqual(Memory(path).as_prompt(), "- [2] Spielt gern Schach")
+            self.assertTrue(memory.edit(2, ""))  # leer heißt löschen
+            self.assertFalse(memory.edit(7, "gibt es nicht"))
+            self.assertEqual(Memory(path).as_prompt(), "")
+
+    def test_live_model_name_migrates_legacy(self):
+        chain = ["gemini-3.8-live", "gemini-3.1-flash-live-preview"]
+        for legacy in ("gemini-2.0-flash-live-001", "gemini-2.5-flash-native-audio", "", None, "gemini-3.8-live"):
+            self.assertEqual(nova_live.live_models(legacy), chain, legacy)
+        self.assertEqual(nova_live.live_models("gemini-3.1-flash-live-preview"), ["gemini-3.1-flash-live-preview"])  # kein Doppel
 
     # --- [Antigravity Start: Test für Novas anpassbare und zurücksetzbare Persönlichkeit] ---
-    # --- [Antigravity Start: Test für Live-Modell Migration] ---
-    def test_live_model_name_migrates_legacy(self):
-        self.assertEqual(nova_voice.live_model_name("gemini-3.1-flash-live-preview"), "gemini-3.8-live")
-        self.assertEqual(nova_voice.live_model_name("gemini-2.0-flash-live-001"), "gemini-3.8-live")
-        self.assertEqual(nova_voice.live_model_name(""), "gemini-3.8-live")
-        self.assertEqual(nova_voice.live_model_name("gemini-3.8-live"), "gemini-3.8-live")
-        self.assertEqual(nova_voice.live_models("gemini-3.8-live"), ["gemini-3.8-live", "gemini-3.1-flash-live-preview"])
-        self.assertEqual(nova_voice.live_models(""), ["gemini-3.8-live", "gemini-3.1-flash-live-preview"])
-    # --- [Antigravity Ende] ---
-
     def test_custom_persona_override_and_reset(self):
         with tempfile.TemporaryDirectory() as folder:
             custom_file = Path(folder) / "custom_persona.md"
@@ -1464,7 +1500,7 @@ class Nova(unittest.TestCase):
 
     def test_saved_chat_stays_bounded(self):
         """Lange Chats bleiben ganz erhalten (Nova kennt sie über die Zusammenfassung), nur riesige werden gekappt."""
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(nova_brain, "MAX_CHAT_MESSAGES", 50):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch("core.nova.history.MAX_CHAT_MESSAGES", 50):
             log = ChatLog(Path(folder) / "chat.json")
             for number in range(55):
                 log.add("user", str(number))
@@ -1527,6 +1563,17 @@ class Nova(unittest.TestCase):
         self.assertIn("Mag Pizza", prompt)
         self.assertIn("Sonntag, 01.11.2026, 09:30", prompt)
 
+    def test_session_prompt_adds_the_agent_rules_and_the_work_folder(self):
+        nova = self.ctx.nova
+        nova.memory.add("Mag Pizza")
+        self.ctx.config.set("nova.work_folder", str(Path(tempfile.gettempdir()) / "nova-arbeit"))
+        prompt = nova.system_prompt()
+        self.assertIn("Mag Pizza", prompt)
+        self.assertIn("ARBEITSWEISE", prompt)
+        self.assertIn(str(Path(tempfile.gettempdir()) / "nova-arbeit"), prompt)
+        self.ctx.config.set("nova.allow_memory", False)
+        self.assertNotIn("Mag Pizza", nova.system_prompt())  # ohne Erlaubnis kennt Nova ihr Gedächtnis nicht
+
     def _history(self, *roles):
         from google.genai import types
         parts = {"text": lambda: types.Part(text="x"),
@@ -1547,27 +1594,47 @@ class Nova(unittest.TestCase):
         self.assertIsNone(contents[0].parts[0].inline_data)
 
     def test_input_tools_exist_only_when_allowed(self):
-        off = {tool["name"] for tool in nova_tools.declarations({})[0]["function_declarations"]}
-        on = {tool["name"] for tool in nova_tools.declarations({"allow_input": True, "allow_screen": True})[0]["function_declarations"]}
+        tools = self.ctx.nova.toolset
+        off = {tool["name"] for tool in tools.declarations({})[0]["function_declarations"]}
+        on = {tool["name"] for tool in
+              tools.declarations({"allow_input": True, "allow_screen": True})[0]["function_declarations"]}
         self.assertNotIn("click", off)
         self.assertNotIn("look_at_screen", off)
         self.assertIn("run_command", off)
         self.assertTrue({"click", "type_text", "press_key", "look_at_screen"} <= on)
+        self.assertTrue({"task_plan", "task_update", "edit_file", "write_file", "delete_file"} <= off)  # Novas eigene
+        self.assertNotIn("click", {tool["name"] for tool in tools.declarations(
+            {"allow_input": True, "tool_rules": {"click": nova_permissions.RULE_OFF}})[0]["function_declarations"]})
 
     def test_changing_things_always_asks(self):
-        self.assertEqual(nova_tools.BY_NAME["run_command"].risk, nova_tools.ALWAYS)
-        self.assertEqual(nova_tools.BY_NAME["write_file"].risk, nova_tools.ALWAYS)
+        tools = self.ctx.nova.toolset
+        self.assertEqual(tools.kind("run_command"), nova_permissions.COMMAND)
+        self.assertEqual(tools.kind("write_file"), nova_permissions.WRITE)
+        self.assertEqual(tools.kind("delete_file"), nova_permissions.DELETE)
+        settings = {"approval_mode": nova_permissions.ASK, "work_folder": tempfile.gettempdir()}
+        self.assertEqual(nova_permissions.decide("write_file", tools.kind("write_file"), {"path": "x"}, settings).action,
+                         nova_permissions.QUESTION)
+        for mode in nova_permissions.MODES:  # Code und Löschen fragen in jedem Modus
+            settings["approval_mode"] = mode
+            for name in ("run_command", "delete_file"):
+                verdict = nova_permissions.decide(name, tools.kind(name), {"command": "Get-Date", "path": "x"}, settings)
+                self.assertEqual(verdict.action, nova_permissions.QUESTION, (mode, name))
+                self.assertFalse(verdict.for_chat)
 
     def test_approval_shows_the_real_command(self):
-        self.assertIn("Remove-Item C:\\x", nova_tools.approval_text("run_command", {"command": "Remove-Item C:\\x"}))
-        self.assertTrue(nova_tools.is_dangerous("run_command", {"command": "Remove-Item C:\\x"}))
-        self.assertFalse(nova_tools.is_dangerous("run_command", {"command": "Get-Date"}))
+        tools = self.ctx.nova.toolset
+        preview = tools.preview("run_command", {"command": "Remove-Item C:\\x"})
+        self.assertIn("Remove-Item C:\\x", preview.detail)
+        self.assertTrue(preview.dangerous)
+        self.assertFalse(tools.preview("run_command", {"command": "Get-Date"}).dangerous)
+        self.assertEqual(tools.detail("run_command", {"command": "Get-Date"}), "Get-Date")  # steht auf der Schritt-Karte
 
     def test_grid_covers_the_monitor(self):
         monitor = {"left": -1920, "top": 100, "width": 1920, "height": 1080}
-        self.assertEqual(nova_tools.grid_to_pixel(0, 0, monitor), (-1920, 100))
-        self.assertEqual(nova_tools.grid_to_pixel(1000, 1000, monitor), (-1, 1179))
-        self.assertEqual(nova_tools.grid_to_pixel(5000, -3, monitor), (-1, 100))
+        for to_pixel in (nova_tools.grid_to_pixel, grid_to_pixel):  # Klicken und Hinzeigen rechnen gleich
+            self.assertEqual(to_pixel(0, 0, monitor), (-1920, 100))
+            self.assertEqual(to_pixel(1000, 1000, monitor), (-1, 1179))
+            self.assertEqual(to_pixel(5000, -3, monitor), (-1, 100))
 
     def test_key_names(self):
         self.assertEqual(nova_tools.key_codes("ctrl+s"), [0x11, ord("S")])
@@ -1579,43 +1646,48 @@ class Nova(unittest.TestCase):
         result = self.ctx.nova.toolbox.run("read_file", {"path": "C:\\gibt\\es\\nicht.txt"})
         self.assertFalse(result["ok"])
         self.assertFalse(self.ctx.nova.toolbox.run("read_file", {"falsch": 1})["ok"])
+        self.assertFalse(self.ctx.nova.toolset.run("edit_file", {"path": "C:\\gibt\\es\\nicht.txt"})["ok"])
 
     def test_click_needs_a_look_first(self):
         self.assertIn("look_at_screen", self.ctx.nova.toolbox.run("click", {"x": 1, "y": 1})["result"])
 
     def test_refused_tool_does_not_run(self):
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        turn.approval.connect(lambda number, *_rest: turn.resolve(number, False, False), Qt.ConnectionType.DirectConnection)
-        call = unittest.mock.Mock(args={"path": "x"}, id="1")
-        call.name = "read_file"
+        agent, events = nova_agent(self.ctx.nova, lambda data: (False, False))
         self.ctx.nova.toolbox.run = unittest.mock.Mock()
-        parts = turn._use_tool(call)
+        result = agent.use_tool(Call("1", "read_file", {"path": "x"}))
         self.ctx.nova.toolbox.run.assert_not_called()
-        self.assertIn("ABGELEHNT", parts[0].function_response.response["result"])
+        self.assertFalse(result["ok"])
+        self.assertIn("ABGELEHNT", result["result"])
+        self.assertEqual([data["state"] for kind, data in events if kind == "step"], ["wartet", "abgelehnt"])
 
     def test_allowed_for_the_chat_asks_only_once(self):
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        asked = []
-        turn.approval.connect(lambda number, *_rest: (asked.append(number), turn.resolve(number, True, True)),
-                              Qt.ConnectionType.DirectConnection)
-        self.assertTrue(turn._permitted("read_file", {"path": "a"}))
-        self.assertTrue(turn._permitted("read_file", {"path": "b"}))
-        self.assertEqual(len(asked), 1)
+        agent, events = nova_agent(self.ctx.nova, lambda data: (True, True))
+        self.ctx.nova.toolbox.run = unittest.mock.Mock(return_value={"ok": True, "result": "Inhalt"})
+        self.assertTrue(agent.use_tool(Call("1", "read_file", {"path": "a"}))["ok"])
+        self.assertTrue(agent.use_tool(Call("2", "read_file", {"path": "b"}))["ok"])
+        self.assertEqual(len(approvals_of(events)), 1)
+        self.assertTrue(approvals_of(events)[0]["for_chat"])
+        self.assertEqual(self.ctx.nova.toolbox.run.call_count, 2)
         self.ctx.nova.new_chat()
         self.assertEqual(self.ctx.nova.allowed_now, set())
 
     def test_commands_cannot_be_allowed_for_the_whole_chat(self):
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        offered = []
-        turn.approval.connect(lambda number, _t, _d, _g, for_chat: (offered.append(for_chat), turn.resolve(number, True, False)),
-                              Qt.ConnectionType.DirectConnection)
-        turn._permitted("run_command", {"command": "Get-Date"})
-        self.assertEqual(offered, [False])
+        agent, events = nova_agent(self.ctx.nova, lambda data: (True, True))
+        self.ctx.nova.toolbox.run = unittest.mock.Mock(return_value={"ok": True, "result": ""})
+        agent.use_tool(Call("1", "run_command", {"command": "Get-Date"}))
+        agent.use_tool(Call("2", "run_command", {"command": "Get-Date"}))
+        self.assertEqual([data["for_chat"] for data in approvals_of(events)], [False, False])  # fragt jedes Mal
+        self.assertNotIn("run_command", self.ctx.nova.allowed_now)
 
     def test_cancel_releases_a_waiting_question(self):
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        turn.approval.connect(lambda *_args: turn.cancel(), Qt.ConnectionType.DirectConnection)
-        self.assertFalse(turn._permitted("read_file", {"path": "a"}))
+        agent, events = nova_agent(self.ctx.nova)
+        self.ctx.nova.toolbox.run = unittest.mock.Mock()
+        original = agent.emit
+        agent.emit = lambda kind, data: (original(kind, data), kind == "approval" and agent.stop())
+        result = agent.use_tool(Call("1", "read_file", {"path": "a"}))
+        self.assertFalse(result["ok"])
+        self.assertIn("STOPP", result["result"])
+        self.ctx.nova.toolbox.run.assert_not_called()
 
     def test_no_key_keeps_the_message_and_shows_the_form(self):
         self.ctx.nova.api_key = lambda: ""
@@ -1633,6 +1705,12 @@ class Nova(unittest.TestCase):
         self.panel._save_key()
         self.ctx.nova.send.assert_called_once_with("Hallo Nova")
         self.assertTrue(self.panel.key_card.isHidden())
+
+    def test_key_card_names_the_chosen_provider(self):
+        self.ctx.nova.provider = lambda: types.SimpleNamespace(api="openai", key_page="", name="OpenAI")
+        self.panel.ask_for_key("Hallo")
+        self.assertIn("OpenAI", self.panel.key_title.text())
+        self.assertNotIn("kostenlos", self.panel.key_hint.text())
 
     def test_invalid_key_opens_the_form(self):
         self.panel._on_failed("Der Gemini API-Key ist ungültig. Prüfe ihn unter Einstellungen → Setup.")
@@ -1655,32 +1733,47 @@ class Nova(unittest.TestCase):
         self.assertEqual(self.panel.geometry().right(), area.right() - 6)
         self.assertEqual(self.panel.height(), area.height() - 12)
 
+    def _chat_order(self) -> list[str]:
+        """Was der Chat untereinander zeigt: Blasen als Text, Karten als „Karte“."""
+        chat = self.panel.chat
+        rows = {bubble.row: bubble for bubble in chat.bubbles}
+        shown = []
+        for index in range(chat.list.count()):
+            widget = chat.list.itemAt(index).widget()
+            if widget in rows:
+                shown.append(rows[widget].plain())
+            elif isinstance(widget, (StepCard, ApprovalCard)):
+                shown.append("Karte")
+        return shown
+
     def test_answer_arrives_piece_by_piece_and_keeps_order(self):
-        still = unittest.mock.patch.object(self.panel, "_motion", return_value=0)  # ohne Tipp-Effekt: sofort alles da
-        still.start()
-        self.addCleanup(still.stop)
+        self.panel.chat.set_animated(False)  # ohne Tipp-Effekt: sofort alles da
         self.panel._rebuild()
         self.ctx.nova.text.emit("Hallo ")
         self.ctx.nova.text.emit("**du**")
-        self.panel._end_reply()
-        self.ctx.nova.tool.emit("Schaut auf den Bildschirm")
+        self.ctx.nova.step.emit({"id": "a-1", "name": "look_at_screen", "icon": "👁", "card": "Schaut auf den Bildschirm",
+                                 "detail": "", "state": "laeuft", "result": "", "args": {}})
+        self.ctx.nova.step.emit({"id": "a-1", "state": "ok", "result": "Foto"})  # dieselbe Karte, kein Doppel
         self.ctx.nova.text.emit("Fertig")
-        self.panel._end_reply()
-        texts = [self.panel.list.itemAt(i).widget() for i in range(self.panel.list.count() - 1)]
-        shown = [widget.findChild(ChatText).toPlainText() for widget in texts if widget.findChild(ChatText)]
-        self.assertEqual(shown, ["Hallo du", "Fertig"])
+        self.panel.chat.end_reply()
+        self.assertEqual(self._chat_order(), ["Hallo du", "Karte", "Fertig"])
+        self.assertEqual(self.panel.steps["a-1"].data["state"], "ok")
 
     def test_card_turns_into_a_line(self):
         self.ctx.nova.resolve = unittest.mock.Mock()
         self.panel._rebuild()
-        self.panel._add = unittest.mock.Mock(wraps=self.panel._add)
         self.panel.reveal = lambda: None
-        self.panel._on_approval(1, "Führt einen Befehl aus", "Get-Date", False, False)
-        card = self.panel.cards[0]
+        self.panel._on_approval({"number": 1, "step": "a-1", "name": "run_command", "icon": "⚡", "card": "PowerShell",
+                                 "detail": "Get-Date", "dangerous": False, "for_chat": False, "change": ""})
+        card = self.panel.approvals[1]
         self.assertIsInstance(card, ApprovalCard)
-        card.answer(False)
+        self.assertIsNone(card.chat)  # Befehle gibt es nie „für diesen Chat“
+        self.assertIn("Get-Date", card.view.toPlainText())  # der echte Befehl steht auf der Karte
+        card.no.click()
         self.ctx.nova.resolve.assert_called_once_with(1, False, False)
-        self.assertEqual(self.panel.cards, [])
+        self.assertEqual(self.panel.approvals, {})
+        self.assertTrue(card.settled)
+        self.assertFalse(card.allowed)
 
     def test_saved_chat_comes_back(self):
         self.ctx.nova.log.add("user", "Hallo")
@@ -1688,16 +1781,20 @@ class Nova(unittest.TestCase):
         contents = self.ctx.nova._history()
         self.assertEqual([c.role for c in contents], ["user", "model"])
         self.panel._rebuild()
-        self.assertEqual(self.panel.list.count() - 1, 2)
+        self.assertEqual([(bubble.who, bubble.plain()) for bubble in self.panel.chat.bubbles],
+                         [("user", "Hallo"), ("nova", "Na du")])
+        self.assertIsNone(self.panel.chat.greeting)
 
     def test_new_chat_keeps_the_old_one_in_the_history(self):
         self.ctx.nova.log.add("user", "Hallo")
         self.ctx.nova._history()
+        self.panel._rebuild()
         self.ctx.nova.new_chat()
         self.assertEqual(self.ctx.nova.log.messages, [])
         self.assertEqual([chat["title"] for chat in self.ctx.nova.log.chats()], ["Hallo"])  # im Verlauf
         self.assertIsNone(self.ctx.nova.contents)
-        self.assertEqual(self.panel.list.count() - 1, 1)  # nur die Begrüßung
+        self.assertEqual(self.panel.chat.bubbles, [])  # nur die Begrüßung
+        self.assertIsNotNone(self.panel.chat.greeting)
 
     def test_history_tab_opens_an_old_chat(self):
         nova = self.ctx.nova
@@ -1705,13 +1802,31 @@ class Nova(unittest.TestCase):
         old = nova.log.active_id
         nova.new_chat()
         nova.log.add("user", "Neuer Chat")
-        self.panel.show_page(2)
-        rows = [row for row in self.panel.history.findChildren(QWidget) if row.objectName() == "NovaChatRow"]
-        self.assertEqual(len(rows), 2)
-        next(row for row in rows if row.chat_id == old).clicked.emit(old)
-        self.assertEqual((nova.log.active_id, self.panel.pages.currentIndex()), (old, 0))
+        self.panel.show_page("history")
+        page = self.panel.pages["history"].page
+        self.assertEqual(len(page.rows), 2)
+        page.row(old).open_wanted.emit(old)
+        self.assertEqual((nova.log.active_id, self.panel.current_page()), (old, "chat"))
         self.assertIsNone(nova.contents)  # Nova baut den Verlauf des alten Chats neu auf
         self.assertEqual([part.text for c in nova._history() for part in c.parts], ["Alter Chat"])
+
+    def test_history_tab_renames_pins_and_deletes(self):
+        nova = self.ctx.nova
+        nova.log.add("user", "Erster")
+        first = nova.log.active_id
+        nova.new_chat()
+        nova.log.add("user", "Zweiter")
+        self.panel.show_page("history")
+        page = self.panel.pages["history"].page
+        page.row(first).rename_wanted.emit(first, "Umbenannt")
+        page.row(first).pin_wanted.emit(first, True)
+        app.processEvents()
+        page.refresh()
+        self.assertEqual([chat["title"] for chat in nova.log.chats()], ["Umbenannt", "Zweiter"])  # angeheftet oben
+        self.assertEqual(page.rows[0].chat_id, first)
+        page.row(first).delete_wanted.emit(first)
+        page.refresh()
+        self.assertEqual([row.chat_id for row in page.rows], [nova.log.active_id])
 
     def test_summary_note_and_history_after_summarizing(self):
         nova = self.ctx.nova
@@ -1719,7 +1834,7 @@ class Nova(unittest.TestCase):
             nova.log.add("user" if number % 2 == 0 else "nova", str(number))
         nova.log.set_summary("Kurz gesagt: Zahlen.", 2)
         self.panel._rebuild()
-        self.assertEqual(self.panel.summary_note.toolTip(), "Kurz gesagt: Zahlen.")
+        self.assertEqual(self.panel.chat.summary_note.toolTip(), "Kurz gesagt: Zahlen.")
         texts = [part.text for c in nova._history() for part in c.parts]
         self.assertIn("Kurz gesagt: Zahlen.", texts[0])
         self.assertEqual(texts[2:], ["2", "3"])
@@ -1782,26 +1897,33 @@ class Nova(unittest.TestCase):
         composer = self.panel.composer
         for name in PRESETS:
             self.ctx.config.set("theme", name)
-            self.panel.setStyleSheet(self.ctx.theme.stylesheet(name))
-            composer._fit()
+            self.panel.setStyleSheet(self.ctx.theme.stylesheet(name) + self.panel.theme_sheet())
             composer.ensurePolished()
+            composer._fit()
             chrome = composer.height() - composer.fontMetrics().lineSpacing()
-            self.assertGreaterEqual(chrome, 12)
+            self.assertGreaterEqual(chrome, FIELD_CHROME, name)
+            self.assertGreaterEqual(composer.contentsRect().height(), composer.fontMetrics().lineSpacing(), name)
         self.assertEqual(composer.document().documentMargin(), 0)
 
-    def test_short_message_stays_on_one_line(self):
+    def _bubble(self, text):
+        self.panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         self.panel.apply_theme()
-        self.panel._built_width = 420
-        self.panel._add_user("Danke dir!")
-        text = self.panel.list.itemAt(self.panel.list.count() - 2).widget().findChild(ChatText)
-        self.assertGreaterEqual(text.parentWidget().maximumWidth() - CARD_PADDING,
-                                text.fontMetrics().horizontalAdvance("Danke dir!"))
+        self.panel.show()
+        app.processEvents()
+        bubble = self.panel.chat.add_user(text)
+        app.processEvents()  # erst jetzt hat der Text seine Breite und Höhe
+        return bubble
+
+    def test_short_message_stays_on_one_line(self):
+        bubble = self._bubble("Danke dir!")
+        self.assertGreaterEqual(bubble.width() - 2 * BUBBLE_PAD_X, bubble.text.fontMetrics().horizontalAdvance("Danke dir!"))
+        self.assertLess(bubble.text.height(), 2 * bubble.text.fontMetrics().lineSpacing())
 
     def test_long_paths_wrap_inside_the_bubble(self):
-        self.panel._built_width = 420
-        self.panel._add_user("C:\\" + "sehr_lang" * 30)
-        row = self.panel.list.itemAt(self.panel.list.count() - 2).widget()
-        self.assertLess(row.findChild(ChatText).parentWidget().maximumWidth(), 420)
+        bubble = self._bubble("C:\\" + "sehr_lang" * 30)
+        self.assertLessEqual(bubble.width(), self.panel.chat.limit())
+        self.assertLess(bubble.width(), self.panel.chat.viewport().width())
+        self.assertGreater(bubble.text.height(), 2 * bubble.text.fontMetrics().lineSpacing())  # bricht um
 
 
 class ExplorerDrag(unittest.TestCase):
@@ -2482,20 +2604,22 @@ class ExplorerSidebar(unittest.TestCase):
 
 class Privacy(unittest.TestCase):
     def test_memory_tool_exists_only_when_allowed(self):
-        off = {tool["name"] for tool in nova_tools.declarations({})[0]["function_declarations"]}
-        on = {tool["name"] for tool in nova_tools.declarations({"allow_memory": True})[0]["function_declarations"]}
+        tools = nova_toolset()
+        off = {tool["name"] for tool in tools.declarations({})[0]["function_declarations"]}
+        on = {tool["name"] for tool in tools.declarations({"allow_memory": True})[0]["function_declarations"]}
         self.assertNotIn("remember", off)
         self.assertIn("remember", on)
 
     def test_deleted_memory_stays_gone(self):
         with tempfile.TemporaryDirectory() as folder:
-            old = Path(folder) / "alt.json"
-            old.write_text('[{"id": 1, "text": "Mag Pizza"}]', encoding="utf-8")
-            memory = Memory(Path(folder) / "neu" / "memory.json", old)
+            path = Path(folder) / "neu" / "memory.json"
+            path.parent.mkdir()
+            path.write_text('[{"id": 1, "text": "Mag Pizza"}]', encoding="utf-8")
+            memory = Memory(path)
             self.assertIn("Pizza", memory.as_prompt())
             memory.clear()
             self.assertEqual(memory.as_prompt(), "")
-            self.assertEqual(Memory(Path(folder) / "neu" / "memory.json", old).as_prompt(), "")
+            self.assertEqual(Memory(path).as_prompt(), "")
 
 
 def load_setup():
@@ -2662,11 +2786,12 @@ class NovaPersonas(unittest.TestCase):
         self.assertEqual(settings["persona"], "m1")
         self.assertEqual((settings["voice"], settings["voice_style"]), ("Charon", "rau"))
         self.assertEqual(settings["nova_voice"], "Zephyr")  # Novas Stimme gemerkt
-        self.assertIn("Max", self.ctx.nova_panel.title.text())
+        self.assertIn("Max", self.ctx.nova_panel.header.title.text())
+        self.assertEqual(self.nova.log.persona, "m1")  # neue Chats führt jetzt Max
         self.nova.toolbox.t_switch_persona("Nova")
         settings = self.ctx.config.get("nova")
         self.assertEqual((settings["persona"], settings["voice"]), ("", "Zephyr"))
-        self.assertIn("Nova", self.ctx.nova_panel.title.text())
+        self.assertIn("Nova", self.ctx.nova_panel.header.title.text())
 
     def test_chat_remembers_persona_and_gets_a_name(self):
         self.nova.switch_persona("m1")
@@ -5310,7 +5435,9 @@ class CacheCleanup(unittest.TestCase):
         self.assertEqual(gigabytes(3 * 1024 ** 3), "3.00 GB")
 
 
-class NovaVoice(unittest.TestCase):
+class NovaReadsAloud(unittest.TestCase):
+    """Vorlesen Satz für Satz (core/nova/voice/speech.py). Hieß früher wie NovaVoice weiter unten und lief so nie."""
+
     def test_sentences_leave_as_soon_as_they_end(self):
         cutter = SentenceCutter()
         self.assertEqual(cutter.feed("Das ist der erste Satz"), [])
@@ -5331,9 +5458,13 @@ class NovaVoice(unittest.TestCase):
         self.assertEqual(spoken, ["Das ist wichtig und hier steht es."])
 
     def _speech(self):
-        speech = LiveSpeech("key")
+        speech = GeminiSpeech("key")
         self.calls = []
-        speech._voice = lambda client, sentence, models: (self.calls.append(sentence), speech.sound.put(b"\x01\x02\x03"))
+
+        def synthesize(sentence):
+            self.calls.append(sentence)
+            yield b"\x01\x02\x03"
+        speech.synthesize = synthesize
         return speech
 
     def test_speech_starts_before_the_answer_is_done(self):
@@ -5342,7 +5473,7 @@ class NovaVoice(unittest.TestCase):
         output = unittest.mock.Mock()
         output.write.side_effect = played.append
         speech._open_output = lambda: output
-        with unittest.mock.patch("core.nova_controller.client_for"):
+        with unittest.mock.patch("core.gemini_client.client_for"):
             speech.start()
             speech.feed("Der erste Satz ist fertig. Der zw")
             end = time.time() + 3
@@ -5360,7 +5491,7 @@ class NovaVoice(unittest.TestCase):
         speech = self._speech()
         output = unittest.mock.Mock()
         speech._open_output = lambda: output
-        with unittest.mock.patch("core.nova_controller.client_for"):
+        with unittest.mock.patch("core.gemini_client.client_for"):
             speech.start()
             speech.feed("Der erste Satz ist fertig. ")
             time.sleep(0.2)
@@ -5369,16 +5500,17 @@ class NovaVoice(unittest.TestCase):
         self.assertFalse(speech.isRunning())
 
     def test_broken_model_gives_way_to_the_next(self):
-        speech = LiveSpeech("key")
+        speech = GeminiSpeech("key")
         good = unittest.mock.MagicMock()
         good.candidates[0].content.parts = [unittest.mock.Mock(inline_data=unittest.mock.Mock(data=b"ab"))]
         client = unittest.mock.Mock()
         client.models.generate_content_stream.side_effect = [OSError("weg"), [good]]
+        speech._client = client
         speech._settings = lambda: None
-        models = ["a", "b"]
-        speech._voice(client, "Satz", models)
-        self.assertEqual(models, ["b"])
-        self.assertEqual(speech.sound.get_nowait(), b"ab")
+        speech.models = ["a", "b"]
+        self.assertEqual(list(speech.synthesize("Satz")), [b"ab"])
+        self.assertEqual(speech.models, ["b"])  # bleibt beim Modell, das antwortet
+        self.assertEqual([call.kwargs["model"] for call in client.models.generate_content_stream.call_args_list], ["a", "b"])
 
 
 class PinnedStoreApps(unittest.TestCase):
@@ -7165,10 +7297,11 @@ class NovaArtifacts(unittest.TestCase):
         self.assertIn("[x] Keys holen", self.run_tool("artifact_read", id="Domains"))  # auch über einen Teil des Titels
 
     def test_risks_are_decided_by_popwin(self):
-        risk = {name: nova_tools.BY_NAME[name].risk for name in nova_tools.BY_NAME if name.startswith("artifact_")}
-        self.assertEqual(risk, {"artifact_create": nova_tools.FREE, "artifact_list": nova_tools.FREE, "artifact_read": nova_tools.FREE,
-                                "artifact_update": nova_tools.FREE, "artifact_delete": nova_tools.ASK,
-                                "artifact_schedule": nova_tools.ASK, "artifact_run_tool": nova_tools.ALWAYS})
+        tools = self.nova.toolset
+        kinds = {name: tools.kind(name) for name in tools.specs if name.startswith("artifact_")}
+        free, change, command = nova_permissions.FREE, nova_permissions.CHANGE, nova_permissions.COMMAND
+        self.assertEqual(kinds, {"artifact_create": free, "artifact_list": free, "artifact_read": free, "artifact_update": free,
+                                 "artifact_delete": change, "artifact_schedule": change, "artifact_run_tool": command})
 
     def test_prompt_carries_the_open_artifacts_shortened(self):
         for number in range(12):
@@ -7195,14 +7328,12 @@ class NovaArtifacts(unittest.TestCase):
 
     def test_deleting_asks_and_then_removes_the_file(self):
         made = self.run_tool("artifact_create", title="Weg damit", kind="notiz", content="x").split(": ")[1]
-        turn = NovaTurn(self.nova, "test", [])
-        asked = []
-        turn.approval.connect(lambda number, title, detail, *_rest: (asked.append(detail), turn.resolve(number, True, False)),
-                              Qt.ConnectionType.DirectConnection)
-        call = unittest.mock.Mock(args={"id": made}, id="1")
-        call.name = "artifact_delete"
-        turn._use_tool(call)
-        self.assertIn("Weg damit", asked[0])
+        self.ctx.config.set("nova.approval_mode", nova_permissions.AUTO)  # fragt auch im Modus Auto: rot hervorgehoben
+        agent, events = nova_agent(self.nova, lambda data: (True, False))
+        self.assertTrue(agent.use_tool(Call("1", "artifact_delete", {"id": made}))["ok"])
+        asked = approvals_of(events)
+        self.assertIn("Weg damit", asked[0]["detail"])
+        self.assertTrue(asked[0]["dangerous"])
         self.assertFalse((self.nova.artifacts.folder / f"{made}.json").exists())
 
     def test_tools_never_get_at_credentials(self):
@@ -7230,33 +7361,26 @@ class NovaArtifacts(unittest.TestCase):
 
     def test_read_only_tool_asks_once_per_code(self):
         tool = self._tool(read_only=True)
-        turn = NovaTurn(self.nova, "test", [])
-        asked = []
-        turn.approval.connect(lambda number, title, detail, *_rest: (asked.append(detail), turn.resolve(number, True, False)),
-                              Qt.ConnectionType.DirectConnection)
+        agent, events = nova_agent(self.nova, lambda data: (True, False))
         done = subprocess.CompletedProcess([], 0, b"42\n", b"")
-        call = unittest.mock.Mock(args={"id": tool}, id="1")
-        call.name = "artifact_run_tool"
-        with unittest.mock.patch("core.nova_tools.subprocess.run", return_value=done):
-            turn._use_tool(call)
-            turn._use_tool(call)
+        with unittest.mock.patch("core.nova_tools.subprocess.run", return_value=done) as started:
+            agent.use_tool(Call("1", "artifact_run_tool", {"id": tool}))
+            agent.use_tool(Call("2", "artifact_run_tool", {"id": tool}))
+        asked = [data["detail"] for data in approvals_of(events)]
         self.assertEqual(len(asked), 1)
+        self.assertEqual(started.call_count, 2)
         self.assertIn("print(41 + 1)", asked[0])  # der Host sieht vorher den Code
         self.run_tool("artifact_update", id=tool, code="print(43)")
         self.assertFalse(self.box.preapproved("artifact_run_tool", {"id": tool}))
 
     def test_changing_tool_always_asks(self):
         tool = self._tool(read_only=False)
-        turn = NovaTurn(self.nova, "test", [])
-        asked = []
-        turn.approval.connect(lambda number, title, detail, dangerous, for_chat: (asked.append((dangerous, for_chat)),
-                                                                                  turn.resolve(number, True, True)),
-                              Qt.ConnectionType.DirectConnection)
-        call = unittest.mock.Mock(args={"id": tool}, id="1")
-        call.name = "artifact_run_tool"
+        self.ctx.config.set("nova.approval_mode", nova_permissions.AUTO)  # auch Auto fragt bei Code
+        agent, events = nova_agent(self.nova, lambda data: (True, True))
         with unittest.mock.patch("core.nova_tools.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"", b"")):
-            turn._use_tool(call)
-            turn._use_tool(call)
+            agent.use_tool(Call("1", "artifact_run_tool", {"id": tool}))
+            agent.use_tool(Call("2", "artifact_run_tool", {"id": tool}))
+        asked = [(data["dangerous"], data["for_chat"]) for data in approvals_of(events)]
         self.assertEqual(asked, [(True, False), (True, False)])  # nie „in diesem Chat immer“
 
     def test_user_can_create_and_edit_artifacts(self):
@@ -7291,10 +7415,11 @@ class NovaArtifacts(unittest.TestCase):
     def test_panel_shows_cards_and_details(self):
         made = self.run_tool("artifact_create", title="Domains einrichten", kind="aufgabe", steps="A\nB").split(": ")[1]
         panel = self.ctx.nova_panel
-        panel.show_page(1)
+        panel.show_page("artifacts")
+        self.assertEqual(panel.current_page(), "artifacts")
         cards = panel.artifacts.findChildren(QWidget, "NovaArtifactCard")
         self.assertEqual(len(cards), 1)
-        self.assertEqual(panel.tabs[1].text(), i18n.translate("Artefakte") + " · 1")
+        self.assertTrue(panel.sidebar.artifacts.toolTip().endswith(" · 1"))  # die Seitenleiste zählt die offenen
         # [Antigravity Start: Test für sauberes Umschalten ohne überlappenden "Neues Artefakt"-Button]
         create_buttons = [b for b in panel.artifacts.findChildren(QPushButton) if b.text() in ("Neues Artefakt", i18n.translate("Neues Artefakt"))]
         self.assertEqual(len(create_buttons), 1)
@@ -7446,33 +7571,29 @@ class OvhDomains(unittest.TestCase):
 
     def test_change_shows_old_and_new_and_waits_for_yes(self):
         box = self.ctx.nova.toolbox
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        shown = []
-        turn.approval.connect(lambda number, title, detail, dangerous, for_chat: (shown.append((detail, dangerous)),
-                                                                                  turn.resolve(number, True, False)),
-                              Qt.ConnectionType.DirectConnection)
+        agent, events = nova_agent(self.ctx.nova, lambda data: (True, False))
         monitor = nova_artifacts.new_artifact("OVH", "ueberwachung")
         self.ctx.nova.artifacts.save(monitor)
-        call = unittest.mock.Mock(args={"zone": "example.de", "subdomain": "www", "field_type": "A", "target": "5.6.7.8",
-                                        "artifact": monitor["id"]}, id="1")
-        call.name = "ovh_dns_change"
-        parts = turn._use_tool(call)
+        result = agent.use_tool(Call("1", "ovh_dns_change", {"zone": "example.de", "subdomain": "www", "field_type": "A",
+                                                             "target": "5.6.7.8", "artifact": monitor["id"]}))
+        shown = [(data["detail"], data["dangerous"]) for data in approvals_of(events)]
         detail, dangerous = shown[0]
         self.assertIn("alt:\n  www A 1.2.3.4 (TTL 3600)", detail)
         self.assertIn("neu:\n  www A 5.6.7.8 (TTL 3600)", detail)
         self.assertTrue(dangerous)
         self.assertIn(("PUT", "/domain/zone/example.de/record/1", {"subDomain": "www", "target": "5.6.7.8", "ttl": 3600}), self.api.calls)
         self.assertEqual(self.api.calls[-1][:2], ("POST", "/domain/zone/example.de/refresh"))
-        self.assertIn("Zone neu geladen", parts[0].function_response.response["result"])
+        self.assertTrue(result["ok"], result)
+        self.assertIn("Zone neu geladen", result["result"])
         self.assertIn("1.2.3.4", self.ctx.nova.artifacts.get(monitor["id"])["history"][-1]["text"])
         self.assertFalse(box._plans)
 
     def test_refused_change_changes_nothing(self):
-        turn = NovaTurn(self.ctx.nova, "test", [])
-        turn.approval.connect(lambda number, *_rest: turn.resolve(number, False, False), Qt.ConnectionType.DirectConnection)
-        call = unittest.mock.Mock(args={"zone": "example.de", "subdomain": "www", "field_type": "A", "target": "9.9.9.9"}, id="1")
-        call.name = "ovh_dns_change"
-        turn._use_tool(call)
+        agent, events = nova_agent(self.ctx.nova, lambda data: (False, False))
+        result = agent.use_tool(Call("1", "ovh_dns_change", {"zone": "example.de", "subdomain": "www", "field_type": "A",
+                                                             "target": "9.9.9.9"}))
+        self.assertEqual(len(approvals_of(events)), 1)
+        self.assertIn("ABGELEHNT", result["result"])
         self.assertFalse([c for c in self.api.calls if c[0] != "GET"])
 
     def test_change_without_shown_plan_is_refused(self):
@@ -7498,9 +7619,10 @@ class OvhDomains(unittest.TestCase):
         self.assertNotIn("geheim-wert", text)
 
     def test_ovh_tools_only_in_the_dev_build(self):
-        with unittest.mock.patch("core.nova_tools.is_dev", return_value=False):
-            names = {tool["name"] for tool in nova_tools.declarations({})[0]["function_declarations"]}
+        names = {tool["name"] for tool in nova_toolset(dev=False).declarations({})[0]["function_declarations"]}
         self.assertNotIn("ovh_dns_change", names)
+        dev = {tool["name"] for tool in nova_toolset(dev=True).declarations({})[0]["function_declarations"]}
+        self.assertIn("ovh_dns_change", dev)
         self.assertIn("artifact_create", names)
         self.assertIn("connection_request", names)  # eigene Anbindungen bauen kann jeder
 
@@ -7581,39 +7703,53 @@ class NovaVoice(unittest.TestCase):
         self.assertEqual(self.ctx.config.get("nova.voice_style"), "")
 
     def test_with_voice_nova_switches_to_gemini_live(self):
-        with unittest.mock.patch.object(nova_voice.LiveTalk, "start") as live, \
-                unittest.mock.patch.object(NovaTurn, "start") as normal, \
-                unittest.mock.patch("core.nova_controller.LiveSpeech.start"):  # kein echter Ton, kein Netz
+        nova = self.nova
+        nova.gemini_key = lambda: "test"
+        with unittest.mock.patch("core.nova.voice.audio.sounddevice", return_value=unittest.mock.Mock()), \
+                unittest.mock.patch.object(nova_live.LiveTalk, "start") as live, \
+                unittest.mock.patch("core.nova.session.AgentThread.start") as normal, \
+                unittest.mock.patch("core.nova.voice.speech.Speech.start"), \
+                unittest.mock.patch("core.gemini_client.client_for"):  # kein echter Ton, kein Netz
             self.ctx.config.set("nova.speak", False)
-            self.nova.send("Hallo")
+            nova.send("Hallo")
             self.assertEqual((live.call_count, normal.call_count), (0, 1))
-            self.nova.turn = None
+            self.assertIsNone(nova.live)
+            nova.worker = None
             self.ctx.config.set("nova.speak", True)
-            self.nova.send("Hallo nochmal")
-            self.assertEqual(live.call_count, 1)
-            self.assertIsInstance(self.nova.turn, nova_voice.LiveTalk)
-            self.assertEqual(self.nova.turn.typed, "Hallo nochmal")
-            self.nova.turn = None
-            self.ctx.config.set("nova.speak_engine", "tts")
-            self.nova.send("Und jetzt?")
-            self.assertEqual(normal.call_count, 2)
-            self.nova.turn = None
+            self.ctx.config.set("nova.speak_engine", "live")
+            nova.send("Hallo nochmal")
+            self.assertEqual((live.call_count, normal.call_count), (1, 1))
+            self.assertIsInstance(nova.live, nova_live.GeminiLive)
+            self.assertEqual(nova.live.typed, "Hallo nochmal")
+            nova.live = None
+            self.ctx.config.set("nova.speak_engine", "tts")  # Vorlesen statt Live: das normale Modell antwortet
+            nova.send("Und jetzt?")
+            self.assertEqual((live.call_count, normal.call_count), (1, 2))
+            self.assertIsNotNone(nova.voice.speech)  # und die gewählte Stimme liest vor
+            nova.worker = None
+            nova.voice.speech = None
+        self.assertEqual([m["text"] for m in nova.log.messages], ["Hallo", "Hallo nochmal", "Und jetzt?"])
 
     def test_live_context_keeps_only_text(self):
         from google.genai import types
         contents = [types.Content(role="user", parts=[types.Part(text="Hi")]),
                     types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="x", args={}))]),
                     types.Content(role="model", parts=[types.Part(text="Hallo!")])]
-        kept = nova_voice.text_context(contents)
-        self.assertEqual([content.parts[0].text for content in kept], ["Hi", "Hallo!"])
+        self.assertEqual(nova_live.text_turns(contents), [("user", "Hi"), ("model", "Hallo!")])
+        self.assertEqual(nova_live.text_turns(contents, limit=1), [("model", "Hallo!")])
 
     def test_spoken_turn_lands_in_the_chat(self):
-        talk = nova_voice.LiveTalk(self.nova, "test", self.nova._history())
+        talk = nova_live.GeminiLive(self.nova, "test", self.nova._history())
         talk.heard_text, talk.answer = "Wie spät ist es?", "Kurz nach neun."
-        self.nova.turn = talk
-        with unittest.mock.patch.object(self.nova, "sender", return_value=talk):
-            self.nova._finish()
+        self.nova.live = talk
+        finished = []
+        self.nova.finished.connect(finished.append)
+        with unittest.mock.patch.object(self.nova, "_name_later"), unittest.mock.patch.object(self.nova, "_summarize_later"):
+            self.nova.voice._live_done(talk)
         self.assertEqual([m["text"] for m in self.nova.log.messages], ["Wie spät ist es?", "Kurz nach neun."])
+        self.assertIsNone(self.nova.live)
+        self.assertEqual(finished[-1]["answer"], "Kurz nach neun.")
+        self.assertEqual([part.text for c in self.nova._history() for part in c.parts], ["Wie spät ist es?", "Kurz nach neun."])
 
     def test_gate_stops_after_a_pause(self):
         gate = SpeechGate(1.0)
@@ -7646,9 +7782,12 @@ class NovaVoice(unittest.TestCase):
     def test_dictation_shows_live_text(self):
         panel = self.ctx.nova_panel
         panel._rebuild()
-        panel._start_live()  # beim Zuhören erscheint die Blase, das Verstandene wächst darin
-        panel._on_partial("Erinnere mich an")
-        self.assertEqual(panel.live.text.toPlainText(), "Erinnere mich an")
+        self.nova.voice.ptt_partial.emit("Erinnere mich an")  # beim Diktat wächst das Verstandene im Eingabefeld
+        self.assertEqual(panel.composer.toPlainText(), "Erinnere mich an")
+        self.nova.send = unittest.mock.Mock()
+        self.nova.voice.ptt_done.emit("Erinnere mich an den Müll")
+        self.nova.send.assert_called_once_with("Erinnere mich an den Müll")  # am Ende geht es ab
+        self.assertEqual(panel.composer.toPlainText(), "")
 
     def test_heard_text_grows_in_one_bubble(self):
         panel = self.ctx.nova_panel
@@ -7656,8 +7795,11 @@ class NovaVoice(unittest.TestCase):
         panel._on_heard("Wie ")
         panel._on_heard("geht's?")
         self.assertEqual(panel.live.text.toPlainText(), "Wie geht's?")
-        panel._on_busy(False)
+        self.assertEqual([bubble.who for bubble in panel.chat.bubbles], ["user"])  # eine Blase, die mitwächst
+        bubble = panel.live
+        panel._on_finished({"stopped": False, "error": "", "answer": ""})
         self.assertIsNone(panel.live)
+        self.assertFalse(bubble.live)  # das Gesagte bleibt stehen
 
 
 class DevSearch(unittest.TestCase):

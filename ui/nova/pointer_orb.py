@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QWidget
 
 from core.nova import pointer as logic
 from ui.animation import duration_of
-from ui.nova.style import palette
+from ui.nova.style import orb_colors, palette
 from ui.nova_visuals import fade, paint_orb
 
 ORB_PX = 22  # Durchmesser der Kugel
@@ -134,7 +134,7 @@ class PointerOrb(QObject):
     def fly_to(self, x: float, y: float, label: str, origin: QPoint) -> None:
         """Zum Ziel (physische Bildschirm-Pixel) fliegen. Läuft schon ein Flug, geht es direkt zum neuen Ziel."""
         target = logic.physical_to_logical(x, y, qt_monitors())
-        self._colors = dict(palette(self.ctx))
+        self._colors = orb_colors(palette(self.ctx))
         self._label = (label or "").strip()
         self._side = -self._side
         font = self._label_font()
