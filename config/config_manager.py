@@ -292,6 +292,13 @@ DEFAULTS: dict[str, Any] = {
         "allow_screen": True,
         "allow_input": False,
         "models": "gemini-3.5-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite",
+        # Neue Nova (4.8, core/nova): Arbeitsweise wie ein Agent
+        "approval_mode": "fragen",  # fragen, bearbeiten oder auto (core/nova/permissions.py)
+        "tool_rules": {},  # Werkzeug -> erlauben, fragen oder aus; fehlt es, gilt der Modus
+        "work_folder": "",  # leer: Dokumente\Nova
+        "max_steps": 40,  # Werkzeug-Schritte pro Aufgabe, danach fragt Nova, ob sie weitermachen soll
+        "max_cost": 0.5,  # geschätzte Euro pro Aufgabe, danach fragt Nova
+        "section": "chat",  # zuletzt offener Bereich der Seitenleiste
     },
     "ai": {  # welcher KI-Anbieter Suche und Nova antwortet (core/ai_providers.py); die Keys liegen im Anmeldespeicher
         "search_provider": "gemini",
