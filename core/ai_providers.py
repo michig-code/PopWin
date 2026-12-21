@@ -229,6 +229,14 @@ class Reply:
     calls: list[Call] = field(default_factory=list)
     native: list = field(default_factory=list)  # was danach im Format des Anbieters in den Verlauf kommt
     stop: str = ""
+    tokens_in: int = 0  # verbrauchte Tokens, soweit der Anbieter sie meldet (Kosten in der Nova-Statusleiste)
+    tokens_out: int = 0
+
+
+def _usage(reply: "Reply", usage: dict | None, prompt: str, completion: str) -> None:
+    if isinstance(usage, dict):
+        reply.tokens_in = int(usage.get(prompt) or reply.tokens_in or 0)
+        reply.tokens_out = int(usage.get(completion) or reply.tokens_out or 0)
 
 
 def _image_b64(part) -> str:
@@ -401,6 +409,7 @@ def stream_chat(p: Provider, key: str, model: str, messages: list[dict], tools: 
                 break
             if data.get("error"):
                 raise _http_error(p, 500, json.dumps(data))
+            _usage(reply, data.get("usage"), "prompt_tokens", "completion_tokens")
             for choice in data.get("choices") or []:
                 delta = choice.get("delta") or {}
                 if delta.get("content"):
@@ -458,6 +467,7 @@ def stream_responses(p: Provider, key: str, model: str, system: str, items: list
                 raise _http_error(p, 500, json.dumps({"error": error}))
             elif kind == "response.completed":
                 reply.stop = "completed"
+                _usage(reply, (data.get("response") or {}).get("usage"), "input_tokens", "output_tokens")
     if reply.text:
         reply.native.insert(0, {"role": "assistant", "content": reply.text})
     return reply
@@ -499,8 +509,11 @@ def stream_anthropic(p: Provider, key: str, model: str, system: str, messages: l
                     block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
                 elif delta.get("type") == "signature_delta":
                     block["signature"] = block.get("signature", "") + delta.get("signature", "")
+            elif kind_ == "message_start":
+                _usage(reply, (data.get("message") or {}).get("usage"), "input_tokens", "output_tokens")
             elif kind_ == "message_delta":
                 reply.stop = (data.get("delta") or {}).get("stop_reason") or reply.stop
+                _usage(reply, data.get("usage"), "input_tokens", "output_tokens")
             elif kind_ == "error":
                 raise _http_error(p, 529 if "overloaded" in json.dumps(data) else 500, json.dumps(data))
     complete = reply.stop != "max_tokens"
