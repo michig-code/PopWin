@@ -91,18 +91,19 @@ def fast_like_qt(window: QWidget) -> str:
 
 
 def program_behind(app) -> str:
-    """Stellt ein Programm nach, das wie ein Spiel einen Bildschirm füllt und die Farbe wechselt, und liest es aus."""
+    """Stellt ein Programm nach, das wie ein Spiel einen Bildschirm füllt und die Farbe wechselt, und liest es aus.
+    Dunkle Farben und nur alle 1,5 Sekunden ein Wechsel: Schnelles Blinken über den ganzen Bildschirm kann Anfälle auslösen."""
     code = ("import sys,time\nfrom PySide6.QtWidgets import QApplication,QWidget\nfrom PySide6.QtCore import QTimer\n"
             "a=QApplication([]); s=a.screens()[-1]; w=QWidget(); w.setWindowTitle('glass_check'); w.setGeometry(s.geometry()); n=[0]\n"
-            "def f(): n[0]+=1; w.setStyleSheet('background:'+('#c02020' if n[0]%2 else '#2020c0'))\n"
-            "t=QTimer(); t.timeout.connect(f); t.start(200); w.showFullScreen(); QTimer.singleShot(6000,a.quit); a.exec()")
+            "def f(): n[0]+=1; w.setStyleSheet('background:'+('#6a1c1c' if n[0]%2 else '#1c1c6a'))\n"
+            "t=QTimer(); t.timeout.connect(f); t.start(1500); w.showFullScreen(); QTimer.singleShot(9000,a.quit); a.exec()")
     process = subprocess.Popen([sys.executable, "-c", code])
     config = SimpleNamespace(get=lambda key: {"performance.level": "balanced"}.get(key))
     screen = QGuiApplication.screens()[-1]
     geo, bar, colors = screen.geometry(), None, []
     began = time.perf_counter()
     first = None
-    while time.perf_counter() - began < 5:
+    while time.perf_counter() - began < 8:
         app.processEvents()
         time.sleep(0.02)
         passed = time.perf_counter() - began
@@ -112,7 +113,7 @@ def program_behind(app) -> str:
             shown = time.perf_counter()
         if bar is not None and bar.glass.live is not None:
             color = bar.glass.live.image.pixelColor(bar.glass.live.spots[None].center().x() // 2 * 2, 40)
-            strong = "rot" if color.red() > color.blue() + 40 else "blau" if color.blue() > color.red() + 40 else "Desktop"
+            strong = "rot" if color.red() > color.blue() + 15 else "blau" if color.blue() > color.red() + 15 else "Desktop"
             if strong != "Desktop" and first is None:
                 first = (time.perf_counter() - shown) * 1000
             if not colors or colors[-1] != strong:
