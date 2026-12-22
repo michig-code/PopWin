@@ -48,6 +48,11 @@
 68. **FPS- und Leistungs-Overlay** mit PresentMon.
 69. **Neue Funktionen nach Updates einzeln wählen.**
 70. **Nova als Agent:** Aufgabenliste live, Schritt-Karten, Freigabe-Modi, Diff mit Rückgängig, STOPP, Hinzeigen, Taste halten, Weckwort, Live-Gespräch und alle Stimmen aller Anbieter (siehe [docs/nova.md](docs/nova.md)).
+71. **Live-Bild vom Ausschnitt** und **Bescheid sagen, wenn ein Task fertig ist** (Windows 11, auf Wunsch mit Herunterfahren).
+72. **Ablage in der Taskbar** und **Zwischenablage-Verlauf mit Bildern** ohne als geheim Markiertes.
+73. **Nova-Rezepte:** gelöste Aufgaben merken und wieder starten.
+74. **Look teilen** als `.popwin-look` mit Vorschaubild, **Winter und Silvester** auf dem Desktop.
+75. **Beim Streamen unsichtbar,** **Selbstschutz** pro Funktion und **Problem melden**.
 
 ## Ideen für später
 
