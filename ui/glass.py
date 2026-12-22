@@ -668,3 +668,9 @@ def sync(window: QWidget) -> None:
 
 def sync_menu(ctx, menu: QMenu, wanted: bool) -> None:
     _attach(ctx, menu, menu, wanted, "")
+
+
+def look_now(window: QWidget) -> None:
+    """Das Fenster kam gerade nach vorn; was hinter seinem Glas liegt, ist jetzt etwas anderes."""
+    if getattr(window, "_glass", None) is not None:
+        LiveGlass.get().look_now()

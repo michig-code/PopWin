@@ -1,7 +1,8 @@
 """Liest den Desktop-Hintergrund laufend aus, auch wenn er sich bewegt (Wallpaper Engine, eigene Videos).
 
 Windows.Graphics.Capture nimmt nur das Desktop-Fenster auf: Leisten, Widgets und Programme darüber sind nie im Bild und
-müssen dafür nicht versteckt werden. Die Bilder bleiben auf der Grafikkarte, heraus kommt nur der gewünschte Ausschnitt.
+müssen dafür nicht versteckt werden. Genauso lässt sich ein einzelnes Programm aufnehmen, das hinter dem Glas liegt, etwa
+ein Spiel. Die Bilder bleiben auf der Grafikkarte, heraus kommt nur der gewünschte Ausschnitt.
 Bewegt sich nichts, liefert Windows kein neues Bild und es entsteht keine Arbeit.
 
 COM direkt über ctypes, weil winsdk die Bilder nur als Ganzes herausgibt. Alle Aufrufe gehören in denselben Faden."""
@@ -100,15 +101,11 @@ def _factory(class_name: str, interface: str) -> _Com:
     return _Com(result)
 
 
-class DesktopCapture:
-    """Wirft OSError, wenn Windows den Desktop nicht hergibt (vor Windows 10 1903, manche Aufbauten vor 24H2)."""
+class Graphics:
+    """Der Zugang zur Grafikkarte, einer für alle Aufnahmen. Wirft OSError, wenn Windows keine Aufnahmen kann."""
 
-    def __init__(self, hwnd: int, origin: tuple[int, int]):
-        self.hwnd, self.origin = hwnd, origin
+    def __init__(self):
         self._parts: list[_Com] = []
-        self._frame: tuple[_Com, _Com] | None = None  # Aufnahme und ihre Textur
-        self._staging: dict[str, tuple[_Com, int, int]] = {}
-        self.pool = self.session = None
         combase = ctypes.WinDLL("combase")
         code = combase.RoInitialize(RO_MULTITHREADED)
         if code < 0 and code != RPC_E_CHANGED_MODE:
@@ -137,12 +134,41 @@ class DesktopCapture:
         if code < 0:
             raise OSError(f"Direct3D für WinRT: {code & 0xFFFFFFFF:#010x}")
         self.winrt = self._keep(self._keep(_Com(wrapped)).ask("Direct3DDevice"))
-        interop = self._keep(_factory("Windows.Graphics.Capture.GraphicsCaptureItem", "ItemInterop"))
-        self.item = self._keep(interop.out(3, self.hwnd, _iid("Item"), types=(wintypes.HWND, c_void_p)))
+        self.items = self._keep(_factory("Windows.Graphics.Capture.GraphicsCaptureItem", "ItemInterop"))
+        self.pools = self._keep(_factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", "PoolStatics"))
+
+    def close(self) -> None:
+        for part in reversed(self._parts):
+            part.release()
+        self._parts.clear()
+
+
+class WindowCapture:
+    """Nimmt ein Fenster laufend auf. `origin`: seine linke obere Ecke auf dem Bildschirm, in echten Pixeln.
+    Wirft OSError, wenn Windows dieses Fenster nicht hergibt."""
+
+    def __init__(self, graphics: Graphics, hwnd: int, origin: tuple[int, int]):
+        self.graphics, self.hwnd, self.origin = graphics, hwnd, origin
+        self._parts: list[_Com] = []
+        self._frame: tuple[_Com, _Com] | None = None  # Aufnahme und ihre Textur
+        self._staging: dict[str, tuple[_Com, int, int]] = {}
+        self.pool = self.session = None
+        try:
+            self._open()
+        except Exception:
+            self.close()
+            raise
+
+    def _keep(self, part: _Com) -> _Com:
+        self._parts.append(part)
+        return part
+
+    def _open(self) -> None:
+        self.item = self._keep(self.graphics.items.out(3, self.hwnd, _iid("Item"), types=(wintypes.HWND, c_void_p)))
         self.size = _Size()
         self.item.call(7, byref(self.size), types=(c_void_p,))
-        statics = self._keep(_factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", "PoolStatics"))
-        self.pool = self._keep(statics.out(6, self.winrt.pointer, BGRA8, BUFFERS, self.size, types=(c_void_p, c_int, c_int, _Size)))
+        self.pool = self._keep(self.graphics.pools.out(6, self.graphics.winrt.pointer, BGRA8, BUFFERS, self.size,
+                                                       types=(c_void_p, c_int, c_int, _Size)))
         self.session = self._keep(self.pool.out(10, self.item.pointer, types=(c_void_p,)))
         for name in ("Session2", "Session3"):  # ohne Mauszeiger, ohne gelben Rahmen; kennt nicht jedes Windows
             try:
@@ -169,6 +195,11 @@ class DesktopCapture:
         surface.release()
         self._let_go()
         self._frame = (newest, texture)
+        size = _Size()
+        newest.call(8, byref(size), types=(c_void_p,))
+        if size.width > 0 and size.height > 0 and (size.width, size.height) != (self.size.width, self.size.height):
+            self.size = size  # das Fenster ist gewachsen oder geschrumpft: Die nächsten Bilder brauchen passenden Platz
+            self.pool.call(6, self.graphics.winrt.pointer, BGRA8, BUFFERS, size, types=(c_void_p, c_int, c_int, _Size))
         return True
 
     @property
@@ -190,7 +221,7 @@ class DesktopCapture:
             self._done(frame)
 
     def read(self, x: int, y: int, width: int, height: int, purpose: str = "") -> np.ndarray | None:
-        """Ein Ausschnitt in echten Bildschirm-Pixeln als BGRA. Was außerhalb liegt, ist schwarz."""
+        """Ein Ausschnitt in echten Bildschirm-Pixeln als BGRA. Was außerhalb des Fensters liegt, ist schwarz."""
         if self._frame is None or width < 1 or height < 1:
             return None
         texture = self._frame[1]
@@ -202,17 +233,17 @@ class DesktopCapture:
         if box.right <= box.left or box.bottom <= box.top:
             return result
         staging = self._target(purpose, width, height)
-        self.context.void(46, staging.pointer, 0, 0, 0, 0, texture.pointer, 0, byref(box),
+        self.graphics.context.void(46, staging.pointer, 0, 0, 0, 0, texture.pointer, 0, byref(box),
                           types=(c_void_p, c_uint, c_uint, c_uint, c_uint, c_void_p, c_uint, c_void_p))
         mapped = _Mapped()
-        self.context.call(14, staging.pointer, 0, MAP_READ, 0, byref(mapped), types=(c_void_p, c_uint, c_uint, c_uint, c_void_p))
+        self.graphics.context.call(14, staging.pointer, 0, MAP_READ, 0, byref(mapped), types=(c_void_p, c_uint, c_uint, c_uint, c_void_p))
         try:
             wide, high = box.right - box.left, box.bottom - box.top
             raw = np.frombuffer((c_ubyte * (mapped.row * high)).from_address(mapped.data), np.uint8).reshape(high, mapped.row)
             column, row = box.left - left, box.top - top
             result[row:row + high, column:column + wide] = raw[:, :wide * 4].reshape(high, wide, 4)
         finally:
-            self.context.void(15, staging.pointer, 0, types=(c_void_p, c_uint))
+            self.graphics.context.void(15, staging.pointer, 0, types=(c_void_p, c_uint))
         return result
 
     def _target(self, purpose: str, width: int, height: int) -> _Com:
@@ -222,7 +253,7 @@ class DesktopCapture:
                 return known[0]
             known[0].release()
         desc = _TextureDesc(width, height, 1, 1, BGRA8, 1, 0, STAGING, 0, CPU_READ, 0)
-        made = self.device.out(5, byref(desc), None, types=(c_void_p, c_void_p))
+        made = self.graphics.device.out(5, byref(desc), None, types=(c_void_p, c_void_p))
         self._staging[purpose] = (made, width, height)
         return made
 
@@ -244,7 +275,7 @@ class DesktopCapture:
                     closable.call(6, checked=False)
                     closable.release()
         except OSError as exc:
-            log.info("Desktop-Aufnahme endete unsauber: %s", exc)
+            log.info("Aufnahme endete unsauber: %s", exc)
         for purpose in list(self._staging):
             self.forget(purpose)
         for part in reversed(self._parts):

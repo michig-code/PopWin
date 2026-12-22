@@ -1,6 +1,6 @@
 """Hält das Liquid Glass lebendig: Bewegt sich der Hintergrund, bricht jede Glasplatte ihn live.
 
-Ein eigener Faden holt den Hintergrund (core/desktop_capture.py), rechnet auf der Grafikkarte (core/glass_gl.py) und gibt
+Ein eigener Faden holt den Hintergrund und die Programme davor (core/desktop_capture.py), rechnet auf der Grafikkarte (core/glass_gl.py) und gibt
 fertige Bilder an ui/glass.py. Steht der Hintergrund still, gibt es nichts zu tun. Wie oft neu gemalt wird, richtet sich
 danach, wie lange das Malen auf diesem Rechner dauert: Das Glas darf die Oberfläche nie ausbremsen."""
 from __future__ import annotations
@@ -24,6 +24,11 @@ FRAME = 1 / 30
 SLOWEST = 1 / 5
 PAINT_SHARE = 0.2  # so viel der Zeit darf das Malen im Hauptfaden höchstens kosten
 LOOK_EVERY = 0.5  # Vollbild und Fenster dahinter
+LOOK_SOON = 0.1
+GAME_LOOK = 0.05  # im Spiel nur ein Blick darauf, welches Fenster vorn ist
+MOST_PROGRAMS = 4  # so viele Programme nimmt PopWin höchstens gleichzeitig auf
+PROGRAM_REST = 3.0  # so lange nach dem letzten Glas davor läuft eine Aufnahme noch weiter
+DESKTOP = 0
 ACK_LIMIT = 1.0  # so lange wartet eine Platte auf ihr Malen, bevor trotzdem das nächste Bild kommt
 REST_AFTER = 10.0  # niemand zeigt mehr Glas: Aufnahme und Speicher der Grafikkarte freigeben
 COARSE = 32
@@ -44,7 +49,7 @@ class Job:
     adapts: tuple[bool, ...]  # welche Platten ihre Farbe an die Helligkeit anpassen
     limit: float
     most: float
-    stays: bool  # Leiste oder Widget: Dahinter zählt nur der Hintergrund, nicht Programme, die darunter geschoben wurden
+    stays: bool  # Leiste oder Widget
 
     @property
     def rect(self) -> tuple[int, int, int, int]:
@@ -53,7 +58,7 @@ class Job:
 
 @dataclass
 class Still:
-    """Die ruhende Aufnahme eines Fensters (RGB). Wo Programme dahinter liegen, kommt das Bild von hier."""
+    """Die ruhende Aufnahme hinter einem Fenster (RGB), für Programme dahinter, die sich nicht live aufnehmen lassen."""
     image: np.ndarray
     x: int
     y: int
@@ -64,26 +69,48 @@ class _State:
         self.job: Job | None = None
         self.still: Still | None = None
         self.fresh = True
+        self.looked = False
         self.showing = False
         self.sent = 0.0  # Bild unterwegs seit, 0: gemalt
-        self.looked = 0.0
-        self.covers: list = []
+        self.covers: list = []  # was dahinter liegt, das vorderste zuerst
         self.buried = False
         self.strengths: dict = {}  # je Platte: (Glasfarbe, gewünschte und gerade gezeigte Deckkraft)
 
 
-def lay_over(scene: np.ndarray, corner: tuple[int, int], still: Still | None, covers: list) -> None:
-    """Setzt in den bewegten Hintergrund (BGRA) die Stellen ein, die ein Programm verdeckt."""
-    if still is None:
-        return
+def lay_over(scene: np.ndarray, corner: tuple[int, int], still: Still, cover: tuple[int, int, int, int]) -> None:
+    """Setzt in den Hintergrund (BGRA) die Stelle aus der ruhenden Aufnahme ein, die ein Programm verdeckt."""
     high, wide = still.image.shape[:2]
-    for left, top, right, bottom in covers:
-        left, top = max(left, still.x, corner[0]), max(top, still.y, corner[1])
-        right = min(right, still.x + wide, corner[0] + scene.shape[1])
-        bottom = min(bottom, still.y + high, corner[1] + scene.shape[0])
-        if left < right and top < bottom:
-            part = still.image[top - still.y:bottom - still.y, left - still.x:right - still.x]
-            scene[top - corner[1]:bottom - corner[1], left - corner[0]:right - corner[0], :3] = part[..., ::-1]
+    left, top = max(cover[0], still.x, corner[0]), max(cover[1], still.y, corner[1])
+    right = min(cover[2], still.x + wide, corner[0] + scene.shape[1])
+    bottom = min(cover[3], still.y + high, corner[1] + scene.shape[0])
+    if left < right and top < bottom:
+        part = still.image[top - still.y:bottom - still.y, left - still.x:right - still.x]
+        scene[top - corner[1]:bottom - corner[1], left - corner[0]:right - corner[0], :3] = part[..., ::-1]
+
+
+def cut(rect: tuple[int, int, int, int], other: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    part = (max(rect[0], other[0]), max(rect[1], other[1]), min(rect[2], other[2]), min(rect[3], other[3]))
+    return part if part[0] < part[2] and part[1] < part[3] else None
+
+
+def fills(rect: tuple[int, int, int, int], cover) -> bool:
+    return cut(rect, cover.rect) == rect
+
+
+def look_behind(windows: list, hwnd: int, rect: tuple[int, int, int, int]) -> tuple[bool, list]:
+    """(ist das Fenster ganz verdeckt, welche Fenster liegen dahinter). `windows`: das vorderste zuerst.
+    Hinter einem, das alles ausfüllt, ist nichts mehr zu sehen."""
+    place = next((number for number, window in enumerate(windows) if window.hwnd == hwnd), None)
+    if place is None:
+        return False, []
+    buried = any(window.app and not window.own and fills(rect, window) for window in windows[:place])
+    behind = []
+    for window in windows[place + 1:]:
+        if cut(rect, window.rect):
+            behind.append(window)
+            if fills(rect, window):
+                break
+    return buried, behind
 
 
 def coarse(scene: np.ndarray) -> np.ndarray:
@@ -94,8 +121,80 @@ def coarse(scene: np.ndarray) -> np.ndarray:
     return few.reshape(few.shape[0] // block, block, few.shape[1] // block, block, 3).mean((1, 3), dtype=np.float32)
 
 
-def all_covered(rect: tuple[int, int, int, int], covers: list) -> bool:
-    return any(c[0] <= rect[0] and c[1] <= rect[1] and c[2] >= rect[2] and c[3] >= rect[3] for c in covers)
+class Sources:
+    """Die laufenden Aufnahmen: der Desktop und die Programme, die gerade hinter einem Glas zu sehen sind."""
+
+    def __init__(self):
+        from core.desktop_capture import Graphics, WindowCapture
+        self._capture, self.graphics = WindowCapture, Graphics()
+        self.desktop = None
+        self._programs: dict = {}  # Fenster: (Aufnahme oder None, zuletzt gebraucht)
+
+    def open_desktop(self) -> bool:
+        """False: Der Explorer startet gerade neu."""
+        if self.desktop is not None and win_api.is_window(self.desktop.hwnd):
+            return True
+        if self.desktop is not None:
+            self.desktop.close()
+            self.desktop = None
+            return False
+        self.desktop = self._capture(self.graphics, *win_api.desktop_backdrop())
+        return True
+
+    def program(self, window) -> object | None:
+        """Die Aufnahme dieses Programms. None, wenn sie nicht geht oder schon genug andere laufen."""
+        now = time.monotonic()
+        if window.hwnd in self._programs:
+            capture = self._programs[window.hwnd][0]
+        elif window.own or sum(known is not None for known, _used in self._programs.values()) >= MOST_PROGRAMS:
+            return None
+        else:
+            try:
+                capture = self._capture(self.graphics, window.hwnd, window.rect[:2])
+            except OSError as exc:
+                log.info("Ein Programm lässt sich nicht live aufnehmen: %s", exc)
+                capture = None
+        self._programs[window.hwnd] = capture, now
+        if capture is not None:
+            capture.origin = window.rect[:2]
+        return capture
+
+    def advance(self) -> set[int]:
+        """Holt überall das neueste Bild. -> die Fenster, in denen sich etwas bewegt hat"""
+        now, moved = time.monotonic(), set()
+        for hwnd, (capture, used) in list(self._programs.items()):
+            if now - used > PROGRAM_REST or not win_api.is_window(hwnd):
+                self._drop(hwnd)
+                continue
+            try:
+                if capture is not None and capture.advance():
+                    moved.add(hwnd)
+            except OSError:  # das Fenster schließt gerade
+                self._drop(hwnd)
+        if self.desktop is not None and self.desktop.advance():
+            moved.add(DESKTOP)
+        return moved
+
+    def _drop(self, hwnd: int) -> None:
+        capture, _used = self._programs.pop(hwnd)
+        if capture is not None:
+            capture.close()
+
+    def pause(self) -> None:
+        """Im Spiel nimmt PopWin nichts auf, auch das Spiel nicht."""
+        for hwnd in list(self._programs):
+            self._drop(hwnd)
+
+    def forget_all_but(self, purposes: set[str]) -> None:
+        for capture in (self.desktop, *(known for known, _used in self._programs.values())):
+            for purpose in set(capture.purposes if capture is not None else ()) - purposes:
+                capture.forget(purpose)
+
+    def close(self) -> None:
+        self.pause()
+        if self.desktop is not None:
+            self.desktop.close()
+        self.graphics.close()
 
 
 class LiveGlass(QObject):
@@ -116,6 +215,7 @@ class LiveGlass(QObject):
         self._paint_ms: dict[object, float] = {}
         self._thread: threading.Thread | None = None
         self._stopping = False
+        self._look_now = False
         self._surface: QOffscreenSurface | None = None
         self.ready.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
         QApplication.instance().aboutToQuit.connect(self.stop)
@@ -155,6 +255,12 @@ class LiveGlass(QObject):
                 state.sent = 0.0
                 self._paint_ms[layer] = 0.8 * self._paint_ms.get(layer, milliseconds) + 0.2 * milliseconds
 
+    def look_now(self) -> None:
+        """Eine Leiste kam über einem Spiel nach vorn: gleich nachsehen, was jetzt hinter ihr liegt."""
+        with self._wake:
+            self._look_now = True
+            self._wake.notify()
+
     def _deliver(self, layer, job, image, spots) -> None:
         if layer in self._states:
             layer.take_live(job, image, spots)
@@ -173,10 +279,10 @@ class LiveGlass(QObject):
         return min(SLOWEST, max(FRAME, busy / PAINT_SHARE))
 
     def _run(self) -> None:
-        capture = renderer = None
+        sources = renderer = None
         try:
-            from core.desktop_capture import DesktopCapture
-            quiet_since, looked, playing = time.monotonic(), 0.0, True
+            quiet_since, looked, front = time.monotonic(), 0.0, -1
+            playing, windows = True, []
             while not self._stopping:
                 begun = time.monotonic()
                 with self._wake:
@@ -188,24 +294,28 @@ class LiveGlass(QObject):
                         continue
                     states = list(self._states.items())
                 quiet_since = begun
-                if begun - looked > LOOK_EVERY:
-                    looked, playing = begun, not win_api.foreground_is_fullscreen()
+                now_front = win_api.foreground_window()
+                known = {window.hwnd for window in windows}
+                unknown = playing and any(state.job.hwnd not in known for _layer, state in states)  # gerade aufgegangen
+                if (now_front != front or self._look_now or begun - looked > LOOK_EVERY or unknown and begun - looked > LOOK_SOON):
+                    self._look_now = False
+                    front, looked, playing = now_front, begun, not win_api.foreground_is_fullscreen()
+                    windows = win_api.stacked_windows() if playing else []
+                    if not playing and sources is not None:
+                        sources.pause()
+                    for _layer, state in states:
+                        state.looked = False
                 if playing:
-                    if capture is None:
-                        hwnd, corner = win_api.desktop_backdrop()
-                        capture, renderer = DesktopCapture(hwnd, corner), renderer or GlassRenderer(self._surface)
-                    elif not win_api.is_window(capture.hwnd):  # der Explorer wurde neu gestartet
-                        capture.close()
-                        capture = None
+                    sources = sources or Sources()
+                    renderer = renderer or GlassRenderer(self._surface)
+                    if not sources.open_desktop():
                         time.sleep(1)
                         continue
-                    moved = capture.advance()
-                    if capture.ready:
-                        for layer, state in states:
-                            self._serve(capture, renderer, layer, state, moved)
-                for purpose in set(capture.purposes if capture is not None else ()) - {str(id(layer)) for layer, _state in states}:
-                    capture.forget(purpose)
-                rest = (self.pause() if playing else LOOK_EVERY) - (time.monotonic() - begun)
+                    moved = sources.advance()
+                    for layer, state in states:
+                        self._serve(sources, renderer, layer, state, moved, windows)
+                    sources.forget_all_but({str(id(layer)) for layer, _state in states})
+                rest = (self.pause() if playing else GAME_LOOK) - (time.monotonic() - begun)
                 with self._wake:
                     if not self._stopping:
                         self._wake.wait(max(rest, 0.003))
@@ -215,8 +325,8 @@ class LiveGlass(QObject):
             for layer in list(self._states):
                 self._send(layer, None, None, None)
         finally:
-            if capture is not None:
-                capture.close()
+            if sources is not None:
+                sources.close()
             if renderer is not None:
                 renderer.close()
 
@@ -226,34 +336,53 @@ class LiveGlass(QObject):
         except RuntimeError:  # Qt räumt beim Beenden schon auf
             self._stopping = True
 
-    def _serve(self, capture, renderer, layer, state: _State, moved: bool) -> None:
-        now = time.monotonic()
-        job, still = state.job, state.still
-        if state.sent and now - state.sent < ACK_LIMIT:
-            state.fresh = state.fresh or moved  # verpasst: gleich nach dem Malen nachholen
-            return
-        if now - state.looked > LOOK_EVERY or state.fresh:
-            state.looked = now
-            covers = [] if job.stays else win_api.windows_behind(job.hwnd, job.rect)
-            state.buried = job.stays and win_api.is_buried(job.hwnd, job.rect)
+    def _serve(self, sources: Sources, renderer, layer, state: _State, moved: set[int], windows: list) -> None:
+        job = state.job
+        if not state.looked or state.fresh:
+            state.looked = True
+            state.buried, covers = look_behind(windows, job.hwnd, job.rect)
+            if job.stays:  # andere Teile von PopWin gehören nicht ins Glas der Leisten
+                covers = [window for window in covers if not window.own]
             if covers != state.covers:
                 state.covers, state.fresh = covers, True
-        if state.buried or not (moved or state.fresh):
-            state.fresh = state.fresh or moved
-            return
-        state.fresh = False
-        if all_covered(job.rect, state.covers):  # hinter dem Fenster bewegt sich nichts, was wir kennen
-            if state.showing:
+        behind = [(window, sources.program(window)) for window in state.covers] if not state.buried else []
+        full = bool(state.covers) and fills(job.rect, state.covers[-1])
+        state.fresh = state.fresh or not full and DESKTOP in moved or any(window.hwnd in moved for window, _capture in behind)
+        if state.buried or not state.fresh or state.sent and time.monotonic() - state.sent < ACK_LIMIT:
+            return  # verpasste Bilder kommen gleich nach dem Malen nach
+        if any(capture is not None and not capture.ready for _window, capture in behind):
+            return  # das erste Bild eines Programms ist gleich da
+        if full and all(capture is None for _window, capture in behind) and (state.still is not None or job.stays):
+            state.fresh = False
+            if state.showing:  # nichts davon lässt sich live zeigen
                 state.showing = False
                 self._send(layer, job, None, None)
             return
-        scene = capture.read(job.x, job.y, job.width, job.height, str(id(layer)))
-        lay_over(scene, (job.x, job.y), still, state.covers)
+        if not (full and behind[-1][1] is not None) and not sources.desktop.ready:
+            return
+        state.fresh = False
+        scene = self._scene(sources, job, state.still, behind, full, str(id(layer)))
         image, spots = renderer.render(scene, self._adapt(job, scene, state), job.ratio)
         high, wide = image.shape[:2]
         picture = QImage(image.data, wide, high, wide * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
         state.sent, state.showing = time.monotonic(), True
         self._send(layer, job, picture, spots)
+
+    @staticmethod
+    def _scene(sources: Sources, job: Job, still: Still | None, behind: list, full: bool, purpose: str) -> np.ndarray:
+        """Baut zusammen, was hinter dem Glas liegt: hinten der Desktop, davor die Programme."""
+        scene = None if full and behind[-1][1] is not None else sources.desktop.read(job.x, job.y, job.width, job.height, purpose)
+        for window, capture in reversed(behind):
+            left, top, right, bottom = cut(job.rect, window.rect)
+            if capture is not None:
+                part = capture.read(left, top, right - left, bottom - top, purpose)
+                if scene is None:
+                    scene = part
+                else:
+                    scene[top - job.y:bottom - job.y, left - job.x:right - job.x] = part
+            elif still is not None:
+                lay_over(scene, (job.x, job.y), still, window.rect)
+        return scene
 
     @staticmethod
     def _adapt(job: Job, scene: np.ndarray, state: _State) -> list[Plate]:

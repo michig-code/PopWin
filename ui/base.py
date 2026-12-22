@@ -738,6 +738,7 @@ class BarWindow(ThemedWindow):
             self._fade_in(QUICK_MS)  # macht sie sofort durchsichtig - erst danach nach vorn, sonst blitzt sie auf
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)
         self._place_in_z()
+        glass.look_now(self)
 
     def behind_game(self) -> bool:
         """Liegt hinter einem Vollbild-Spiel oder -Video und ist nicht zu sehen: Dann spart sich die Leiste ihre Arbeit.

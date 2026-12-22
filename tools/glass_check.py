@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -89,13 +90,48 @@ def fast_like_qt(window: QWidget) -> str:
     return f"Abweichung im Mittel {off.mean():.3f}, höchstens {off.max()}, leer {(fast == 0).mean():.0%}"
 
 
+def program_behind(app) -> str:
+    """Stellt ein Programm nach, das wie ein Spiel einen Bildschirm füllt und die Farbe wechselt, und liest es aus."""
+    code = ("import sys,time\nfrom PySide6.QtWidgets import QApplication,QWidget\nfrom PySide6.QtCore import QTimer\n"
+            "a=QApplication([]); s=a.screens()[-1]; w=QWidget(); w.setWindowTitle('glass_check'); w.setGeometry(s.geometry()); n=[0]\n"
+            "def f(): n[0]+=1; w.setStyleSheet('background:'+('#c02020' if n[0]%2 else '#2020c0'))\n"
+            "t=QTimer(); t.timeout.connect(f); t.start(200); w.showFullScreen(); QTimer.singleShot(6000,a.quit); a.exec()")
+    process = subprocess.Popen([sys.executable, "-c", code])
+    config = SimpleNamespace(get=lambda key: {"performance.level": "balanced"}.get(key))
+    screen = QGuiApplication.screens()[-1]
+    geo, bar, colors = screen.geometry(), None, []
+    began = time.perf_counter()
+    first = None
+    while time.perf_counter() - began < 5:
+        app.processEvents()
+        time.sleep(0.02)
+        passed = time.perf_counter() - began
+        if bar is None and passed > 2.5:
+            bar = window(SimpleNamespace(theme=SimpleNamespace(mode="dark"), config=config), screen, "Bar", geo.adjusted(6, geo.height() - 160, -6, -90))
+            bar.raise_()
+            shown = time.perf_counter()
+        if bar is not None and bar.glass.live is not None:
+            color = bar.glass.live.image.pixelColor(bar.glass.live.spots[None].center().x() // 2 * 2, 40)
+            strong = "rot" if color.red() > color.blue() + 40 else "blau" if color.blue() > color.red() + 40 else "Desktop"
+            if strong != "Desktop" and first is None:
+                first = (time.perf_counter() - shown) * 1000
+            if not colors or colors[-1] != strong:
+                colors.append(strong)
+    if bar is not None:
+        bar.glass.remove()
+        bar.close()
+    process.terminate()
+    return f"Farben im Glas nacheinander: {colors}; Spiel zu sehen nach {first and round(first)} ms"
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 8
     app = QApplication(sys.argv[:1])
     hwnd, corner = win_api.desktop_backdrop()
     print("Desktop-Fenster", win_api.class_name(hwnd), corner, flush=True)
-    capture = desktop_capture.DesktopCapture(hwnd, corner)
+    graphics = desktop_capture.Graphics()
+    capture = desktop_capture.WindowCapture(graphics, hwnd, corner)
     end, got = time.perf_counter() + 2, 0
     while time.perf_counter() < end:
         got += capture.advance()
@@ -103,9 +139,12 @@ def main() -> int:
     print(f"Aufnahme läuft, {got / 2:.0f} neue Bilder/s, Größe {capture.size.width}x{capture.size.height}", flush=True)
     print("Vergleich mit dem Bildschirm (Fenster darüber zählen als ungleich):", compare(capture), flush=True)
     capture.close()
-    for owner, name in ((desktop_capture.DesktopCapture, "advance"), (desktop_capture.DesktopCapture, "read"),
+    graphics.close()
+    behind = program_behind(app)
+    print("Programm hinter dem Glas:", behind, flush=True)
+    for owner, name in ((desktop_capture.WindowCapture, "advance"), (desktop_capture.WindowCapture, "read"),
                         (glass_gl.GlassRenderer, "render"), (glass_live.LiveGlass, "_serve"), (glass_live.LiveGlass, "_deliver"),
-                        (win_api, "windows_behind"), (win_api, "is_buried"), (win_api, "foreground_is_fullscreen")):
+                        (win_api, "stacked_windows"), (win_api, "foreground_is_fullscreen")):
         timed(owner, name)
     config = SimpleNamespace(get=lambda key: {"performance.level": "balanced"}.get(key))
     ctx, shown = SimpleNamespace(theme=SimpleNamespace(mode="dark"), config=config), []
@@ -134,7 +173,7 @@ def main() -> int:
               f"Abstand {live.pause() * 1000:.0f} ms; CPU {100 * (time.process_time() - marks['cpu']) / passed:.0f} % eines Kerns, "
               f"davon Hauptfaden {100 * (time.thread_time() - marks['main']) / passed:.0f} %")
         print("schnell gegen Qt:", "; ".join(fast_like_qt(each) for each in shown))
-        print("verdeckt:", [(state.buried, len(state.covers)) for state in live._states.values()])
+        print("verdeckt:", [(state.buried, [window.rect for window in state.covers]) for state in live._states.values()])
         for name, values in sorted(times.items()):
             print(f"  {name}: {len(values)}x, Mittel {np.mean(values):.2f} ms, 95 % unter {np.percentile(values, 95):.2f} ms, max {max(values):.2f} ms")
         app.quit()

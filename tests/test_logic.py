@@ -1,6 +1,7 @@
 """Reine Logik, ohne Fenster und ohne Eingriff ins System. Start: python tests/test_logic.py"""
 import asyncio
 import ctypes
+import collections
 import importlib.util
 import io
 import json
@@ -3076,15 +3077,51 @@ class TileThemes(unittest.TestCase):
     def test_live_glass_keeps_programs_behind_a_window(self):
         """Bewegt sich nur das Hintergrundbild, bleibt ein Programm hinter dem Fenster im Glas stehen."""
         import numpy
-        from ui.glass_live import Still, all_covered, lay_over
+        from ui.glass_live import Still, lay_over
         scene = numpy.zeros((40, 60, 4), numpy.uint8)
         still = Still(numpy.full((40, 60, 3), (10, 20, 30), numpy.uint8), 100, 200)
-        lay_over(scene, (100, 200), still, [(110, 205, 400, 215)])
+        lay_over(scene, (100, 200), still, (110, 205, 400, 215))
         self.assertEqual(scene[7, 15, :3].tolist(), [30, 20, 10])  # BGR
         self.assertEqual(int(scene[:5].max()), 0)
         self.assertEqual(int(scene[:, :10].max()), 0)
-        self.assertTrue(all_covered((100, 200, 160, 240), [(0, 0, 500, 500)]))
-        self.assertFalse(all_covered((100, 200, 160, 240), [(0, 0, 150, 500), (150, 0, 500, 500)]))
+
+    def test_live_glass_sees_the_game_behind_the_bars(self):
+        """Windows-Taste im Vollbild: Im Glas der Leisten liegt das Spiel, nicht der Desktop. Im Spiel selbst ruht alles."""
+        from ui.glass_live import look_behind
+        Stacked = collections.namedtuple("Stacked", "hwnd rect own app")
+        screen, bar = (0, 0, 1920, 1080), (0, 1000, 1920, 1080)
+        game, other = Stacked(7, screen, False, True), Stacked(8, screen, False, True)
+        dock, menu = Stacked(1, bar, True, False), Stacked(2, (600, 400, 1300, 990), True, False)
+        self.assertEqual(look_behind([menu, dock, game, other], 1, bar), (False, [game]))
+        self.assertEqual(look_behind([menu, dock, game, other], 2, menu.rect), (False, [game]))
+        self.assertTrue(look_behind([game, dock, other], 1, bar)[0])
+        self.assertEqual(look_behind([dock], 1, bar), (False, []))
+        small = Stacked(9, (100, 900, 500, 1050), False, True)
+        self.assertEqual(look_behind([dock, small, other], 1, bar), (False, [small, other]))
+
+    def test_live_glass_puts_programs_over_the_desktop(self):
+        import numpy
+        from ui.glass_live import Job, LiveGlass
+        Stacked = collections.namedtuple("Stacked", "hwnd rect own app")
+
+        class Picture:
+            def __init__(self, color):
+                self.color, self.ready, self.asked = color, True, []
+
+            def read(self, x, y, width, height, _purpose):
+                self.asked.append((x, y, width, height))
+                return numpy.full((height, width, 4), self.color, numpy.uint8)
+        sources = unittest.mock.Mock(desktop=Picture(10))
+        job = Job(1, 100, 100, 80, 40, 1.0, (), (), (), 92, 0.82, True)
+        program, game = Picture(50), Picture(90)
+        part = (Stacked(5, (140, 90, 400, 120), False, True), program)
+        scene = LiveGlass._scene(sources, job, None, [part], False, "")
+        self.assertEqual((int(scene[5, 60, 0]), int(scene[5, 10, 0]), int(scene[30, 60, 0])), (50, 10, 10))
+        self.assertEqual(program.asked, [(140, 100, 40, 20)])
+        sources.desktop.asked.clear()
+        scene = LiveGlass._scene(sources, job, None, [part, (Stacked(6, (0, 0, 999, 999), False, True), game)], True, "")
+        self.assertEqual((int(scene[5, 60, 0]), int(scene[30, 60, 0])), (50, 90))
+        self.assertEqual(sources.desktop.asked, [])  # vom Desktop ist nichts zu sehen, also wird er auch nicht gelesen
 
     def test_live_glass_packs_every_plate_into_its_own_place(self):
         from core.glass_gl import Plate, pack

@@ -1524,43 +1524,38 @@ def desktop_backdrop() -> tuple[int, tuple[int, int]]:
     return (int(top), window_rect(top)[:2]) if top else (0, (0, 0))
 
 
-def _in_the_way(hwnd: int, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
-    """Der sichtbare Teil dieses Fensters im Rechteck, None, wenn es dort nichts verdeckt."""
-    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
-        return None
-    frame = wintypes.RECT()  # ohne den unsichtbaren Rand, den Windows an jedes Fenster legt
-    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(frame), ctypes.sizeof(frame)):
-        return None
-    found = (max(rect[0], frame.left), max(rect[1], frame.top), min(rect[2], frame.right), min(rect[3], frame.bottom))
-    if found[0] >= found[2] or found[1] >= found[3] or _is_cloaked(hwnd) or is_overlay(hwnd):
-        return None
-    return found
+@dataclass(frozen=True)
+class Stacked:
+    """Ein sichtbares Fenster über dem Desktop."""
+    hwnd: int
+    rect: tuple[int, int, int, int]
+    own: bool  # gehört zu diesem PopWin
+    app: bool  # ein echtes Programmfenster
 
 
-def windows_behind(hwnd: int, rect: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
-    """Welche Teile des Rechtecks verdecken Fenster, die unter `hwnd`, aber über dem Desktop liegen?"""
-    found = []
-    below = user32.GetWindow(hwnd, 2)  # GW_HWNDNEXT
-    for _ in range(2000):  # ändert sich die Reihenfolge gerade, liefe man sonst womöglich im Kreis
-        if not below or class_name(below) == "Progman":
-            break
-        part = _in_the_way(below, rect)
-        if part is not None and class_name(below) != "WorkerW":
-            found.append(part)
-        below = user32.GetWindow(below, 2)
-    return found
+def stacked_windows() -> list[Stacked]:
+    """Alles Sichtbare über dem Desktop, das vorderste zuerst. Durchsichtige Overlays, durch die die Maus geht, fehlen."""
+    found: list[Stacked] = []
+    mine = os.getpid()
+    frame = wintypes.RECT()
 
-
-def is_buried(hwnd: int, rect: tuple[int, int, int, int]) -> bool:
-    """Liegt ein einzelnes Fenster über dem ganzen Rechteck? Dann sieht es gerade niemand."""
-    above = user32.GetWindow(hwnd, GW_HWNDPREV)
-    for _ in range(2000):
-        if not above:
-            return False
-        if _in_the_way(above, rect) == rect and _is_task_window(above):
+    def callback(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
             return True
-        above = user32.GetWindow(above, GW_HWNDPREV)
-    return False
+        # ohne den unsichtbaren Rand, den Windows an jedes Fenster legt
+        if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(frame), ctypes.sizeof(frame)):
+            return True
+        rect = (frame.left, frame.top, frame.right, frame.bottom)
+        if rect[2] - rect[0] < 2 or rect[3] - rect[1] < 2 or _is_cloaked(hwnd) or is_overlay(hwnd):
+            return True
+        if class_name(hwnd) == "Progman":
+            return False
+        if class_name(hwnd) != "WorkerW":
+            found.append(Stacked(int(hwnd), rect, _pid(hwnd) == mine, _is_task_window(hwnd)))
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return found
 
 
 def is_uncovered(hwnd: int, x: int, y: int, width: int, height: int) -> bool:
