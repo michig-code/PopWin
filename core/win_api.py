@@ -1517,6 +1517,52 @@ def left_out_of_capture(hwnd: int):
             user32.SetWindowDisplayAffinity(hwnd, before.value)
 
 
+def desktop_backdrop() -> tuple[int, tuple[int, int]]:
+    """Das oberste Fenster, in dem der Hintergrund samt Wallpaper Engine liegt, und seine linke obere Ecke."""
+    host = wallpaper_host() or user32.FindWindowW("Progman", None)
+    top = user32.GetAncestor(host, 2) if host else 0
+    return (int(top), window_rect(top)[:2]) if top else (0, (0, 0))
+
+
+def _in_the_way(hwnd: int, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    """Der sichtbare Teil dieses Fensters im Rechteck, None, wenn es dort nichts verdeckt."""
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        return None
+    frame = wintypes.RECT()  # ohne den unsichtbaren Rand, den Windows an jedes Fenster legt
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(frame), ctypes.sizeof(frame)):
+        return None
+    found = (max(rect[0], frame.left), max(rect[1], frame.top), min(rect[2], frame.right), min(rect[3], frame.bottom))
+    if found[0] >= found[2] or found[1] >= found[3] or _is_cloaked(hwnd) or is_overlay(hwnd):
+        return None
+    return found
+
+
+def windows_behind(hwnd: int, rect: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
+    """Welche Teile des Rechtecks verdecken Fenster, die unter `hwnd`, aber über dem Desktop liegen?"""
+    found = []
+    below = user32.GetWindow(hwnd, 2)  # GW_HWNDNEXT
+    for _ in range(2000):  # ändert sich die Reihenfolge gerade, liefe man sonst womöglich im Kreis
+        if not below or class_name(below) == "Progman":
+            break
+        part = _in_the_way(below, rect)
+        if part is not None and class_name(below) != "WorkerW":
+            found.append(part)
+        below = user32.GetWindow(below, 2)
+    return found
+
+
+def is_buried(hwnd: int, rect: tuple[int, int, int, int]) -> bool:
+    """Liegt ein einzelnes Fenster über dem ganzen Rechteck? Dann sieht es gerade niemand."""
+    above = user32.GetWindow(hwnd, GW_HWNDPREV)
+    for _ in range(2000):
+        if not above:
+            return False
+        if _in_the_way(above, rect) == rect and _is_task_window(above):
+            return True
+        above = user32.GetWindow(above, GW_HWNDPREV)
+    return False
+
+
 def is_uncovered(hwnd: int, x: int, y: int, width: int, height: int) -> bool:
     """Liegt über dem Fenster nichts anderes? Geprüft an fünf Stellen, in echten Pixeln."""
     points = ((0.5, 0.5), (0.1, 0.2), (0.9, 0.2), (0.1, 0.8), (0.9, 0.8))

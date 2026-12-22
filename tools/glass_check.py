@@ -1,0 +1,132 @@
+"""Prüft unter Windows, ob das Liquid Glass bewegte Hintergründe live brechen kann und was es kostet.
+
+    python tools/glass_check.py [Sekunden]
+
+Zeigt für ein paar Sekunden eigene Leisten und ein Fenster aus Glas auf jedem Bildschirm und schreibt danach Zahlen.
+PopWin selbst und seine Einstellungen bleiben unberührt."""
+from __future__ import annotations
+
+import collections
+import logging
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import numpy as np  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+
+from core import desktop_capture, glass_gl, win_api  # noqa: E402
+from ui import glass, glass_live  # noqa: E402
+
+times: dict[str, list[float]] = collections.defaultdict(list)
+
+
+def timed(owner, name: str) -> None:
+    original = getattr(owner, name)
+
+    def wrapper(*arguments, **options):
+        begun = time.perf_counter()
+        try:
+            return original(*arguments, **options)
+        finally:
+            times[f"{owner.__name__}.{name}"].append((time.perf_counter() - begun) * 1000)
+    setattr(owner, name, wrapper)
+
+
+def window(ctx, screen, kind: str, rect) -> QWidget:
+    flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+    outer = QWidget(None, flags | Qt.WindowType.NoDropShadowWindowHint)
+    outer.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    outer.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    surface = QWidget(outer, objectName=kind)
+    box = QVBoxLayout(outer)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.addWidget(surface)
+    row = QHBoxLayout(surface) if kind == "Bar" else QVBoxLayout(surface)
+    for number in range(10 if kind == "Bar" else 6):
+        button = QPushButton(f"Knopf {number}", objectName="Secondary")
+        button.setStyleSheet("background: transparent; border: none; color: white; padding: 10px;")
+        row.addWidget(button)
+        row.addWidget(QLabel("Text", styleSheet="color: white;"))
+    outer.setGeometry(rect)
+    outer.show()
+    outer.glass = glass.GlassLayer(ctx, outer, surface)
+    return outer
+
+
+def compare(capture) -> str:
+    """Stimmt der ausgelesene Hintergrund mit dem überein, was auf einem Bildschirm zu sehen ist?"""
+    results = []
+    for screen in QGuiApplication.screens():
+        geo = screen.geometry()
+        shot = screen.grabWindow(0).toImage().convertToFormat(QImage.Format.Format_RGB32)
+        seen = np.frombuffer(shot.constBits(), np.uint8).reshape(shot.height(), shot.width(), 4)[::4, ::4, :3].astype(int)
+        capture.advance()
+        read = capture.read(geo.x(), geo.y(), shot.width(), shot.height(), "vergleich")[::4, ::4, :3].astype(int)
+        near = (np.abs(seen - read).max(2) < 24).mean()
+        results.append(f"{shot.width()}x{shot.height()}: {near:.0%} gleich, schwarz {(read.max(2) == 0).mean():.0%}")
+    return "; ".join(results)
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 8
+    app = QApplication(sys.argv[:1])
+    hwnd, corner = win_api.desktop_backdrop()
+    print("Desktop-Fenster", win_api.class_name(hwnd), corner, flush=True)
+    capture = desktop_capture.DesktopCapture(hwnd, corner)
+    end, got = time.perf_counter() + 2, 0
+    while time.perf_counter() < end:
+        got += capture.advance()
+        time.sleep(0.005)
+    print(f"Aufnahme läuft, {got / 2:.0f} neue Bilder/s, Größe {capture.size.width}x{capture.size.height}", flush=True)
+    print("Vergleich mit dem Bildschirm (Fenster darüber zählen als ungleich):", compare(capture), flush=True)
+    capture.close()
+    for owner, name in ((desktop_capture.DesktopCapture, "advance"), (desktop_capture.DesktopCapture, "read"),
+                        (glass_gl.GlassRenderer, "render"), (glass_live.LiveGlass, "_serve"), (glass_live.LiveGlass, "_deliver"),
+                        (win_api, "windows_behind"), (win_api, "is_buried"), (win_api, "foreground_is_fullscreen")):
+        timed(owner, name)
+    config = SimpleNamespace(get=lambda key: {"performance.level": "balanced"}.get(key))
+    ctx, shown = SimpleNamespace(theme=SimpleNamespace(mode="dark"), config=config), []
+    for screen in QGuiApplication.screens():
+        geo = screen.geometry()
+        shown.append(window(ctx, screen, "Bar", geo.adjusted(6, geo.height() - 160, -6, -90)))
+        shown.append(window(ctx, screen, "Panel", geo.adjusted(300, 200, 700 - geo.width(), 700 - geo.height())))
+    live, counted = glass_live.LiveGlass.get(), collections.Counter()
+    original = live.painted
+
+    def painted(layer, milliseconds):
+        counted[layer] += 1
+        times["malen " + layer.surface.objectName()].append(milliseconds)
+        original(layer, milliseconds)
+    live.painted = painted
+    marks = {}
+
+    def start():
+        times.clear()
+        counted.clear()
+        marks.update(cpu=time.process_time(), main=time.thread_time(), wall=time.perf_counter())
+
+    def finish():
+        passed = time.perf_counter() - marks["wall"]
+        print(f"kaputt: {live.broken}; {len(shown)} Fenster, je {[round(n / passed, 1) for n in counted.values()]} Bilder/s; "
+              f"Abstand {live.pause() * 1000:.0f} ms; CPU {100 * (time.process_time() - marks['cpu']) / passed:.0f} % eines Kerns, "
+              f"davon Hauptfaden {100 * (time.thread_time() - marks['main']) / passed:.0f} %")
+        for name, values in sorted(times.items()):
+            print(f"  {name}: {len(values)}x, Mittel {np.mean(values):.2f} ms, 95 % unter {np.percentile(values, 95):.2f} ms, max {max(values):.2f} ms")
+        app.quit()
+    QTimer.singleShot(2000, start)
+    QTimer.singleShot(int(2000 + seconds * 1000), finish)
+    app.exec()
+    live.stop()
+    print("sauber beendet", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

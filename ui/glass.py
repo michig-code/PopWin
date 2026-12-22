@@ -1,13 +1,15 @@
 """Malt das Liquid Glass des Themes „Liquid“ unter Leisten, Fenster, Widgets und ihre Knöpfe (Rechnung: core/glass.py).
 
 Was hinter einem Fenster liegt, kommt vom Bildschirm: bei Fenstern, die gerade aufgehen, kurz bevor man sie sieht, bei
-Leisten und Widgets mit einer Aufnahme, in der sie selbst fehlen. Das passiert nur beim Öffnen, Verschieben und wenn das
-Hintergrundbild wechselt. Dazwischen rechnet nichts, es werden nur fertige Bilder gemalt."""
+Leisten und Widgets mit einer Aufnahme, in der sie selbst fehlen. Bewegt sich der Hintergrund, übernimmt danach
+ui/glass_live.py und liefert laufend neue Bilder. Kann der Rechner das nicht, bleibt es bei der ruhenden Fassung: neu nur
+beim Öffnen, Verschieben und wenn das Hintergrundbild wechselt."""
 from __future__ import annotations
 
 import logging
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import shiboken6
@@ -16,8 +18,10 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QApplication, QMenu, QWidget
 
 from core import win_api
-from core.glass import SHADOW_ROOM, Spring, plate, soften
+from core.glass import SHADOW_ROOM, Spring, plate, readable, soften
+from core.glass_gl import Plate
 from ui.animation import is_reduced
+from ui.glass_live import Job, LiveGlass, Still
 
 log = logging.getLogger(__name__)
 SURFACES = ("Bar", "Panel", "Desklet")
@@ -43,10 +47,13 @@ def _pixmap(data, ratio: float) -> QPixmap:
     return pixmap
 
 
-def draw_stretched(painter: QPainter, area: QRectF, pixmap: QPixmap, cap: float) -> None:
-    """Zeichnet eine Platte in anderer Größe: Ecken und Ränder behalten ihre Form, nur die Mitte dehnt sich."""
-    ratio = pixmap.devicePixelRatio()
-    width, height = pixmap.width(), pixmap.height()
+def draw_stretched(painter: QPainter, area: QRectF, picture: QPixmap | QImage, cap: float, spot: QRect | None = None) -> None:
+    """Zeichnet eine Platte in anderer Größe: Ecken und Ränder behalten ihre Form, nur die Mitte dehnt sich.
+    `spot` ist ihr Platz im Bild, in echten Pixeln."""
+    ratio = picture.devicePixelRatio()
+    spot = spot or picture.rect()
+    width, height = spot.width(), spot.height()
+    draw = painter.drawImage if isinstance(picture, QImage) else painter.drawPixmap
     cap = min(cap, area.width() / 2, area.height() / 2, width / ratio / 2, height / ratio / 2)
     edge = cap * ratio
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -55,7 +62,7 @@ def draw_stretched(painter: QPainter, area: QRectF, pixmap: QPixmap, cap: float)
         for y, h, sy, sh in ((area.top(), cap, 0, edge), (area.top() + cap, area.height() - 2 * cap, edge, height - 2 * edge),
                              (area.bottom() - cap, cap, height - edge, edge)):
             if w > 0 and h > 0:
-                painter.drawPixmap(QRectF(x, y, w, h), pixmap, QRectF(sx, sy, max(sw, 1), max(sh, 1)))
+                draw(QRectF(x, y, w, h), picture, QRectF(spot.x() + sx, spot.y() + sy, max(sw, 1), max(sh, 1)))
 
 
 class Behind:
@@ -64,6 +71,7 @@ class Behind:
     def __init__(self, area: QRect, ratio: float, image):
         self.area, self.ratio, self.sharp = area, ratio, image
         self.soft = soften(image, ratio)
+        self.still: Still | None = None
 
     @classmethod
     def take(cls, screen, area: QRect) -> "Behind | None":
@@ -87,19 +95,11 @@ class Behind:
         return cls(area, ratio, numpy.full(size, color, numpy.uint8))
 
     def ink_for(self, rect: QRect, strength: float, mode: str) -> float:
-        """Über sehr hellem (im Hell-Modus: sehr dunklem) Grund mehr Glasfarbe, sonst verschwindet die Schrift."""
+        """Wie viel Glasfarbe es über dieser Stelle braucht, damit Schrift lesbar bleibt."""
         x, y = rect.x() - self.area.x(), rect.y() - self.area.y()
         part = self.soft[max(0, int(y * self.ratio)):int((y + rect.height()) * self.ratio):8,
                          max(0, int(x * self.ratio)):int((x + rect.width()) * self.ratio):8]
-        if not part.size:
-            return strength
-        import numpy
-        level = part @ numpy.array([0.299, 0.587, 0.114], dtype=numpy.float32)
-        worst = float(numpy.percentile(level, 95 if mode == "dark" else 5))
-        ink, limit = sum(INK[mode]) / 3, READABLE[mode]
-        if (worst <= limit) if mode == "dark" else (worst >= limit):
-            return strength
-        return min(MAX_INK, max(strength, (worst - limit) / (worst - ink)))
+        return readable(part, strength, INK[mode], READABLE[mode], MAX_INK)
 
     def plate(self, rect: QRect, radius: float, depth: float, ink, strength: float, shadow: bool) -> QPixmap:
         ratio = self.ratio
@@ -123,6 +123,14 @@ class _Button:
             self.x.target = self.y.target = 1.03 if button.underMouse() and button.isEnabled() else 1.0
 
 
+@dataclass
+class _Live:
+    """Das letzte Bild vom bewegten Hintergrund: alle Platten des Fensters nebeneinander in einem Bild."""
+    job: Job
+    image: QImage
+    spots: dict  # wem eine Platte gehört: ihr Platz im Bild
+
+
 class GlassLayer(QObject):
     """Hängt an einem Fenster und malt das Glas unter dessen Fläche."""
 
@@ -134,6 +142,9 @@ class GlassLayer(QObject):
         self._base_key = None
         self._buttons: dict[QAbstractButton, _Button] = {}
         self._stepped = 0.0
+        self.live: _Live | None = None
+        self._posted = False
+        self._unseen = False  # ein Live-Bild wartet aufs Malen
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
         self._settle.timeout.connect(self.settle)
         self._frames = QTimer(self, interval=FRAME_MS)
@@ -169,6 +180,7 @@ class GlassLayer(QObject):
             if shiboken6.isValid(widget):
                 widget.removeEventFilter(self)
         _Watch.get().drop(self)
+        LiveGlass.get().drop(self)
         self._settle.stop()
         self._frames.stop()
         if shiboken6.isValid(self.surface):
@@ -210,6 +222,8 @@ class GlassLayer(QObject):
         for state in self._buttons.values():
             state.key = None
         self.surface.update()
+        if self.live is not None:
+            self._post_soon()
 
     def settle(self) -> None:
         """Nach dem letzten Verschieben oder Wachsen: mit dem Bild an der neuen Stelle neu rechnen."""
@@ -224,11 +238,89 @@ class GlassLayer(QObject):
         if not covered:
             self.refresh()
         self._collect()
-        self._render_base()
-        for button in list(self._buttons):
-            if button.isVisible():
-                self._render_button(button, fresh=True)
+        if self.live is None:
+            self._render_base()
+            for button in list(self._buttons):
+                if button.isVisible():
+                    self._render_button(button, fresh=True)
+            self.surface.update()
+        self._post()
+
+    # --- Bewegter Hintergrund --------------------------------------------------------------
+    def _job(self) -> Job | None:
+        """Alles, was der Glas-Faden wissen muss: wo die Platten liegen und welche Farbe sie haben."""
+        area, screen = self.area(), self.window.screen()
+        if area.width() < 2 or area.height() < 2 or screen is None:
+            return None
+        ratio, frame = screen.devicePixelRatio(), screen.geometry()
+        base, room = self._global(area), DEPTH + 8
+        scene = base.adjusted(-room, -room, room, room).intersected(frame)
+        if scene.isEmpty():
+            return None
+
+        def pixels(rect: QRect) -> tuple[int, int, int, int]:
+            return (round((rect.x() - scene.x()) * ratio), round((rect.y() - scene.y()) * ratio),
+                    max(2, round(rect.width() * ratio)), max(2, round(rect.height() * ratio)))
+        keys, adapts = [None], [True]
+        plates = [Plate(*pixels(base), self.radius(area), DEPTH, INK[self.mode], PANEL, False)]
+        for button in self._buttons:
+            rect = self._place(button) if shiboken6.isValid(button) and button.isVisibleTo(self.surface) else QRect()
+            if rect.width() < 8 or rect.height() < 8:
+                continue
+            ink, strength = self._face(button)
+            keys.append(button)
+            adapts.append(ink == INK[self.mode])
+            plates.append(Plate(*pixels(self._global(QRectF(rect))), *self._button_form(button, rect), ink, strength, True))
+        return Job(int(self.window.winId()), frame.x() + round((scene.x() - frame.x()) * ratio),
+                   frame.y() + round((scene.y() - frame.y()) * ratio), round(scene.width() * ratio), round(scene.height() * ratio),
+                   ratio, tuple(plates), tuple(keys), tuple(adapts), READABLE[self.mode], MAX_INK, self.stays())
+
+    def _post(self) -> None:
+        self._posted = False
+        if not shiboken6.isValid(self.window) or not shiboken6.isValid(self.surface) or not self.window.isVisible():
+            return
+        live = LiveGlass.get()
+        if live.broken or self.ctx.config.get("performance.level") == "saver" or self.surface.property("bare") is True:
+            live.drop(self)
+            self._end_live()
+            return
+        job = self._job()
+        if job is not None:
+            live.post(self, job, self._still())
+
+    def _post_soon(self) -> None:
+        if not self._posted:
+            self._posted = True
+            QTimer.singleShot(0, self, self._post)
+
+    def _still(self) -> Still | None:
+        if self.behind is None or self.stays():
+            return None
+        if self.behind.still is None:
+            area, frame = self.behind.area, self.window.screen().geometry()
+            self.behind.still = Still(self.behind.sharp, frame.x() + round((area.x() - frame.x()) * self.behind.ratio),
+                                      frame.y() + round((area.y() - frame.y()) * self.behind.ratio))
+        return self.behind.still
+
+    def take_live(self, job: Job | None, image: QImage | None, spots) -> None:
+        if not shiboken6.isValid(self.surface) or not self.window.isVisible():
+            return
+        if image is None:
+            self._end_live()
+            return
+        image.setDevicePixelRatio(job.ratio)
+        self.live = _Live(job, image, {key: QRect(*spot) for key, spot in zip(job.keys, spots)})
+        self._unseen = True
         self.surface.update()
+
+    def _end_live(self) -> None:
+        if self.live is not None:
+            self.live = None
+            self._forget()
+            self._settle.start()
+
+    def _seen(self, begun: float) -> None:
+        LiveGlass.get().painted(self, (time.perf_counter() - begun) * 1000)
 
     # --- Platten ---------------------------------------------------------------------------
     def _collect(self) -> None:
@@ -287,6 +379,12 @@ class GlassLayer(QObject):
         rect = QRect(button.mapTo(self.surface, QPoint(0, 0)), button.size())
         return rect.adjusted(2, 1, -2, -1) if self.surface.objectName() == "Bar" else rect
 
+    @staticmethod
+    def _button_form(button: QAbstractButton, rect: QRect) -> tuple[float, float]:
+        """Radius und Tiefe"""
+        tile = button.objectName() == "QuickTile"
+        return min(24.0 if tile else rect.height() / 2, rect.height() / 2, rect.width() / 2), TILE_DEPTH if tile else BUTTON_DEPTH
+
     def _render_button(self, button: QAbstractButton, fresh: bool = False) -> _Button | None:
         state = self._buttons.get(button)
         rect = self._place(button)
@@ -302,9 +400,7 @@ class GlassLayer(QObject):
             return state
         if ink == INK[self.mode]:
             strength = self.behind.ink_for(spot, strength, self.mode)
-        tile = button.objectName() == "QuickTile"
-        radius = min(24.0 if tile else rect.height() / 2, rect.height() / 2, rect.width() / 2)
-        state.pixmap = self.behind.plate(spot, radius, TILE_DEPTH if tile else BUTTON_DEPTH, ink, strength, True)
+        state.pixmap = self.behind.plate(spot, *self._button_form(button, rect), ink, strength, True)
         state.key = key
         return state
 
@@ -312,27 +408,20 @@ class GlassLayer(QObject):
     def paint(self, event) -> None:
         if self.surface.property("bare") is True:  # Musik-Widget ohne eigene Fläche
             return
-        area = self.area()
+        begun = time.perf_counter()
         painter = QPainter(self.surface)
-        if self.base is None or self._base_key is None:
-            self._collect()
-            self._render_base()
-        if self.base is not None:
-            if self._base_key and self._base_key[0].size() == area.toRect().size():
-                painter.drawPixmap(area.topLeft(), self.base)
-            else:
-                draw_stretched(painter, area, self.base, self.radius(area))
-                self._settle.start()
+        self._paint_base(painter)
+        room = SHADOW_ROOM
         for button in self._buttons:
             if not shiboken6.isValid(button) or not button.isVisibleTo(self.surface):
                 continue
             rect = QRectF(self._place(button))
-            room = SHADOW_ROOM
             if not event.rect().intersects(rect.adjusted(-room, -room, room, room).toAlignedRect()):
                 continue
-            state = self._render_button(button)
-            if state is None or state.pixmap is None:
+            picture, spot, same = self._button_picture(button, rect)
+            if picture is None:
                 continue
+            state = self._buttons[button]
             painter.save()
             if not button.isEnabled():
                 painter.setOpacity(DISABLED)
@@ -341,12 +430,56 @@ class GlassLayer(QObject):
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 painter.scale(state.x.value, state.y.value)
             full = rect.translated(-rect.center()).adjusted(-room, -room, room, room)
-            if state.key[0].size() == rect.toRect().size():
-                painter.drawPixmap(full.topLeft(), state.pixmap)
+            if not same:
+                draw_stretched(painter, full, picture, room + rect.height() / 2, spot)
+            elif isinstance(picture, QImage):
+                painter.drawImage(full.topLeft(), picture, QRectF(spot))
             else:
-                draw_stretched(painter, full, state.pixmap, room + rect.height() / 2)
+                painter.drawPixmap(full.topLeft(), picture)
             painter.restore()
         painter.end()
+        if self._unseen:
+            self._unseen = False
+            QTimer.singleShot(0, self, lambda: self._seen(begun))  # danach haben auch die Knöpfe und Texte darüber gemalt
+
+    def _paint_base(self, painter: QPainter) -> None:
+        area = self.area()
+        if self.live is not None:
+            spot, ratio = self.live.spots[None], self.live.job.ratio
+            if abs(spot.width() - area.width() * ratio) < 1.5 and abs(spot.height() - area.height() * ratio) < 1.5:
+                painter.drawImage(area.topLeft(), self.live.image, QRectF(spot))
+            else:
+                draw_stretched(painter, area, self.live.image, self.radius(area), spot)
+                self._settle.start()
+            return
+        if self.base is None or self._base_key is None:
+            self._collect()
+            self._render_base()
+        if self.base is None:
+            return
+        if self._base_key and self._base_key[0].size() == area.toRect().size():
+            painter.drawPixmap(area.topLeft(), self.base)
+        else:
+            draw_stretched(painter, area, self.base, self.radius(area))
+            self._settle.start()
+
+    def _button_picture(self, button: QAbstractButton, rect: QRectF) -> tuple:
+        """(Bild, Platz darin, passt die Größe) für die Platte unter einem Knopf"""
+        if self.live is None:
+            state = self._render_button(button)
+            if state is None or state.pixmap is None:
+                return None, None, False
+            return state.pixmap, None, state.key[0].size() == rect.toRect().size()
+        spot = self.live.spots.get(button)
+        if spot is None:
+            self._post_soon()  # gerade erst erschienen
+            return None, None, False
+        plate = self.live.job.plates[self.live.job.keys.index(button)]
+        if (plate.ink, plate.strength) != self._face(button):
+            self._post_soon()
+        ratio = self.live.job.ratio
+        same = abs(plate.width - rect.width() * ratio) < 1.5 and abs(plate.height - rect.height() * ratio) < 1.5
+        return self.live.image, spot, same
 
     def _step(self) -> None:
         if not shiboken6.isValid(self.surface):
@@ -400,8 +533,14 @@ class GlassLayer(QObject):
             self._settle.start()
             if self.stays():
                 QTimer.singleShot(START_MS, self, self.refresh)  # beim Start steht oft noch die Taskbar von Windows da
+        elif watched is self.window and kind == QEvent.Type.Hide:
+            LiveGlass.get().drop(self)
+            self.live, self._unseen = None, False
+            self._base_key = None
         elif kind in self.LAYOUT and (watched is self.window or watched is self.surface):
             self._settle.start()
+            if self.live is not None:
+                self._post_soon()
         elif kind in self.POINTER and watched in self._buttons:
             QTimer.singleShot(0, self, lambda: shiboken6.isValid(watched) and self._wobble(watched))  # erst danach stimmt isDown()
         return False
@@ -449,7 +588,7 @@ class _Watch(QObject):
             self._seen = stamp
             self.waiting |= self.layers
         for layer in list(self.waiting):
-            if not shiboken6.isValid(layer) or layer.window.isVisible() and layer.refresh():
+            if not shiboken6.isValid(layer) or layer.window.isVisible() and (layer.live is not None or layer.refresh()):
                 self.waiting.discard(layer)
 
 

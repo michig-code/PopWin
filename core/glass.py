@@ -93,6 +93,20 @@ def soften(image: np.ndarray, ratio: float = 1.0, sigma: float = 20) -> np.ndarr
     return small
 
 
+def readable(part: np.ndarray, strength: float, ink: tuple[int, int, int], limit: float, most: float) -> float:
+    """Über sehr hellem Grund (bei heller Glasfarbe: sehr dunklem) mehr Glasfarbe, sonst verschwindet die Schrift.
+    `part` ist der weiche Hintergrund (RGB) unter der Platte, `limit` die Helligkeit, die er höchstens (mindestens) haben darf."""
+    if not part.size:
+        return strength
+    level = part.reshape(-1, 3) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    own = sum(ink) / 3
+    dark = own < 128
+    worst = float(np.percentile(level, 95 if dark else 5))
+    if worst <= limit if dark else worst >= limit:
+        return strength
+    return min(most, max(strength, (worst - limit) / (worst - own)))
+
+
 def plate(sharp: np.ndarray, soft: np.ndarray, x: int, y: int, width: int, height: int, radius: float, depth: float,
           ink: tuple[int, int, int], strength: float, ratio: float = 1.0, shadow: bool = False) -> np.ndarray:
     """Eine Glasplatte bei (x, y) im Hintergrundbild `sharp` (RGB, 0–255) als RGBA, Farben mit Alpha vormultipliziert.
