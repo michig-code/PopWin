@@ -2,7 +2,8 @@
 
 Eine Gruppe zeigt zu nur kleine Icons, offen die ganzen Namen. Die Dateien bleiben, wo sie sind: Gruppen gibt es nur in PopWin,
 schaltet man es aus, ist der Desktop wie vorher. Das Fenster ist nur dort dicht, wo Icons liegen, daneben bleibt der echte Desktop.
-"""
+
+Malt seine Flächen selbst, deshalb lässt ui/glass.py (Theme „Liquid“) ihn aus."""
 from __future__ import annotations
 
 import copy

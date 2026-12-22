@@ -1,5 +1,7 @@
 """Medien-Controller als eigenes Widget. Läuft Musik mit Songtext, zeigt es ihn je nach Größe: niedrig nur die gesungene
-Zeile, mittel ein paar Zeilen, hoch die ganze Liste. Bei Videos und Podcasts bleibt es beim Player."""
+Zeile, mittel ein paar Zeilen, hoch die ganze Liste. Bei Videos und Podcasts bleibt es beim Player.
+
+Ohne eigene Fläche (Eigenschaft „bare“) malt auch ui/glass.py (Theme „Liquid“) keine."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import QLabel

@@ -4,7 +4,8 @@ Geschlossen steht in der Taskbar eine Pille (Cover, laufender Titel, Zurück/Pla
 kurzes Verweilen oder Hochziehen öffnet die Karte darüber; ein Klick daneben oder ein Fensterwechsel schließt sie.
 Die Karte gibt es als „One UI Wellen“, „Farbkarte“ und „Kompakt“; spielen mehrere Apps, liegen sie gestapelt darunter.
 Knöpfe, die eine App laut Windows nicht kann, werden ausgegraut oder ausgeblendet. Gilt nur für die Taskbar.
-"""
+
+Malt seine Flächen selbst, deshalb lässt ui/glass.py (Theme „Liquid“) die Karte aus."""
 from __future__ import annotations
 
 import colorsys
