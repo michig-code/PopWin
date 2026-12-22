@@ -2063,7 +2063,10 @@ class SettingsWindow(NativeWindow):
         folder.clicked.connect(lambda: win_api.shell_open(str(LOG_DIR)))
         refresh = QPushButton("Aktualisieren", objectName="Secondary")
         refresh.clicked.connect(self._fill_diagnostics)
-        for button in (export, folder, refresh):
+        report = QPushButton("Problem melden", objectName="Primary")
+        report.clicked.connect(lambda: self.ctx.open_report())
+        export.setObjectName("Secondary")
+        for button in (report, export, folder, refresh):
             row.addWidget(button)
         form.addRow(row)
         page.note("Beim Export ersetzt PopWin deinen Benutzernamen, Pfade in deinem Benutzerordner und E-Mail-Adressen durch "
@@ -2202,8 +2205,17 @@ class SettingsWindow(NativeWindow):
         form.addRow(page.text("Erweiterungen sind fremder Code und dürfen alles, was PopWin darf. Füge nur welche hinzu, denen du vertraust."))
         form = page.group("Zwischenablage")
         form.addRow(self._check("privacy.clipboard_history", "Verlauf der Zwischenablage merken (in der Suche mit „v “)"))
-        form.addRow(page.text("Die letzten 25 kopierten Texte bleiben nur im Arbeitsspeicher und sind nach dem Beenden von PopWin weg. "
-                              "Lass das aus, wenn du Passwörter kopierst."))
+        form.addRow(page.text("Die letzten 25 Texte und 10 Bilder bleiben nur im Arbeitsspeicher und sind nach dem Beenden von PopWin "
+                              "weg. Was ein Passwort-Manager als geheim markiert, lässt PopWin aus. Passwörter, die du von Hand "
+                              "kopierst, erkennt es nicht."))
+        show = QPushButton("Zwischenablage-Verlauf öffnen", objectName="Secondary")
+        show.clicked.connect(lambda: self.ctx.open_clips())
+        form.addRow(show)
+        form = page.group("Beim Streamen unsichtbar")
+        form.addRow(self._check("privacy.hide_in_capture", "Nova, Benachrichtigungen und Live-Bilder in Streams verstecken"))
+        form.addRow(page.text("Du siehst sie weiter, in Discord, OBS und Aufnahmen fehlen sie. Auch auf deinen eigenen "
+                              "Screenshots. Braucht Windows 10 Version 2004 oder neuer. Die Benachrichtigungen von Windows selbst "
+                              "versteckt PopWin nicht."))
         form = page.group("Nova")
         form.addRow(self._check("nova.allow_memory", "Nova darf sich Dinge über dich merken"))
         form.addRow(self._check("nova.allow_screen", "Den Bildschirm ansehen"))

@@ -214,32 +214,7 @@ class FileIndex:
 
 
 # --- Verlauf der Zwischenablage -------------------------------------------------
-CLIP_PREFIX = "v "
-MAX_CLIPS = 25
-MAX_CLIP_LENGTH = 10000
-
-
-class ClipHistory:
-    """Die letzten kopierten Texte, nur im Arbeitsspeicher. Nichts davon kommt auf die Platte oder ins Internet."""
-
-    def __init__(self, limit: int = MAX_CLIPS):
-        self.limit = limit
-        self.items: list[str] = []
-
-    def add(self, text: str) -> None:
-        if not text or not text.strip() or len(text) > MAX_CLIP_LENGTH:
-            return
-        if text in self.items:
-            self.items.remove(text)
-        self.items.insert(0, text)
-        del self.items[self.limit:]
-
-    def clear(self) -> None:
-        self.items.clear()
-
-    def search(self, query: str) -> list[str]:
-        needle = query.strip().lower()
-        return [item for item in self.items if needle in item.lower()]
+CLIP_PREFIX = "v "  # der Verlauf selbst steht in core/clip_history.py
 
 
 def clip_label(text: str, width: int = 70) -> str:

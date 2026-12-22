@@ -58,6 +58,8 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
         (("nova",), "Nova öffnen oder schließen", ctx.nova.toggle),
         (("explorer", "dateien", "ordner"), "PopWin Explorer öffnen", ctx.open_explorer),
         (("papierkorb", "müll", "trash"), "Papierkorb öffnen", lambda: win_api.shell_open("shell:RecycleBinFolder")),
+        (("zwischenablage", "clipboard", "verlauf"), "Zwischenablage-Verlauf öffnen", lambda: ctx.open_clips()),
+        (("problem", "fehler", "bug", "melden"), "Problem melden", lambda: ctx.open_report()),
         (("sperren", "lock"), "PC sperren", win_api.lock_workstation),
         (("screenshot", "bildschirmfoto"), "Screenshot aufnehmen", lambda: win_api.send_keys(0x5B, 0x10, 0x53)),
     ]

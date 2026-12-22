@@ -1422,7 +1422,7 @@ class DWM_THUMBNAIL_PROPERTIES(ctypes.Structure):
                 ("opacity", ctypes.c_ubyte), ("fVisible", wintypes.BOOL), ("fSourceClientAreaOnly", wintypes.BOOL)]
 
 
-DWM_TNP_RECTDESTINATION, DWM_TNP_OPACITY, DWM_TNP_VISIBLE = 0x1, 0x4, 0x8
+DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE, DWM_TNP_OPACITY, DWM_TNP_VISIBLE = 0x1, 0x2, 0x4, 0x8
 dwmapi.DwmRegisterThumbnail.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.POINTER(ctypes.c_void_p))
 dwmapi.DwmUnregisterThumbnail.argtypes = (ctypes.c_void_p,)
 dwmapi.DwmUpdateThumbnailProperties.argtypes = (ctypes.c_void_p, ctypes.POINTER(DWM_THUMBNAIL_PROPERTIES))
@@ -1453,16 +1453,22 @@ def thumbnail_show(handle: int, rect: tuple[int, int, int, int], opacity: int = 
     return width, height
 
 
-def thumbnail_fill(handle: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Wie thumbnail_show, aber auch größer als das Original (Live-Bild): füllt das Rechteck seitenrichtig."""
+def thumbnail_fill(handle: int, rect: tuple[int, int, int, int],
+                   source: tuple[int, int, int, int] | None = None) -> tuple[int, int]:
+    """Wie thumbnail_show, aber auch größer als das Original (Live-Bild): füllt das Rechteck seitenrichtig.
+    `source`: nur dieser Ausschnitt der App (Pixel im Original), None = das ganze Fenster."""
     size = wintypes.SIZE()
     dwmapi.DwmQueryThumbnailSourceSize(handle, ctypes.byref(size))
+    region = source or (0, 0, size.cx, size.cy)
+    shown_width, shown_height = max(1, region[2] - region[0]), max(1, region[3] - region[1])
     left, top, right, bottom = rect
-    scale = min((right - left) / max(1, size.cx), (bottom - top) / max(1, size.cy))
-    width, height = round(size.cx * scale), round(size.cy * scale)
+    scale = min((right - left) / shown_width, (bottom - top) / shown_height)
+    width, height = round(shown_width * scale), round(shown_height * scale)
     x, y = left + (right - left - width) // 2, top + (bottom - top - height) // 2
     props = DWM_THUMBNAIL_PROPERTIES()
-    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+    # Den Ausschnitt immer mitschicken: Windows merkt sich sonst den vorigen.
+    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+    props.rcSource = wintypes.RECT(*region)
     props.rcDestination = wintypes.RECT(x, y, x + width, y + height)
     props.opacity = 255
     props.fVisible = True
@@ -1478,6 +1484,29 @@ def thumbnail_source_size(handle: int) -> tuple[int, int]:
 
 def thumbnail_unregister(handle: int) -> None:
     dwmapi.DwmUnregisterThumbnail(handle)
+
+
+WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x0, 0x11
+CAPTURE_HIDE_BUILD = 19041  # Windows 10 2004; ältere Fassungen zeigten statt nichts ein schwarzes Feld
+user32.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
+user32.GetWindowDisplayAffinity.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+
+
+def can_hide_from_capture() -> bool:
+    return sys.getwindowsversion().build >= CAPTURE_HIDE_BUILD
+
+
+def set_hidden_from_capture(hwnd: int, hidden: bool) -> bool:
+    """Eigenes Fenster in Streams, Aufnahmen und Screenshots weglassen; auf dem Bildschirm bleibt es sichtbar."""
+    wanted, now = WDA_EXCLUDEFROMCAPTURE if hidden else WDA_NONE, wintypes.DWORD()
+    if user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(now)) and now.value == wanted:
+        return True
+    return bool(user32.SetWindowDisplayAffinity(hwnd, wanted))
+
+
+def alert_sound() -> None:
+    """Der Hinweiston von Windows; so laut, wie Systemklänge eingestellt sind."""
+    user32.MessageBeep(0x40)
 
 
 def foreground_title() -> str:

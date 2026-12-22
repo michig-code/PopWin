@@ -129,7 +129,8 @@ DEFAULTS: dict[str, Any] = {
     # Wetter in der Topbar (core/weather.py, Open-Meteo): city = eingegebener Ort; place, latitude, longitude und
     # found_for merkt PopWin nach der Ortssuche, damit nur einmal gesucht wird
     "weather": {"city": "", "place": "", "latitude": None, "longitude": None, "found_for": ""},
-    "privacy": {"online_check": True, "clipboard_history": False},  # Verlauf: nur im RAM, ab Werk aus
+    "privacy": {"online_check": True, "clipboard_history": False,  # Verlauf: nur im RAM, ab Werk aus
+                "hide_in_capture": False},  # Nova, Meldungen und Live-Bilder fehlen in Streams (core/private_windows.py)
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
     "rust_core": False,  # Beta: Hooks und Fenster-Abfragen in Rust (core/native.py), wirkt nach Neustart

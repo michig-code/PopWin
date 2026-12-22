@@ -44,7 +44,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from config.config_manager import DEFAULT_DEBOUNCE_MS, ConfigManager  # noqa: E402
 from core import hardware, i18n, native, net_stats, paths, wallpapers, win_api, windows_pins  # noqa: E402
-from core.quick_answers import ClipHistory, FileIndex  # noqa: E402
+from core.clip_history import ClipHistory, is_secret  # noqa: E402
+from core.quick_answers import FileIndex  # noqa: E402
 from core.music_history import MusicHistory  # noqa: E402
 from core import new_features  # noqa: E402
 from core.game_library import GameLibrary  # noqa: E402
@@ -96,6 +97,7 @@ PID_FILE = LOG_DIR / "popwin.pid"
 _MUTEX_NAME = "PopWin.SingleInstance"
 SESSION_RETRY_MS = 30000
 WINDOW_CHANGE_DELAY_MS = 60  # Taskbar nach einem geschlossenen oder neuen Fenster sofort nachziehen
+SHUTDOWN_SECONDS = 60  # so lange lässt sich „Wenn fertig, PC herunterfahren“ noch abbrechen
 UPDATE_DELAY_MS = 20000  # erst wenn alles steht; die Suche fragt GitHub
 TASKBAR_GUARD_FAST_MS = 250
 TASKBAR_GUARD_SLOW_MS = 500  # länger lag die Windows-Taskleiste spürbar über dem Dock und fing Klicks ab
@@ -165,6 +167,11 @@ class PopWinApp(QObject):
         self.launcher = SearchLauncher(self)
         self.notifications = NotificationWatcher(self)
         self.task_progress = TaskProgressWatcher(self)  # startet erst, wenn eine Taskbar Fortschritt anzeigen will
+        from core.finish_watch import FinishWatcher
+        self.finish = FinishWatcher(self.task_progress, time.monotonic, self)  # „Sag Bescheid, wenn’s fertig ist“
+        self.finish.finished.connect(self._task_finished)
+        self.clip_panel = None
+        self.report_window = None
         self.notification_panel = NotificationPanel(self)
         self.calendar = CalendarPanel(self)
         self.nova_panel = NovaPanel(self)
@@ -279,6 +286,9 @@ class PopWinApp(QObject):
         ForegroundWatch.get().changed.connect(self.fullscreen.on_foreground)
         self.fullscreen.start()
         self.fps_overlay.start()
+        from core.private_windows import PrivateWindows
+        self.private_windows = PrivateWindows(self)  # beim Streamen unsichtbar
+        self.private_windows.sync()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
         # Läuft beim Start schon ein Spiel, kommt dafür kein Fokuswechsel mehr
@@ -561,7 +571,7 @@ class PopWinApp(QObject):
                 "widgets": lambda: self.widgets.set_visible(not self.config.get("widgets_visible")),
                 "quiet": lambda: quick_settings.set_do_not_disturb(not quick_settings.do_not_disturb()),
                 "profile_next": lambda: getattr(self, "profiles", None) and self.profiles.next_profile(),
-                "fps_overlay": self.fps_overlay.toggle,
+                "fps_overlay": self.fps_overlay.toggle, "clips": self.open_clips,
                 "play_pause": self.media.play_pause, "media_next": self.media.next, "media_previous": self.media.previous,
                 "volume_up": lambda: win_api.send_internal_keys(0xAF), "volume_down": lambda: win_api.send_internal_keys(0xAE),
                 "desktop_next": lambda: win_api.switch_virtual_desktop(1),
@@ -671,6 +681,61 @@ class PopWinApp(QObject):
             from ui.live_view import LiveViews
             self.live = LiveViews(self)
         self.live.show(hwnd)
+        self.private_windows.sync()  # das neue Bild sofort, nicht erst beim nächsten Takt
+
+    def open_clips(self) -> None:
+        """Verlauf der Zwischenablage an der Maus (ui/clip_panel.py)."""
+        from ui.clip_panel import ClipPanel
+        if self.clip_panel is None:
+            self.clip_panel = ClipPanel(self)
+        self.clip_panel.toggle()
+
+    def open_report(self) -> None:
+        """Problem melden (ui/report_window.py)."""
+        from ui.report_window import ReportWindow
+        if self.report_window is None:
+            self.report_window = ReportWindow(self)
+        self.report_window.present()
+
+    # --- „Sag Bescheid, wenn’s fertig ist“ (core/finish_watch.py) ------------------------
+    def watch_finish(self, key: str, target: str, name: str, progress: tuple[str, float], shutdown: bool) -> None:
+        from core.finish_watch import Watch
+        self.finish.add(Watch(key, target, name, shutdown, progress[1], progress[0]))
+
+    def _task_finished(self, watch, result: str) -> None:
+        from core.finish_watch import DONE, FAILED
+        from ui.hint import Hint
+        if watch.shutdown and result == DONE:
+            self._offer_shutdown(watch.name)
+            return
+        title = {DONE: "{} ist fertig", FAILED: "{} meldet einen Fehler"}.get(result, "{} zeigt keinen Fortschritt mehr")
+        if result == DONE:
+            text = "Der Fortschritt ist durchgelaufen."
+        elif watch.shutdown:
+            text = "Vielleicht fertig, vielleicht abgebrochen. Der PC bleibt deshalb an."
+        else:
+            text = "Der Fortschritt blieb stehen, bevor er voll war. Sieh lieber kurz nach."
+        Hint(self, i18n.translate(title).replace("{}", watch.name), i18n.translate(text)).present(sound=True)
+
+    def _offer_shutdown(self, name: str) -> None:
+        """Eine Minute zum Abbrechen; Schließen der Meldung zählt auch als Abbrechen."""
+        from ui.hint import Hint
+        left = [SHUTDOWN_SECONDS]
+        text = i18n.translate("Der PC fährt in {} Sekunden herunter. Speichere, was noch offen ist.")
+        hint = Hint(self, i18n.translate("{} ist fertig").replace("{}", name), text.replace("{}", str(left[0])),
+                    [(i18n.translate("Abbrechen"), None, True)], show_ms=0)
+        timer = QTimer(hint, interval=1000)
+
+        def tick() -> None:
+            left[0] -= 1
+            hint.detail.setText(text.replace("{}", str(left[0])))
+            if left[0] <= 0:
+                timer.stop()
+                win_api.shutdown()
+        timer.timeout.connect(tick)
+        hint.closed.connect(timer.stop)
+        timer.start()
+        hint.present(sound=True)
 
     def sync_builds(self) -> None:
         """Dev-Menü: mit dem anderen Devbuild abgleichen (ui/build_sync_dialog.py)."""
@@ -767,11 +832,18 @@ class PopWinApp(QObject):
                 self.set_dark_mode(mode)
 
     def _remember_clip(self) -> None:
-        """Nur Text, nur im Arbeitsspeicher, und nur, wenn der Verlauf unter Datenschutz eingeschaltet ist."""
-        if self.config.get("privacy.clipboard_history"):
-            self.clips.add(QGuiApplication.clipboard().text())
-        elif self.clips.items:
+        """Nur im Arbeitsspeicher, nie etwas als geheim Markiertes, und nur, wenn der Verlauf eingeschaltet ist."""
+        if not self.config.get("privacy.clipboard_history"):
             self.clips.clear()
+            return
+        board = QGuiApplication.clipboard()
+        mime = board.mimeData()
+        if mime is None or is_secret(mime):
+            return
+        if mime.hasText():  # Office legt Text und Bild zugleich ab, gemeint ist der Text
+            self.clips.add(mime.text())
+        elif mime.hasImage():
+            self.clips.add_image(board.image())
 
     def _remember_media(self, media) -> None:
         self.last_media = media
@@ -920,6 +992,7 @@ class PopWinApp(QObject):
         self.status.stop()
         self.media.stop()
         self.notifications.stop()
+        self.finish.stop()
         self.task_progress.stop()
         self.apps.wait(1000)
         self.config.flush()

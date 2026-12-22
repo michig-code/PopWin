@@ -1059,6 +1059,26 @@ class TaskButton(QPushButton):
             for window in live:
                 sub.addAction(window.title[:60] or window.exe, lambda h=window.hwnd: self.dock.ctx.show_live_view(h))
 
+    def _add_finish_actions(self, menu: QMenu) -> None:
+        """Nur solange die App Fortschritt zeigt: Bescheid sagen, wenn er durch ist (core/finish_watch.py)."""
+        ctx = self.dock.ctx
+        finish = getattr(ctx, "finish", None)
+        watch = finish.watches.get(self.key) if finish is not None else None
+        if finish is None or watch is None and self.progress is None:
+            return
+        name = self.name or self.display_name()
+
+        def toggled(on: bool, shutdown: bool) -> None:
+            if not on:
+                ctx.finish.remove(self.key)
+            elif self.progress is not None:
+                ctx.watch_finish(self.key, self.target, name, self.progress, shutdown)
+        for label, shutdown in (("Bescheid sagen, wenn fertig", False), ("Wenn fertig, PC herunterfahren", True)):
+            action = menu.addAction(i18n.translate(label))
+            action.setCheckable(True)
+            action.setChecked(watch is not None and watch.shutdown == shutdown)
+            action.triggered.connect(lambda on, s=shutdown: toggled(on, s))
+
     def _always_here(self, placer, hwnd: int) -> None:
         """Merkt Monitor und Platz dieses Fensters als feste Regel für das Programm."""
         rule = placer.rule_from_window(hwnd)
@@ -1140,6 +1160,7 @@ class TaskButton(QPushButton):
             menu.addSeparator()
             self._add_window_actions(menu)
             self._add_live_actions(menu)
+            self._add_finish_actions(menu)
             label = "Fenster schließen" if len(self.windows) == 1 else "Alle Fenster schließen"
             menu.addAction(label, lambda: [win_api.close_window(w.hwnd) for w in self.windows])
             if not any(w.popwin_app in win_api.INTERNAL_APPS for w in self.windows):

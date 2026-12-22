@@ -10042,7 +10042,7 @@ class QuickAnswers(unittest.TestCase):
         self.assertEqual(quick_answers.web_search_url("a b&c", "google"), "https://www.google.com/search?q=a+b%26c")
 
     def test_clip_history_keeps_newest_without_duplicates(self):
-        from core.quick_answers import ClipHistory
+        from core.clip_history import ClipHistory
         history = ClipHistory(3)
         for text in ("a", "b", "", "a", "c", "d", "x" * 20000):
             history.add(text)

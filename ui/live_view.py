@@ -15,18 +15,21 @@ PopWin sie statt dessen fast ganz aus dem Bild, damit das Bild weiterläuft (cor
 Im Spiel (Vollbild vorne oder ein Programm mit eigener Spiel-Einstellung) kann das Bild durchklickbar werden, damit
 ein Klick mit unsichtbarem Mauszeiger (Valorant & Co.) nicht aus Versehen das Bild trifft, verschiebt oder die App
 nach vorn holt. Oder Klicks gehen an die App im Bild, ohne dass das Spiel den Fokus verliert. Einstellbar ab Werk für
-alle Spiele und je Spiel, siehe GAME_INPUT."""
+alle Spiele und je Spiel, siehe GAME_INPUT.
+
+Der Ausschnitt-Knopf in der Leiste macht das Bild kurz groß; ein gezogener Rahmen bestimmt, welcher Teil der App
+weiterläuft (core/live_crop.py). Noch ein Klick zeigt wieder das ganze Fenster."""
 from __future__ import annotations
 
 import logging
 import time
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
-from core import i18n, parking, win_api
+from core import i18n, live_crop, parking, win_api
 from core.monitor_manager import screen_key
 from ui.animation import WindowAnimator, duration_of
 from ui.base import ICON_FONT, G
@@ -59,6 +62,7 @@ WATCH_MS = 250  # so oft schauen: lebt die App noch, wurde sie minimiert, ist da
 # „auto_forward“ = genauso, aber mit freier Maus gehen Klicks an die App im Bild, „through“ = immer durchklickbar,
 # „forward“ = Klicks immer an die App im Bild, „normal“ = wie außerhalb von Spielen.
 GAME_INPUT = ("auto", "auto_forward", "through", "forward", "normal")
+CROP_SHARE = 0.75  # so viel vom Bildschirm füllt das Bild, während man den Ausschnitt wählt
 GAME_CHECK_S = 0.2  # mehrere Live-Bilder teilen sich einen Blick aufs Spiel
 
 
@@ -232,6 +236,113 @@ class CornerButton(QPushButton):
         radius = {"square": 0.0, "small": 2.0, "round": 4.0}[self.kind]
         painter.drawRoundedRect(box, radius, radius)
         painter.end()
+
+
+class CropButton(QPushButton):
+    """Zwei Winkel wie bei einem Zuschneide-Werkzeug; gefüllt, solange nur ein Ausschnitt zu sehen ist."""
+
+    def __init__(self, parent=None):
+        super().__init__("", parent, objectName="LiveBarButton")
+        self.cropped = False
+        self.color = QColor("#F2F2F2")
+        self.setFixedSize(30, 26)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.set_cropped(False)
+
+    def set_cropped(self, cropped: bool) -> None:
+        self.cropped = cropped
+        self.setToolTip(i18n.translate("Wieder das ganze Fenster zeigen" if cropped else "Nur einen Ausschnitt zeigen"))
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(0, 0, 9, 9)
+        box.moveCenter(QRectF(self.rect()).center())
+        painter.setPen(QPen(self.color, 1.6))
+        if self.cropped:
+            painter.fillRect(box, self.color)
+        out = 3.5
+        painter.drawPolyline([QPointF(box.left(), box.top() - out), box.bottomLeft(), QPointF(box.right() + out, box.bottom())])
+        painter.drawPolyline([QPointF(box.left() - out, box.top()), box.topRight(), QPointF(box.right(), box.bottom() + out)])
+        painter.end()
+
+
+class CropPicker(QWidget):
+    """Liegt über dem vergrößerten Live-Bild: Rahmen ziehen wählt den Ausschnitt, Esc oder Rechtsklick bricht ab.
+    Eigenes Fenster, weil das Bild von Windows sonst über dem Rahmen läge."""
+
+    def __init__(self, view: "LiveView"):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
+        self.view = view
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.start: QPoint | None = None
+        self.frame = QRect()
+
+    def open(self) -> None:
+        self.start, self.frame = None, QRect()
+        self.setGeometry(self.view.geometry())
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shade = QPainterPath()
+        shade.addRect(QRectF(self.rect()))
+        if not self.frame.isEmpty():
+            hole = QPainterPath()
+            hole.addRect(QRectF(self.frame))
+            shade = shade.subtracted(hole)
+            painter.fillRect(self.frame, QColor(0, 0, 0, 1))  # ganz durchsichtig ginge die Maus hindurch
+        painter.fillPath(shade, QColor(0, 0, 0, 130))
+        if self.frame.isEmpty():
+            painter.setPen(QColor("#FFFFFF"))
+            font = painter.font()
+            font.setPixelSize(18)
+            painter.setFont(font)
+            painter.drawText(self.rect().adjusted(16, 16, -16, -16), int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                             i18n.translate("Zieh einen Rahmen um das, was du sehen willst. Esc bricht ab."))
+        else:
+            painter.setPen(QPen(self.view.bar.colors()[1], 2))
+            painter.drawRect(QRectF(self.frame).adjusted(1, 1, -1, -1))
+        painter.end()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            self.view.finish_crop(None)
+            return
+        self.start = event.position().toPoint()
+        self.frame = QRect()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self.start is not None:
+            self.frame = QRect(self.start, event.position().toPoint()).normalized().intersected(self.rect())
+            self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self.start is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.start = None
+        if self.frame.width() < 8 or self.frame.height() < 8:  # nur geklickt: noch einmal versuchen
+            self.frame = QRect()
+            self.update()
+            return
+        self.view.finish_crop(self.frame)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.view.finish_crop(None)
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.WindowDeactivate and self.isVisible():
+            QTimer.singleShot(0, lambda: shiboken6.isValid(self) and self.isVisible() and self.view.finish_crop(None))
+        return super().event(event)
 
 
 # Ecken-Griffe: (rechts?, unten?)
@@ -570,6 +681,9 @@ class LiveBar(QWidget):
         close.clicked.connect(view.close_view)
         row.addWidget(self.pin)
         row.addWidget(self.corners)
+        self.crop = CropButton(self)
+        self.crop.clicked.connect(view.toggle_crop)
+        row.addWidget(self.crop)
         row.addStretch(1)
         settings = QPushButton(G.SETTINGS, self, objectName="LiveBarButton")
         settings.setFixedSize(30, 26)
@@ -593,7 +707,7 @@ class LiveBar(QWidget):
     def apply_theme(self) -> None:
         background, accent = self.colors()
         text = "#111111" if background.lightness() > 128 else "#F2F2F2"
-        self.corners.color = QColor(text)
+        self.corners.color = self.crop.color = QColor(text)
         self.setStyleSheet(f"""
             QPushButton#LiveBarButton {{ background: transparent; border: none; border-radius: 6px; color: {text};
                                          font-family: "{ICON_FONT[0]}", "{ICON_FONT[1]}"; font-size: 13px; }}
@@ -628,6 +742,7 @@ class LiveBar(QWidget):
         self.apply_theme()
         self.pin.set_on(self.view.on_top)
         self.corners.set_kind(self.view.corners)
+        self.crop.set_cropped(self.view.crop is not None)
         self.setGeometry(self.target())
         if self.animator.running:  # mitten im Hereingleiten: das Ziel wandert mit
             self.animator._base = self.pos()
@@ -678,6 +793,9 @@ class LiveView(QWidget):
         self.ctx, self.source, self.manager = ctx, hwnd, manager
         self.on_top = bool(ctx.config.get("live_view.on_top", True))
         self.thumbnail = 0
+        self.crop: live_crop.Crop | None = None  # nur dieser Teil der App (Anteile), None = alles
+        self._before_crop: QRect | None = None  # Platz vor dem Vergrößern; gesetzt, solange man den Rahmen zieht
+        self._picker: CropPicker | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setMouseTracking(True)
         self.setMinimumSize(MIN_WIDTH, 90)
@@ -724,6 +842,8 @@ class LiveView(QWidget):
         if isinstance(place, dict):  # neu: Platz samt Verankerung
             self.anchor, self.anchor_screen = place.get("anchor", "") or "", place.get("screen", "") or ""
             self.tucked = place.get("tuck", "") or ""
+            self.crop = live_crop.valid(place.get("crop"))
+            self._limit_size()
             place = place.get("rect")
         if self.anchor not in ANCHORS:
             self.anchor = ""
@@ -735,7 +855,7 @@ class LiveView(QWidget):
                 self.setGeometry(tucked_rect(self.geometry(), self.screen().availableGeometry(), self.tucked))
                 self.tab.show_tab()
         else:
-            size = fit_size(win_api.thumbnail_source_size(self.thumbnail), DEFAULT_WIDTH)
+            size = fit_size(self._shown_size(), DEFAULT_WIDTH)
             area = self.screen().availableGeometry()
             self.setGeometry(area.right() - size.width() - 24, area.bottom() - size.height() - 24, size.width(), size.height())
         self._update_thumbnail()
@@ -756,14 +876,73 @@ class LiveView(QWidget):
     def _update_thumbnail(self) -> None:
         if self.thumbnail:
             ratio = self.devicePixelRatioF() or 1.0
-            win_api.thumbnail_fill(self.thumbnail, (0, 0, round(self.width() * ratio), round(self.height() * ratio)))
+            self._fill(round(self.width() * ratio), round(self.height() * ratio))
+
+    def _fill(self, width: int, height: int) -> None:
+        region = live_crop.pixels(self.crop, win_api.thumbnail_source_size(self.thumbnail)) if self.crop else None
+        win_api.thumbnail_fill(self.thumbnail, (0, 0, width, height), region)
+
+    def _shown_size(self) -> tuple[int, int]:
+        """Größe dessen, was das Bild zeigt: der Ausschnitt oder die ganze App."""
+        return live_crop.size(self.crop, win_api.thumbnail_source_size(self.thumbnail))
+
+    # --- Ausschnitt -------------------------------------------------------------------
+    def toggle_crop(self) -> None:
+        """Knopf in der Leiste: Ausschnitt wählen, oder wieder die ganze App zeigen."""
+        if self._before_crop is not None or not self.thumbnail or win_api.is_minimized(self.source):
+            return
+        if self.crop is not None:
+            self._set_crop(None)
+            return
+        self.bar.hide_now()
+        self.grip.fade()
+        if self._glider is not None:
+            self._glider.stop()
+        self._before_crop = self.geometry()
+        area = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        source = self._shown_size()
+        width = min(area.width() * CROP_SHARE, area.height() * CROP_SHARE * source[0] / max(1, source[1]))
+        size = fit_size(source, max(MIN_WIDTH, round(width)))
+        rect = QRect(area.topLeft(), size)
+        rect.moveCenter(area.center())
+        self.setGeometry(rect)
+        self._picker = CropPicker(self)
+        self._picker.open()
+
+    def finish_crop(self, frame: QRect | None) -> None:
+        """Rahmen gezogen (`frame` im vergrößerten Bild) oder abgebrochen (None): zurück an den alten Platz."""
+        if self._before_crop is None:
+            return
+        before, self._before_crop = self._before_crop, None
+        picker, self._picker = self._picker, None
+        if picker is not None:
+            picker.hide()
+            picker.deleteLater()
+        crop = None
+        if frame is not None:
+            crop = live_crop.from_selection((frame.x(), frame.y(), frame.width(), frame.height()),
+                                            (self.width(), self.height()), win_api.thumbnail_source_size(self.thumbnail))
+        self.setGeometry(before)
+        if crop is not None:
+            self._set_crop(crop)
+
+    def _limit_size(self) -> None:
+        self.setMinimumSize(MIN_WIDTH, 60 if self.crop is not None else 90)  # ein Fortschrittsbalken darf flach sein
+
+    def _set_crop(self, crop) -> None:
+        self.crop = crop
+        self._limit_size()
+        self._fit_to_source()
+        self._update_thumbnail()
+        self._keep_anchor(force=True)
+        self.bar.crop.set_cropped(crop is not None)
 
     def _fit_to_source(self) -> None:
         """Form wie die App: Breite und Platz bleiben, die Höhe folgt ihrem Seitenverhältnis (sonst schwarze Balken).
         Solange die App minimiert ist, meldet Windows nur eine Mini-Größe, dann bleibt alles."""
         if not self.thumbnail or win_api.is_minimized(self.source):
             return
-        size = fit_size(win_api.thumbnail_source_size(self.thumbnail), self.width())
+        size = fit_size(self._shown_size(), self.width())
         if abs(size.height() - self.height()) > 2:
             self.resize(size)
 
@@ -774,8 +953,8 @@ class LiveView(QWidget):
         self._fit_to_source()
         ratio = self.devicePixelRatioF() or 1.0
         width, height = round(self.width() * ratio), round(self.height() * ratio)
-        win_api.thumbnail_fill(self.thumbnail, (0, 0, max(1, width - 1), max(1, height - 1)))
-        win_api.thumbnail_fill(self.thumbnail, (0, 0, width, height))
+        self._fill(max(1, width - 1), max(1, height - 1))
+        self._fill(width, height)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -852,12 +1031,16 @@ class LiveView(QWidget):
 
     def shutdown(self) -> None:
         self._watch.stop()
+        if self._picker is not None:
+            self._picker.hide()
+            self._picker.deleteLater()
+            self._picker = None
         places = dict(self.ctx.config.get("live_view.places") or {})
         key = self._app_key()
         if key:
-            g = self.geometry()
+            g = self._before_crop or self.geometry()
             places[key] = {"rect": [g.x(), g.y(), g.width(), g.height()], "anchor": self.anchor,
-                           "screen": self.anchor_screen, "tuck": self.tucked}
+                           "screen": self.anchor_screen, "tuck": self.tucked, "crop": list(self.crop) if self.crop else None}
             self.ctx.config.set("live_view.places", places, notify=False)
         if self.thumbnail:
             win_api.thumbnail_unregister(self.thumbnail)
@@ -901,15 +1084,15 @@ class LiveView(QWidget):
                     QTimer.singleShot(delay, self._reattach)
         if self.on_top and self.isVisible():
             win_api.set_zorder(int(self.winId()), win_api.HWND_TOPMOST)  # auch über ein Vollbild, das sich vordrängt
-            for extra in (self.veil, self.tab, self.bar, self.grip):  # Leiste und Markierung bleiben über dem Bild
-                if extra.isVisible():
+            for extra in (self.veil, self.tab, self.bar, self.grip, self._picker):  # Leiste und Markierung bleiben über dem Bild
+                if extra is not None and extra.isVisible():
                     win_api.set_zorder(int(extra.winId()), win_api.HWND_TOPMOST)
 
     def _follow_front(self) -> None:
         """Ist die echte App selbst vorne: Schleier „Im Fenster geöffnet“ (ab Werk) oder weich ausblenden; minimiert
         oder eine andere App vorne: wieder normal."""
         mode = self.ctx.config.get("live_view.when_front", "badge")
-        front = (mode in ("badge", "hide") and self._press is None
+        front = (mode in ("badge", "hide") and self._press is None and self._before_crop is None
                  and not self.manager.is_parked(self.source) and not win_api.is_minimized(self.source)
                  and win_api.foreground_window() == self.source)
         if front and not self._front:
@@ -955,7 +1138,7 @@ class LiveView(QWidget):
             self.grip.fade()
 
     def _forward_point(self, point: QPoint) -> tuple[float, float]:
-        return point.x() / max(1, self.width() - 1), point.y() / max(1, self.height() - 1)
+        return live_crop.to_source(self.crop, point.x() / max(1, self.width() - 1), point.y() / max(1, self.height() - 1))
 
     def wheelEvent(self, event) -> None:
         if self.input == "forward":
@@ -1007,6 +1190,8 @@ class LiveView(QWidget):
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
+        if self._before_crop is not None:
+            return
         self._fold.stop()
         if self.tucked and not self._unfolded:
             self._unfold()
@@ -1079,7 +1264,7 @@ class LiveView(QWidget):
     def _resize_by(self, geometry: QRect, grabbed: str, delta: QPoint) -> None:
         """Größe ändern mit dem Seitenverhältnis der App. Frei bleibt die gegenüberliegende Seite stehen, verankert
         die Ecke/Kante, an der das Bild sitzt."""
-        source = win_api.thumbnail_source_size(self.thumbnail) if self.thumbnail else (16, 9)
+        source = self._shown_size() if self.thumbnail else (16, 9)
         sx = 1 if grabbed in ("right", "corner", "corner_tr") else -1 if grabbed in ("left", "corner_left", "corner_tl") else 0
         sy = 1 if grabbed == "bottom" else -1 if grabbed == "top" else 0
         if self.anchor and sx:  # verankert: weg vom Rand ziehen macht größer, egal welcher Griff
@@ -1166,7 +1351,7 @@ class LiveView(QWidget):
 
     def _keep_anchor(self, force: bool = False) -> None:
         """Verankert: nach neuer Auflösung, Taskbar oder Abstand wieder genau an die Ecke (läuft im Wächter-Takt)."""
-        if not self.anchor or self.tucked or self._press is not None:
+        if not self.anchor or self.tucked or self._press is not None or self._before_crop is not None:
             return
         if not force and self._glider is not None and self._glider.state() == QPropertyAnimation.State.Running:
             return

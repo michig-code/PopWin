@@ -129,6 +129,7 @@ class TaskProgressWatcher(QThread):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.entries: list[TaskbarProgress] = []
+        self.readable = False  # hat der letzte Durchlauf geklappt? Sonst heißt „kein Balken“ nichts
         self._requested = 0.0
         self._stop = False
         self._uia = None
@@ -159,6 +160,7 @@ class TaskProgressWatcher(QThread):
                     if failed:
                         self._release()  # erst nach dem except-Block: alle COM-Zeiger der Frames sind dann weg
                         pause_until = time.monotonic() + self.RETRY_S
+                    self.readable = not failed
                     empty = 0 if entries else empty + 1
                     if empty >= self.IDLE_AFTER:
                         pause_until = max(pause_until, time.monotonic() + self.IDLE_S)
