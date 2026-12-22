@@ -2771,7 +2771,7 @@ class SettingsWindow(NativeWindow):
         form.addRow(self._check("nova.mic", "Mikrofon an"))
         form.addRow("Schritte pro Aufgabe", self._spin("nova.max_steps", 5, 200, ""))
         nova_session = getattr(self.ctx, "nova", None)
-        spent = nova_session.cost_today() if nova_session is not None and hasattr(nova_session, "cost_today") else 0.0
+        spent = nova_session.cost_today() if nova_session and hasattr(nova_session, "cost_today") else 0.0  # Lite: Platzhalter
         form.addRow("Kosten heute", QLabel(nova_euro(spent), objectName="Muted"))
         page.note("Fragen: Nova fragt vor jeder Aktion mit Nebenwirkung. Bearbeiten erlaubt: Dateien lesen und schreiben "
                   "ohne Frage. Auto: alles ohne Frage, außer PowerShell, Löschen und Überschreiben außerhalb des "

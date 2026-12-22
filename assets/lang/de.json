@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Aus der Ablage nehmen",
   "Alle {} hier herausziehen": "Alle {} hier herausziehen",
   "Bescheid sagen, wenn fertig": "Bescheid sagen, wenn fertig",
-  "Wenn fertig, PC herunterfahren": "Wenn fertig, PC herunterfahren"
+  "Wenn fertig, PC herunterfahren": "Wenn fertig, PC herunterfahren",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.",
+  "Das würde fehlen:": "Das würde fehlen:",
+  "Trotzdem importieren": "Trotzdem importieren",
+  "Datei ist beschädigt": "Datei ist beschädigt"
 }

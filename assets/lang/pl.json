@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Zdejmij z półki",
   "Alle {} hier herausziehen": "Przeciągnij stąd wszystkie ({})",
   "Bescheid sagen, wenn fertig": "Powiadom, gdy gotowe",
-  "Wenn fertig, PC herunterfahren": "Wyłącz komputer, gdy gotowe"
+  "Wenn fertig, PC herunterfahren": "Wyłącz komputer, gdy gotowe",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Starszy niż już zaimportowany „{}”. Import nadpisałby jego zmiany.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Potem części PopWin nie będą już do siebie pasować i może się on nie uruchomić. Zwykle jeden pakiet jest starszy od drugiego. Nic jeszcze nie zmieniono.",
+  "Das würde fehlen:": "Brakowałoby:",
+  "Trotzdem importieren": "Importuj mimo to",
+  "Datei ist beschädigt": "Plik jest uszkodzony"
 }

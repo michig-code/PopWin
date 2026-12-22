@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Raftan kaldır",
   "Alle {} hier herausziehen": "{} öğenin tümünü buradan sürükle",
   "Bescheid sagen, wenn fertig": "Bitince haber ver",
-  "Wenn fertig, PC herunterfahren": "Bitince bilgisayarı kapat"
+  "Wenn fertig, PC herunterfahren": "Bitince bilgisayarı kapat",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Zaten içe aktarılmış “{}” paketinden daha eski. İçe aktarmak onun değişikliklerinin üzerine yazar.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Sonrasında PopWin'in parçaları birbirine uymaz ve belki artık başlamaz. Genellikle bir paket diğerinden daha eskidir. Henüz hiçbir şey değiştirilmedi.",
+  "Das würde fehlen:": "Şunlar eksik kalır:",
+  "Trotzdem importieren": "Yine de içe aktar",
+  "Datei ist beschädigt": "Dosya bozuk"
 }

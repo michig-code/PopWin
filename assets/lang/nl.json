@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Van de plank halen",
   "Alle {} hier herausziehen": "Sleep alle {} hier weg",
   "Bescheid sagen, wenn fertig": "Seintje geven als het klaar is",
-  "Wenn fertig, PC herunterfahren": "Pc afsluiten als het klaar is"
+  "Wenn fertig, PC herunterfahren": "Pc afsluiten als het klaar is",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Ouder dan “{}”, dat al is geïmporteerd. Importeren zou die wijzigingen overschrijven.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Daarna passen delen van PopWin niet meer bij elkaar en start het misschien niet meer. Meestal is een pakket ouder dan een ander. Er is nog niets gewijzigd.",
+  "Das würde fehlen:": "Dit zou ontbreken:",
+  "Trotzdem importieren": "Toch importeren",
+  "Datei ist beschädigt": "Bestand is beschadigd"
 }

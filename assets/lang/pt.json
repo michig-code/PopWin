@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Tirar da prateleira",
   "Alle {} hier herausziehen": "Arrastar os {} daqui",
   "Bescheid sagen, wenn fertig": "Avisar quando terminar",
-  "Wenn fertig, PC herunterfahren": "Desligar o PC quando terminar"
+  "Wenn fertig, PC herunterfahren": "Desligar o PC quando terminar",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Mais antigo do que «{}», que já foi importado. Importá-lo substituiria as suas alterações.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Depois, partes do PopWin deixariam de encaixar e ele poderia já não iniciar. Normalmente um pacote é mais antigo do que outro. Ainda nada foi alterado.",
+  "Das würde fehlen:": "Isto ficaria em falta:",
+  "Trotzdem importieren": "Importar mesmo assim",
+  "Datei ist beschädigt": "O ficheiro está danificado"
 }

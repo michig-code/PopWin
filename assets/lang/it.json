@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Togli dal ripiano",
   "Alle {} hier herausziehen": "Trascina tutti e {} da qui",
   "Bescheid sagen, wenn fertig": "Avvisami quando ha finito",
-  "Wenn fertig, PC herunterfahren": "Spegni il PC quando ha finito"
+  "Wenn fertig, PC herunterfahren": "Spegni il PC quando ha finito",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Più vecchio di «{}», già importato. Importarlo sovrascriverebbe le sue modifiche.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Dopo, alcune parti di PopWin non combacerebbero più e potrebbe non avviarsi. Di solito un pacchetto è più vecchio di un altro. Non è stato ancora modificato nulla.",
+  "Das würde fehlen:": "Mancherebbe:",
+  "Trotzdem importieren": "Importa comunque",
+  "Datei ist beschädigt": "Il file è danneggiato"
 }

@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "从暂存架移除",
   "Alle {} hier herausziehen": "从这里拖出全部 {} 项",
   "Bescheid sagen, wenn fertig": "完成后通知我",
-  "Wenn fertig, PC herunterfahren": "完成后关闭电脑"
+  "Wenn fertig, PC herunterfahren": "完成后关闭电脑",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "比已导入的“{}”更旧。导入会覆盖它的更改。",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "之后 PopWin 的各部分将不再匹配,可能无法启动。通常是某个包比另一个旧。目前尚未更改任何内容。",
+  "Das würde fehlen:": "将会缺少:",
+  "Trotzdem importieren": "仍然导入",
+  "Datei ist beschädigt": "文件已损坏"
 }

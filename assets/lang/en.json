@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Take off the shelf",
   "Alle {} hier herausziehen": "Drag all {} from here",
   "Bescheid sagen, wenn fertig": "Tell me when it's done",
-  "Wenn fertig, PC herunterfahren": "Shut down the PC when done"
+  "Wenn fertig, PC herunterfahren": "Shut down the PC when done",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Older than “{}”, which is already imported. Importing it would overwrite its changes.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Parts of PopWin would no longer fit together afterwards, and it might not start anymore. Usually one package is older than another. Nothing has been changed yet.",
+  "Das würde fehlen:": "This would be missing:",
+  "Trotzdem importieren": "Import anyway",
+  "Datei ist beschädigt": "File is damaged"
 }

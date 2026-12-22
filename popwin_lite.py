@@ -22,8 +22,10 @@ from core.media_controller import MediaController
 from core.monitor_manager import MonitorManager
 from core.paths import app_shortcut
 from core.process_trim import ProcessTrimmer
-from core.quick_answers import ClipHistory, FileIndex
+from core.clip_history import ClipHistory
+from core.quick_answers import FileIndex
 from core.quick_settings import FocusTimer
+from core.shelf import Shelf
 from core.shell_hooks import ShellHooks
 from core.system_status import SystemStatus
 from core.theme_manager import ThemeManager
@@ -67,6 +69,8 @@ class _Off:
     """Platzhalter für ein abgeschaltetes Teil. Aufrufe tun nichts; Daten sind leer."""
 
     def __getattr__(self, name):
+        if name.startswith("__"):  # sonst hält Qt den Platzhalter beim Verbinden für eine echte Methode
+            raise AttributeError(name)
         if name in _CALLABLE_NAMES:
             return _noop
         if name in _LIST_NAMES:
@@ -121,6 +125,19 @@ class LitePopWinApp(full.PopWinApp):
 
         self.files = FileIndex([])
         self.clips = ClipHistory()
+        self.shelf = Shelf(full.DATA_DIR / "ablage", self)  # vor den Leisten, wie in main.py
+        # Diese Fenster baut main.py erst beim Öffnen; None heißt „noch nicht gebaut“
+        self.clip_panel = self.shelf_panel = self.look_window = self.report_window = None
+        self.live = None
+        # Was Leisten, Kürzel und Einstellungen aus main.py direkt ansprechen
+        self.fullscreen = full.FullscreenWatch(self)
+        self.placer = full.WindowPlacer(self)  # nur für die Einstellungen, läuft hier nicht mit
+        self.profiles = full.ProfileManager(self)  # ebenso
+        self._shortcut_entries: list = []
+        self._taskbar_guard_calm = 0
+        self.lyrics = _Off()
+        self.music_history = _Off()
+        self.season = _Off()
         QGuiApplication.clipboard().dataChanged.connect(self._remember_clip)
         self.task_preview = TaskPreview(self)
         self.tasks = TaskController(self)
@@ -179,6 +196,8 @@ class LitePopWinApp(full.PopWinApp):
             self._restore_native_taskbar()
         self.rebuild_bars()
         self.trimmer.sync()
+        ForegroundWatch.get().changed.connect(self.fullscreen.on_foreground)
+        self.fullscreen.start()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
         if self.config.get("first_run"):
@@ -195,6 +214,7 @@ class LitePopWinApp(full.PopWinApp):
             bar.undock()
         if self.hooks:
             self.hooks.stop()
+        self.fullscreen.stop()
         self.status.stop()
         self.media.stop()
         self.notifications.stop()

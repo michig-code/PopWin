@@ -227,16 +227,35 @@ def after(changes: list[Change], keep: set[str], pending: dict[str, bytes | None
     return result
 
 
+def builds_on(newer: list[dict], older: list[dict]) -> bool:
+    """Kennt `newer` (Dateiliste eines Manifests) einen Stand, den `older` schreibt, als überholt?"""
+    made = {entry["path"]: entry.get("sha256") for entry in older}
+    return any(made.get(entry["path"]) not in (None, entry.get("sha256"))
+               and made[entry["path"]] in (entry.get("base_sha256"), *(entry.get("known_sha256") or []))
+               for entry in newer)
+
+
+def superseded_by(package: Package, backups: Path, root: Path) -> str:
+    """Name eines schon importierten Pakets, das neuer ist als dieses, sonst leer."""
+    files = package.manifest.get("files", [])
+    for record in records(backups):
+        if record.undone or Path(record.root) != Path(root):
+            continue
+        try:
+            known = json.loads((record.folder / FILES_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # Import aus einem PopWin, das die Liste noch nicht aufhob
+        if builds_on(known, files) and not builds_on(files, known):
+            return record.name
+    return ""
+
+
 def chain_order(packages: list[Package]) -> list[Package]:
-    """Reihenfolge, in der die Pakete aufeinander aufbauen: B kommt nach A, wenn B als Ausgangsstand einer Datei genau
-    das erwartet, was A dort hinschreibt. Sonst bleibt die bisherige Reihenfolge (stabil)."""
-    produced = [{entry["path"]: entry.get("sha256") for entry in pkg.manifest.get("files", [])} for pkg in packages]
-    needs = [{entry["path"]: entry.get("base_sha256") for entry in pkg.manifest.get("files", [])} for pkg in packages]
-    before = {index: set() for index in range(len(packages))}
-    for later, wanted in enumerate(needs):
-        for earlier, made in enumerate(produced):
-            if earlier != later and any(base and made.get(path) == base for path, base in wanted.items()):
-                before[later].add(earlier)
+    """Reihenfolge, in der die Pakete aufeinander aufbauen: B kommt nach A, wenn B als Ausgangs- oder Zwischenstand
+    einer Datei kennt, was A dort hinschreibt. Sonst bleibt die bisherige Reihenfolge (stabil)."""
+    files = [pkg.manifest.get("files", []) for pkg in packages]
+    before = {index: {earlier for earlier in range(len(packages))
+                      if earlier != index and builds_on(files[index], files[earlier])} for index in range(len(packages))}
     ordered: list[int] = []
     waiting = list(range(len(packages)))
     while waiting:
@@ -247,6 +266,7 @@ def chain_order(packages: list[Package]) -> list[Package]:
 
 
 # --- Neustart ausstehend --------------------------------------------------------------------
+FILES_FILE = "files.json"  # Dateiliste des Manifests je Import, für superseded_by
 PENDING_FILE = "neustart-ausstehend.json"
 
 
@@ -338,6 +358,8 @@ def apply(package: Package, changes: list[Change], keep: set[str], root: Path, b
         undo(record)
         raise
     _save(record)
+    if package.manifest.get("origin") != "build_sync":  # ein Abgleich geht hin und her, da ist nichts älter
+        (folder / FILES_FILE).write_text(json.dumps(package.manifest.get("files", [])), encoding="utf-8")
     return record
 
 

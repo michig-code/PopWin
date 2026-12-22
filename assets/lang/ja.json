@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "シェルフから取り除く",
   "Alle {} hier herausziehen": "{} 件すべてをここからドラッグ",
   "Bescheid sagen, wenn fertig": "完了したら知らせる",
-  "Wenn fertig, PC herunterfahren": "完了したら PC をシャットダウン"
+  "Wenn fertig, PC herunterfahren": "完了したら PC をシャットダウン",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "すでにインポート済みの「{}」より古いパッケージです。インポートするとその変更が上書きされます。",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "インポートすると PopWin の各部分が合わなくなり、起動しなくなる可能性があります。多くの場合、一方のパッケージが他方より古いことが原因です。まだ何も変更されていません。",
+  "Das würde fehlen:": "不足するもの:",
+  "Trotzdem importieren": "それでもインポート",
+  "Datei ist beschädigt": "ファイルが壊れています"
 }

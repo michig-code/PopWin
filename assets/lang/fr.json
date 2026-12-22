@@ -2633,5 +2633,10 @@
   "Aus der Ablage nehmen": "Retirer de l'étagère",
   "Alle {} hier herausziehen": "Glisser les {} depuis ici",
   "Bescheid sagen, wenn fertig": "Me prévenir quand c'est fini",
-  "Wenn fertig, PC herunterfahren": "Éteindre le PC quand c'est fini"
+  "Wenn fertig, PC herunterfahren": "Éteindre le PC quand c'est fini",
+  "Älter als das schon importierte „{}“. Der Import würde dessen Änderungen überschreiben.": "Plus ancien que « {} », déjà importé. L'importer écraserait ses modifications.",
+  "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Ensuite, des parties de PopWin ne s'accorderaient plus et il risquerait de ne plus démarrer. En général, un paquet est plus ancien qu'un autre. Rien n'a encore été modifié.",
+  "Das würde fehlen:": "Il manquerait :",
+  "Trotzdem importieren": "Importer quand même",
+  "Datei ist beschädigt": "Le fichier est endommagé"
 }

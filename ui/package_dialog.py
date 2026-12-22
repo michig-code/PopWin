@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from core import i18n, package_import
+from core import i18n, package_check, package_import
 from core.paths import FROZEN, PACKAGE_BACKUPS
 from ui.animation import WindowAnimator
 from ui.base import G, IconButton, ThemedWindow
@@ -231,6 +231,11 @@ class PackageDialog(CenteredPanel):
         lines.addWidget(origin)
         if index == 0:
             self.origin = origin  # für Tests und den Einzelfall wie bisher
+        newer = package_import.superseded_by(package, PACKAGE_BACKUPS, self.root)
+        if newer:
+            lines.addWidget(QLabel(i18n.translate("Älter als das schon importierte „{}“. Der Import würde dessen "
+                                                  "Änderungen überschreiben.").replace("{}", newer),
+                                   objectName="Danger", wordWrap=True))
         if package.changelog:
             lines.addWidget(QLabel("\n".join(f"• {line}" for line in package.changelog), wordWrap=True))
         return box
@@ -283,12 +288,44 @@ class PackageDialog(CenteredPanel):
         self.later.setEnabled(ready)
 
     # --- Import -----------------------------------------------------------------------
+    def _kept(self, package: package_import.Package) -> set[str]:
+        return {path for (source, path), value in self.decisions.items()
+                if source == str(package.source) and value == KEEP}
+
+    def _still_fits(self) -> bool:
+        """Vor dem Schreiben: Passen die Programmteile danach noch zusammen? Sonst entscheidet der Mensch."""
+        pending: dict[str, bytes | None] = {}
+        for package in self.packages:
+            pending = package_import.after(package_import.plan(package, self.root, pending), self._kept(package), pending)
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # liest viele Dateien, dauert ein paar Sekunden
+        try:
+            problems = package_check.new_problems(self.root, pending, FROZEN)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if not problems:
+            return True
+        lines = [f"• {path}: {' / '.join(part for part in (module, name) if part) or i18n.translate('Datei ist beschädigt')}"
+                 for path, name, module in problems[:6]]
+        if len(problems) > 6:
+            lines.append(f"• … (+{len(problems) - 6})")
+        box = QMessageBox(QMessageBox.Icon.Warning, "PopWin", i18n.translate(
+            "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein "
+            "Paket älter als ein anderes. Noch wurde nichts geändert."), parent=self)
+        box.setInformativeText(i18n.translate("Das würde fehlen:") + "\n" + "\n".join(lines))
+        anyway = box.addButton(i18n.translate("Trotzdem importieren"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(i18n.translate("Abbrechen"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is anyway
+
     def _import(self, restart: bool = True) -> None:
+        if not self._still_fits():
+            return
         done: list[package_import.Package] = []
         for package in self.packages:
             changes = package_import.plan(package, self.root)  # jetzt gegen die Platte: Vorgänger sind schon drin
-            keep = {path for (source, path), value in self.decisions.items()
-                    if source == str(package.source) and value == KEEP}
+            keep = self._kept(package)
             try:
                 package_import.apply(package, changes, keep, self.root, PACKAGE_BACKUPS)
             except OSError as exc:
