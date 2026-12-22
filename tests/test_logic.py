@@ -3088,7 +3088,7 @@ class TileThemes(unittest.TestCase):
     def test_live_glass_sees_the_game_behind_the_bars(self):
         """Windows-Taste im Vollbild: Im Glas der Leisten liegt das Spiel, nicht der Desktop. Im Spiel selbst ruht alles."""
         from ui.glass_live import look_behind
-        Stacked = collections.namedtuple("Stacked", "hwnd rect own app")
+        Stacked = collections.namedtuple("Stacked", "hwnd rect own app layered", defaults=(False,))
         screen, bar = (0, 0, 1920, 1080), (0, 1000, 1920, 1080)
         game, other = Stacked(7, screen, False, True), Stacked(8, screen, False, True)
         dock, menu = Stacked(1, bar, True, False), Stacked(2, (600, 400, 1300, 990), True, False)
@@ -3098,11 +3098,24 @@ class TileThemes(unittest.TestCase):
         self.assertEqual(look_behind([dock], 1, bar), (False, []))
         small = Stacked(9, (100, 900, 500, 1050), False, True)
         self.assertEqual(look_behind([dock, small, other], 1, bar), (False, [small, other]))
+        # Das Overlay von NVIDIA: unsichtbar, bildschirmgroß, kein Programmfenster
+        overlay = Stacked(10, screen, False, False, True)
+        self.assertEqual(look_behind([dock, overlay, game], 1, bar), (False, [game]))
+        glassy = Stacked(11, screen, False, True, True)  # durchscheinendes Programm: Das Spiel dahinter zählt weiter
+        self.assertEqual(look_behind([dock, glassy, game], 1, bar), (False, [glassy, game]))
+
+    def test_live_glass_blends_see_through_programs(self):
+        import numpy
+        from ui.glass_live import blend
+        under = numpy.full((1, 3, 4), 200, numpy.uint8)
+        part = numpy.array([[[0, 0, 0, 0], [50, 50, 50, 255], [50, 50, 50, 128]]], numpy.uint8)
+        blend(under, part)
+        self.assertEqual(under[0, :, 0].tolist(), [200, 50, 150])
 
     def test_live_glass_puts_programs_over_the_desktop(self):
         import numpy
         from ui.glass_live import Job, LiveGlass
-        Stacked = collections.namedtuple("Stacked", "hwnd rect own app")
+        Stacked = collections.namedtuple("Stacked", "hwnd rect own app layered", defaults=(False,))
 
         class Picture:
             def __init__(self, color):

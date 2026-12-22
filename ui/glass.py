@@ -68,9 +68,9 @@ def draw_stretched(painter: QPainter, area: QRectF, picture: QPixmap | QImage, c
 class Behind:
     """Der Ausschnitt des Bildschirms hinter einem Fenster, scharf und weich."""
 
-    def __init__(self, area: QRect, ratio: float, image):
+    def __init__(self, area: QRect, ratio: float, image, soft=None):
         self.area, self.ratio, self.sharp = area, ratio, image
-        self.soft = soften(image, ratio)
+        self.soft = soften(image, ratio) if soft is None else soft
         self.still: Still | None = None
 
     @classmethod
@@ -92,7 +92,7 @@ class Behind:
     def plain(cls, area: QRect, ratio: float, color: tuple[int, int, int]) -> "Behind":
         import numpy
         size = (max(1, round(area.height() * ratio)), max(1, round(area.width() * ratio)), 3)
-        return cls(area, ratio, numpy.full(size, color, numpy.uint8))
+        return cls(area, ratio, numpy.full(size, color, numpy.uint8), numpy.full(size, color, numpy.float32))
 
     def ink_for(self, rect: QRect, strength: float, mode: str) -> float:
         """Wie viel Glasfarbe es über dieser Stelle braucht, damit Schrift lesbar bleibt."""
@@ -190,11 +190,20 @@ class GlassLayer(QObject):
         self.deleteLater()
 
     # --- Hintergrund -----------------------------------------------------------------------
-    def refresh(self) -> bool:
-        """Nimmt neu auf, was hinter dem Fenster liegt. False: gerade nicht möglich, das alte Bild bleibt."""
+    def _goes_live(self) -> bool:
+        return not LiveGlass.get().broken and self.ctx.config.get("performance.level") != "saver" and self.surface.property("bare") is not True
+
+    def refresh(self, still: bool = False) -> bool:
+        """Nimmt neu auf, was hinter dem Fenster liegt. False: gerade nicht möglich, das alte Bild bleibt.
+        `still`: auch bei Leisten und Widgets, die ihr Bild sonst gleich live bekommen und dafür nicht selbst rechnen müssen."""
         if not shiboken6.isValid(self.window) or not shiboken6.isValid(self.surface):
             return True
         area = self._global(self.area())
+        if self.stays() and not still and self._goes_live():
+            if self.behind is None or not self.behind.area.contains(area):
+                self.behind = Behind.plain(area, self.window.devicePixelRatioF(), GROUND[self.mode])
+                self._forget()
+            return True
         screen = self.window.screen()
         taken = None
         if not self.window.testAttribute(Qt.WidgetAttribute.WA_Mapped):  # Windows zeigt es noch nicht
@@ -275,15 +284,18 @@ class GlassLayer(QObject):
             plates.append(Plate(*pixels(self._global(QRectF(rect))), *self._button_form(button, rect), ink, strength, True))
         return Job(int(self.window.winId()), frame.x() + round((scene.x() - frame.x()) * ratio),
                    frame.y() + round((scene.y() - frame.y()) * ratio), round(scene.width() * ratio), round(scene.height() * ratio),
-                   ratio, tuple(plates), tuple(keys), tuple(adapts), READABLE[self.mode], MAX_INK, self.stays())
+                   ratio, tuple(plates), tuple(keys), tuple(adapts), READABLE[self.mode], MAX_INK, self.stays(),
+                   self.surface.objectName() == "Desklet")
 
     def _post(self) -> None:
         self._posted = False
         if not shiboken6.isValid(self.window) or not shiboken6.isValid(self.surface) or not self.window.isVisible():
             return
         live = LiveGlass.get()
-        if live.broken or self.ctx.config.get("performance.level") == "saver" or self.surface.property("bare") is True:
+        if not self._goes_live():
             live.drop(self)
+            if self.live is not None:
+                self.refresh(still=True)
             self._end_live()
             return
         job = self._job()
@@ -308,6 +320,8 @@ class GlassLayer(QObject):
         if not shiboken6.isValid(self.surface) or not self.window.isVisible():
             return
         if image is None:
+            if self.stays():  # dahinter liegt etwas, das sich nicht live aufnehmen lässt: wenigstens ein Standbild davon
+                self.refresh(still=True)
             self._end_live()
             return
         image.setDevicePixelRatio(job.ratio)

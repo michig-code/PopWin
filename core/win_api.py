@@ -1531,6 +1531,7 @@ class Stacked:
     rect: tuple[int, int, int, int]
     own: bool  # gehört zu diesem PopWin
     app: bool  # ein echtes Programmfenster
+    layered: bool = False  # kann durchsichtige Stellen haben
 
 
 def stacked_windows() -> list[Stacked]:
@@ -1551,10 +1552,21 @@ def stacked_windows() -> list[Stacked]:
         if class_name(hwnd) == "Progman":
             return False
         if class_name(hwnd) != "WorkerW":
-            found.append(Stacked(int(hwnd), rect, _pid(hwnd) == mine, _is_task_window(hwnd)))
+            layered = bool(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED_STYLE)
+            found.append(Stacked(int(hwnd), rect, _pid(hwnd) == mine, _is_task_window(hwnd), layered))
         return True
 
     user32.EnumWindows(WNDENUMPROC(callback), 0)
+    return found
+
+
+def windows_above(hwnd: int) -> set[int]:
+    """Alle Fenster, die in der Reihenfolge vor diesem liegen, auch unsichtbare. Schnell genug, um im Spiel oft zu fragen."""
+    found: set[int] = set()
+    above = user32.GetWindow(hwnd, GW_HWNDPREV)
+    while above and above not in found and len(found) < 2000:  # die Reihenfolge kann sich gerade ändern
+        found.add(int(above))
+        above = user32.GetWindow(above, GW_HWNDPREV)
     return found
 
 

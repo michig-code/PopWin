@@ -29,6 +29,8 @@ GAME_LOOK = 0.05  # im Spiel nur ein Blick darauf, welches Fenster vorn ist
 MOST_PROGRAMS = 4  # so viele Programme nimmt PopWin höchstens gleichzeitig auf
 PROGRAM_REST = 3.0  # so lange nach dem letzten Glas davor läuft eine Aufnahme noch weiter
 DESKTOP = 0
+BLANK_LIMIT = 1.5
+FIRST_PICTURE = 0.4  # kommt bis dahin kein Bild von einem Programm, geht es ohne
 ACK_LIMIT = 1.0  # so lange wartet eine Platte auf ihr Malen, bevor trotzdem das nächste Bild kommt
 REST_AFTER = 10.0  # niemand zeigt mehr Glas: Aufnahme und Speicher der Grafikkarte freigeben
 COARSE = 32
@@ -50,6 +52,7 @@ class Job:
     limit: float
     most: float
     stays: bool  # Leiste oder Widget
+    widget: bool = False  # liegt auf dem Desktop, im Spiel also nie im Weg
 
     @property
     def rect(self) -> tuple[int, int, int, int]:
@@ -70,7 +73,8 @@ class _State:
         self.still: Still | None = None
         self.fresh = True
         self.looked = False
-        self.showing = False
+        self.blank = 0.0  # seit wann hinter dem Glas nur Leere ankommt
+        self.showing = True  # bis zum ersten Mal unbekannt, dann: zeigt das Fenster ein Live-Bild?
         self.sent = 0.0  # Bild unterwegs seit, 0: gemalt
         self.covers: list = []  # was dahinter liegt, das vorderste zuerst
         self.buried = False
@@ -88,6 +92,12 @@ def lay_over(scene: np.ndarray, corner: tuple[int, int], still: Still, cover: tu
         scene[top - corner[1]:bottom - corner[1], left - corner[0]:right - corner[0], :3] = part[..., ::-1]
 
 
+def blend(under: np.ndarray, part: np.ndarray) -> None:
+    """Legt ein Bild mit durchsichtigen Stellen (BGRA, vormultipliziert) auf ein anderes, an Ort und Stelle."""
+    see_through = 255 - part[..., 3:].astype(np.uint16)
+    under[..., :3] = np.minimum(part[..., :3] + (under[..., :3] * see_through + 127) // 255, 255)
+
+
 def cut(rect: tuple[int, int, int, int], other: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
     part = (max(rect[0], other[0]), max(rect[1], other[1]), min(rect[2], other[2]), min(rect[3], other[3]))
     return part if part[0] < part[2] and part[1] < part[3] else None
@@ -97,18 +107,24 @@ def fills(rect: tuple[int, int, int, int], cover) -> bool:
     return cut(rect, cover.rect) == rect
 
 
+def solid(rect: tuple[int, int, int, int], window) -> bool:
+    """Füllt das Fenster die Stelle aus, ohne dass etwas durchscheinen kann?"""
+    return fills(rect, window) and not window.layered
+
+
 def look_behind(windows: list, hwnd: int, rect: tuple[int, int, int, int]) -> tuple[bool, list]:
     """(ist das Fenster ganz verdeckt, welche Fenster liegen dahinter). `windows`: das vorderste zuerst.
-    Hinter einem, das alles ausfüllt, ist nichts mehr zu sehen."""
+    Hinter einem, das alles ausfüllt, ist nichts mehr zu sehen. Hilfsfenster anderer Programme zählen nicht: Das Overlay von
+    NVIDIA liegt unsichtbar über dem ganzen Bildschirm, und im Glas wäre dann alles schwarz."""
     place = next((number for number, window in enumerate(windows) if window.hwnd == hwnd), None)
     if place is None:
         return False, []
     buried = any(window.app and not window.own and fills(rect, window) for window in windows[:place])
     behind = []
     for window in windows[place + 1:]:
-        if cut(rect, window.rect):
+        if (window.app or window.own) and cut(rect, window.rect):
             behind.append(window)
-            if fills(rect, window):
+            if solid(rect, window):
                 break
     return buried, behind
 
@@ -128,6 +144,7 @@ class Sources:
         from core.desktop_capture import Graphics, WindowCapture
         self._capture, self.graphics = WindowCapture, Graphics()
         self.desktop = None
+        self._opened: dict[int, float] = {}
         self._programs: dict = {}  # Fenster: (Aufnahme oder None, zuletzt gebraucht)
 
     def open_desktop(self) -> bool:
@@ -151,9 +168,15 @@ class Sources:
         else:
             try:
                 capture = self._capture(self.graphics, window.hwnd, window.rect[:2])
+                log.info("Im Glas jetzt live: %s", win_api.class_name(window.hwnd))
             except OSError as exc:
-                log.info("Ein Programm lässt sich nicht live aufnehmen: %s", exc)
+                log.info("%s lässt sich nicht live aufnehmen: %s", win_api.class_name(window.hwnd), exc)
                 capture = None
+            self._opened[window.hwnd] = now
+        if capture is not None and not capture.ready and now - self._opened[window.hwnd] > FIRST_PICTURE:
+            log.info("%s liefert kein Bild und bleibt im Glas ein Standbild", win_api.class_name(window.hwnd))
+            capture.close()
+            capture = None
         self._programs[window.hwnd] = capture, now
         if capture is not None:
             capture.origin = window.rect[:2]
@@ -177,6 +200,7 @@ class Sources:
 
     def _drop(self, hwnd: int) -> None:
         capture, _used = self._programs.pop(hwnd)
+        self._opened.pop(hwnd, None)
         if capture is not None:
             capture.close()
 
@@ -282,7 +306,7 @@ class LiveGlass(QObject):
         sources = renderer = None
         try:
             quiet_since, looked, front = time.monotonic(), 0.0, -1
-            playing, windows = True, []
+            playing, last_game, windows = True, 0, []
             while not self._stopping:
                 begun = time.monotonic()
                 with self._wake:
@@ -295,11 +319,19 @@ class LiveGlass(QObject):
                     states = list(self._states.items())
                 quiet_since = begun
                 now_front = win_api.foreground_window()
+                game = now_front if win_api.foreground_is_fullscreen() else 0
+                if game:  # im Spiel ruht alles, außer Leisten und Menüs, die gerade davor liegen
+                    above, field = win_api.windows_above(game), win_api.window_rect(game)
+                    states = [(layer, state) for layer, state in states
+                              if state.job.hwnd in above and not state.job.widget and cut(state.job.rect, field)]
+                if playing != bool(states) or game != last_game:
+                    self._look_now = True
+                playing, last_game = bool(states), game
                 known = {window.hwnd for window in windows}
                 unknown = playing and any(state.job.hwnd not in known for _layer, state in states)  # gerade aufgegangen
                 if (now_front != front or self._look_now or begun - looked > LOOK_EVERY or unknown and begun - looked > LOOK_SOON):
                     self._look_now = False
-                    front, looked, playing = now_front, begun, not win_api.foreground_is_fullscreen()
+                    front, looked = now_front, begun
                     windows = win_api.stacked_windows() if playing else []
                     if not playing and sources is not None:
                         sources.pause()
@@ -346,7 +378,7 @@ class LiveGlass(QObject):
             if covers != state.covers:
                 state.covers, state.fresh = covers, True
         behind = [(window, sources.program(window)) for window in state.covers] if not state.buried else []
-        full = bool(state.covers) and fills(job.rect, state.covers[-1])
+        full = bool(state.covers) and solid(job.rect, state.covers[-1])
         state.fresh = state.fresh or not full and DESKTOP in moved or any(window.hwnd in moved for window, _capture in behind)
         if state.buried or not state.fresh or state.sent and time.monotonic() - state.sent < ACK_LIMIT:
             return  # verpasste Bilder kommen gleich nach dem Malen nach
@@ -362,6 +394,12 @@ class LiveGlass(QObject):
             return
         state.fresh = False
         scene = self._scene(sources, job, state.still, behind, full, str(id(layer)))
+        if not scene.any():  # noch nichts gemalt; ein schwarzes Glas wäre schlimmer als eines, das kurz wartet
+            state.blank = state.blank or time.monotonic()
+            if time.monotonic() - state.blank < BLANK_LIMIT:
+                return
+        else:
+            state.blank = 0.0
         image, spots = renderer.render(scene, self._adapt(job, scene, state), job.ratio)
         high, wide = image.shape[:2]
         picture = QImage(image.data, wide, high, wide * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
@@ -376,7 +414,9 @@ class LiveGlass(QObject):
             left, top, right, bottom = cut(job.rect, window.rect)
             if capture is not None:
                 part = capture.read(left, top, right - left, bottom - top, purpose)
-                if scene is None:
+                if window.layered:
+                    blend(scene[top - job.y:bottom - job.y, left - job.x:right - job.x], part)
+                elif scene is None:
                     scene = part
                 else:
                     scene[top - job.y:bottom - job.y, left - job.x:right - job.x] = part
