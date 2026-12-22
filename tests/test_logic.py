@@ -960,6 +960,7 @@ class Pins(unittest.TestCase):
             self.assertLessEqual(shown.deviceIndependentSize().width(), ctx.config.get("notifications.width") - 56)
             self.assertIsNone(panel.picture(""))
             self.assertIsNone(panel.picture(str(Path(folder) / "weg.png")))
+            QApplication.processEvents()  # die Bilder kommen erst nach, wenn das Panel schon offen ist
             self.assertEqual(len([l for l in panel.findChildren(QLabel) if not l.pixmap().isNull()]) > 0, True)
 
     def test_notification_times(self):
@@ -3124,7 +3125,7 @@ class TaskbarFolders(unittest.TestCase):
     def setUp(self):
         pixmap = QPixmap(8, 8)
         pixmap.fill(QColor("teal"))
-        patcher = unittest.mock.patch.object(Dock, "_icon", lambda _self, _group: QIcon(pixmap))
+        patcher = unittest.mock.patch.object(Dock, "_icon", lambda _self, _group, _key=None: QIcon(pixmap))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -7765,6 +7766,7 @@ class NovaVoice(unittest.TestCase):
     def test_spoken_turn_lands_in_the_chat(self):
         talk = nova_live.GeminiLive(self.nova, "test", self.nova._history())
         talk.heard_text, talk.answer = "Wie spät ist es?", "Kurz nach neun."
+        talk.exchanges = [(talk.heard_text, talk.answer)]
         self.nova.live = talk
         finished = []
         self.nova.finished.connect(finished.append)
@@ -11258,7 +11260,7 @@ class FreezeWatchTest(unittest.TestCase):
         self.assertTrue(report and "slow_spot" in report[0], report)
 
     def test_busy_threads_name_who_works_and_skip_who_waits(self):
-        from core.diagnostics import busy_threads
+        from core.diagnostics import busy_threads, read_stacks
         stop, started = threading.Event(), threading.Event()
 
         def rechnet():
@@ -11272,7 +11274,8 @@ class FreezeWatchTest(unittest.TestCase):
         sleeper.start()
         started.wait(1)
         try:
-            frames = sys._current_frames()
+            with tempfile.TemporaryFile() as dump:
+                frames = read_stacks(dump)
             names = {thread.ident: thread.name for thread in threading.enumerate()}
             text = busy_threads(frames, ROOT_PATH, {threading.get_ident()}, names)
         finally:

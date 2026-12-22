@@ -5,17 +5,20 @@ Hinweis (höchstens einmal in zehn Minuten). Beim Export werden Benutzername, Pf
 E-Mail-Adressen ersetzt, damit man das Log bedenkenlos weitergeben kann."""
 from __future__ import annotations
 
+import faulthandler
 import getpass
 import json
 import logging
 import platform
 import re
 import sys
+import tempfile
 import time
 import zipfile
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from PySide6.QtCore import QObject, Signal
 
@@ -316,6 +319,46 @@ def freeze_cause(ms: float, before: dict[int, float], after: dict[int, float], m
     return verdict, "Rechenzeit: " + ", ".join(parts)
 
 
+STACK_THREAD = re.compile(r"^(?:Current thread|Thread) 0x([0-9a-f]+)")
+STACK_LINE = re.compile(r'^  File "(.*)", line (\d+) in (.*)$')
+STACK_ESCAPE = re.compile(r"\\x([89a-f][0-9a-f])|\\u([0-9a-f]{4})")  # so schreibt faulthandler Umlaute
+
+
+def parse_stacks(text: str) -> dict:
+    """Ausgabe von faulthandler als {Thread: innerster Frame}, mit denselben Feldern wie echte Frames."""
+    def plain(part: str) -> str:
+        return STACK_ESCAPE.sub(lambda match: chr(int(match[1] or match[2], 16)), part)
+    stacks: dict = {}
+    ident = last = None
+    for line in text.splitlines():
+        head = STACK_THREAD.match(line)
+        if head:
+            ident, last = int(head[1], 16), None
+            continue
+        entry = STACK_LINE.match(line)
+        if entry is None or ident is None:
+            continue
+        frame = SimpleNamespace(f_code=SimpleNamespace(co_filename=plain(entry[1]), co_name=plain(entry[3])),
+                                f_lineno=int(entry[2]), f_back=None)
+        if last is None:
+            stacks[ident] = frame
+        else:
+            last.f_back = frame
+        last = frame
+    return stacks
+
+
+def read_stacks(target) -> dict:
+    """Python-Stapel aller Threads, ohne einen Frame festzuhalten. sys._current_frames() ginge kürzer, hält aber die
+    lokalen Variablen am Leben: Der QPainter eines paintEvent überlebt dann das Zeichnen, und Qt stürzt ab.
+    `target` ist eine offene Datei; faulthandler schreibt direkt hinein."""
+    target.seek(0)
+    target.truncate()
+    faulthandler.dump_traceback(target, all_threads=True)
+    target.seek(0)
+    return parse_stacks(target.read().decode("ascii", errors="replace"))
+
+
 class FreezeWatch(QObject):
     """Merkt, wenn der UI-Thread länger als FREEZE_LIMIT nicht drankommt, und wo er gerade steckt. Ein Hintergrund-
     Thread liest dafür den Python-Stapel des UI-Threads; gesammelt je Stelle mit Anzahl und längster Dauer."""
@@ -365,6 +408,7 @@ class FreezeWatch(QObject):
         seen: dict[str, int] = {}
         frozen_since = None
         tick = 0
+        dump = tempfile.TemporaryFile()
         while self._running:
             time.sleep(FREEZE_TICK)
             if not self._awake.is_set():
@@ -377,14 +421,14 @@ class FreezeWatch(QObject):
             if gap > FREEZE_LIMIT:
                 if frozen_since != beat:  # neuer Hänger
                     frozen_since = beat
-                    frames = sys._current_frames()
+                    frames = read_stacks(dump)
                     frame = frames.get(self._main)
                     self._others = self._busy_others(frames)
                     seen = {}
                     spot = freeze_spot(frame, self.root)
                     seen[spot] = seen.get(spot, 0) + 1
                 else:
-                    frame = sys._current_frames().get(self._main)
+                    frame = read_stacks(dump).get(self._main)
                     spot = freeze_spot(frame, self.root)
                     seen[spot] = seen.get(spot, 0) + 1
                 self._longest = gap

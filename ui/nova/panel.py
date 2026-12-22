@@ -257,8 +257,8 @@ class NovaPanel(PopupPanel):
         self.live_button = LineButton("wave", "Live-Gespräch starten", colors, 34, "mic")
         self.live_button.set_ready(False)  # gefüllt und mit Ringen nur, solange das Gespräch läuft
         self.live_button.clicked.connect(self._live_clicked)
-        self.live_button.setVisible(hasattr(self.voice_hub, "talk"))
         row.addWidget(self.live_button, 0, Qt.AlignmentFlag.AlignBottom)
+        self.live_button.setVisible(hasattr(self.voice_hub, "talk"))  # erst hier: ohne Eltern wäre er kurz ein Fenster
         self.call_pill = CallPill(colors)  # im Gespräch statt des Wellen-Knopfs
         self.call_pill.clicked.connect(self._live_clicked)
         self.call_pill.hide()
