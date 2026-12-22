@@ -26,6 +26,7 @@ SWATCHES = {
     "tiles_frost": ("#1C2633", "#2E3B4C", "#D8ECFF", "#8FC3F0"),
     "glass_clear": ("#141922", "#2A3241", "#FFFFFF", "#BFD8FF"),
     "glass_smoke": ("#101114", "#24262C", "#D0D0D0", "#8E8E95"),
+    "liquid": ("#2E1E1A", "#16305A", "#F0764A", "#4FCF9B"),
 }
 
 

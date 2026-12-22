@@ -1111,7 +1111,7 @@ class PlayerPopup(PopupPanel):
 
     def __init__(self, ctx, theme_name: str = ""):
         super().__init__(ctx, theme_name)
-        self.panel.setStyleSheet("#Panel { background: transparent; border: none; }")
+        self.panel.setStyleSheet("#Panel { background: transparent; border: none; border-image: none; }")
         self.body.setContentsMargins(BOUNCE_ROOM, BOUNCE_ROOM, BOUNCE_ROOM, BOUNCE_ROOM)
         self.body.setSpacing(6)
         self.front = ""  # App der vorderen Karte

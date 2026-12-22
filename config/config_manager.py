@@ -45,7 +45,7 @@ RETRY_SAVE_MAX_DELAY_MS = 30000
 MAX_DEFERRED_RETRIES = 5  # danach mit dem längsten Abstand weiter versuchen, bis es klappt
 
 THEMES = ("aurora", "liquid_glass", "pop_basic", "clean", "minimalist", "tiles_graphite", "tiles_obsidian", "tiles_frost",
-          "glass_clear", "glass_smoke", "neon_night")
+          "glass_clear", "glass_smoke", "neon_night", "liquid")
 CUSTOM_THEME_PREFIX = "custom_"  # eigene Themes aus dem Theme-Editor (core/theme_maker.py)
 # Ausgemusterte Stile -> der ähnlichste, der geblieben ist
 REMOVED_THEMES = {"tiles_glass": "tiles_obsidian", "tiles_nova": "tiles_obsidian", "tiles_neon": "tiles_graphite",

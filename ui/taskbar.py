@@ -710,6 +710,20 @@ class TaskMarks(QWidget):
             painter.drawRoundedRect(line, FOLDER_LINE / 2, FOLDER_LINE / 2)
 
 
+def draw_surface(painter: QPainter, area: QRectF, surface: QPixmap, radius: float) -> None:
+    """Zeichnet eine Glasfläche wie border-image im Stil: Die runden Enden behalten ihre Form, nur die Mitte dehnt sich."""
+    cut = surface.height() / 2
+    columns = ((area.left(), radius, 0, cut), (area.left() + radius, area.width() - 2 * radius, cut, surface.width() - 2 * cut),
+               (area.right() - radius, radius, surface.width() - cut, cut))
+    rows = ((area.top(), radius, 0, cut), (area.top() + radius, area.height() - 2 * radius, cut - 0.5, 1),
+            (area.bottom() - radius, radius, cut, cut))
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    for x, width, source_x, source_width in columns:
+        for y, height, source_y, source_height in rows:
+            if width > 0 and height > 0:
+                painter.drawPixmap(QRectF(x, y, width, height), surface, QRectF(source_x, source_y, source_width, source_height))
+
+
 class TaskButton(QPushButton):
     # Breite des Indikators; die Form verrät den Zustand auch ohne Farben.
     WIDTH_MINIMIZED, WIDTH_SHOWN, WIDTH_FOCUSED = 4, 12, 20
@@ -1776,6 +1790,9 @@ class Dock(BarWindow):
             light = self.ctx.theme.mode == "light"
             painter.setPen(QColor(0, 0, 0, 40) if light else QColor(255, 255, 255, 34))
             painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            surface = self.ctx.theme.dock_surface(self.theme_name)
+            if not surface.isNull():  # Themes mit gezeichnetem Glas (Liquid): die Pille trägt dasselbe Bild wie die Leiste
+                draw_surface(painter, area, surface, radius)
         else:
             painter.drawRoundedRect(area, radius, radius)
         painter.end()
@@ -1876,7 +1893,7 @@ class Dock(BarWindow):
 
     def _style_floating(self) -> None:
         """Der Stil malt sonst ein eckiges Rechteck über die runde Pille, die PopWin selbst zeichnet."""
-        sheet = "#Bar { background: transparent; border: none; }" if self.floating() else ""
+        sheet = "#Bar { background: transparent; border: none; border-image: none; }" if self.floating() else ""
         if self.root.styleSheet() != sheet:
             self.root.setStyleSheet(sheet)
 

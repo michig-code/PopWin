@@ -161,6 +161,7 @@ _BUILTIN_SURFACES: dict[str, tuple[str, str]] = {
     "tiles_obsidian": ("#111317", "#07080a"),
     "tiles_frost": ("#243042", "#121824"),
     "neon_night": ("#120c24", "#0b0816"),
+    "liquid": ("#14262a", "#0a1416"),
 }
 
 

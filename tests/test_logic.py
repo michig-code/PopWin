@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -2954,7 +2955,7 @@ class WinKeyHook(unittest.TestCase):
 class TileThemes(unittest.TestCase):
     """Die Kachel-Stile: Jedes Taskbar-Icon in einer eigenen Kachel, abschaltbar und auch für andere Stile."""
 
-    TILED = ("tiles_obsidian", "tiles_frost", "tiles_graphite", "glass_clear", "glass_smoke")
+    TILED = ("tiles_obsidian", "tiles_frost", "tiles_graphite", "glass_clear", "glass_smoke", "liquid")
 
     def setUp(self):
         # Im Dev-Build hängt das private Dev-Stylesheet hinten an; die Kachel-Regeln gelten davor.
@@ -3041,9 +3042,38 @@ class TileThemes(unittest.TestCase):
                 for part in line.split("{", 1)[0].split(","):
                     self.assertIn("popMode", part, f"{path.name}: {line[:80]}")
 
+    def test_liquid_finds_its_glass_from_any_folder(self):
+        """Qt sucht Bilder im Arbeitsordner; im fertigen Stil muss deshalb der ganze Pfad stehen, und die Datei da sein."""
+        ctx = ResetContext()
+        files = re.findall(r'url\("([^"]+)"\)', ctx.theme.stylesheet("liquid"))
+        self.assertEqual(ctx.theme.stylesheet("liquid").count("url("), len(files))
+        self.assertGreaterEqual(len(set(files)), 8)  # Leiste, Taskbar, Fläche und Fenster, je dunkel und hell
+        for file in files:
+            self.assertTrue(Path(file).is_absolute(), file)
+            self.assertFalse(QImage(file).isNull(), file)
+        for mode in ("dark", "light"):
+            ctx.theme.set_mode(mode)
+            self.assertFalse(ctx.theme.dock_surface("liquid").isNull(), mode)
+        self.assertTrue(ctx.theme.dock_surface("pop_basic").isNull())
+
+    def test_liquid_paints_its_glass_on_the_taskbar(self):
+        """Normal kommt das Glas aus dem Stil, beim schwebenden Dock malt es die Pille selbst: beide Male mit den Tropfen."""
+        for floating in (False, True):
+            ctx = ResetContext()
+            ctx.config.set("theme", "liquid")
+            with unittest.mock.patch.object(Dock, "floating", lambda _self, on=floating: on):
+                dock = Dock(ctx, app.primaryScreen(), "bottom")
+                dock.set_theme_name("liquid")
+                dock.resize(900, 60)
+                image = dock.grab().toImage()
+                coral = image.pixelColor(image.width() // 12, 45)
+                self.assertGreater(coral.red(), coral.blue() + 25, floating)
+                self.assertEqual(image.pixelColor(0, 0).alpha(), 0, floating)
+                dock.close()
+
     def test_icons_on_bright_active_tiles_are_dark(self):
         ctx = ResetContext()
-        for name in ("tiles_obsidian", "tiles_frost"):
+        for name in ("tiles_obsidian", "tiles_frost", "liquid"):
             self.assertLess(QColor(ctx.theme.meta(name)["quick_on"]).lightness(), 60, name)
 
     def test_only_the_new_styles_round_the_taskbar_more(self):

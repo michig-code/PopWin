@@ -83,7 +83,8 @@ def nova_sheet(c: dict) -> str:
     accent = c["accent"]
     field = "rgba(255, 255, 255, 0.75)" if c.get("light") else c["field"]
     return f"""
-#Panel {{ background: transparent; border: none; }}
+#Panel {{ background: transparent; border: none; border-image: none; }}
+#Panel[popMode="light"] {{ border-image: none; }}
 #Panel QLabel {{ color: {c['fg']}; }}
 #NovaComposer {{ background: transparent; border: none; padding: 0; margin: 0; color: {c['fg']}; font-size: 14px;
                 selection-background-color: {accent}; selection-color: {c['on']}; }}

@@ -24,6 +24,7 @@
 - **Zwischenablage mit Bildern:** Der Verlauf merkt sich jetzt auch Bilder und hat ein eigenes Fenster. Was ein Passwort-Manager als geheim markiert, lässt er weg.
 - **Nova-Rezepte:** Hat Nova etwas gut gelöst, merkst du es als Rezept und startest es später mit einem Klick, über die Suche oder mit einem eigenen Tastenkürzel.
 - **Look an Freunde schicken:** Design, Leisten und Widgets als eine Datei mit Vorschaubild. Notizen, Apps, Pfade und Schlüssel sind nicht dabei, und nach dem Öffnen lässt sich alles zurücknehmen.
+- **Neues Theme „Liquid“:** Der Look von Hydra AI für ganz PopWin: Tropfen in Koralle, Grün und Blau hinter dunklem oder hellem Glas mit Lichtkante, runde Knöpfe und eine Taskbar als Pille.
 - **Winter und Silvester:** Leiser Schnee auf dem Desktop bis Ende Februar und Feuerwerk an Silvester um Mitternacht. Beides ruht im Vollbild.
 - **Beim Streamen unsichtbar:** Auf Wunsch fehlen Nova, Benachrichtigungen und Live-Bilder von PopWin in Discord, OBS und Aufnahmen, du selbst siehst sie weiter.
 - **Selbstschutz:** Macht eine Funktion immer wieder Ärger, pausiert PopWin nur diese, sagt dir Bescheid und lässt den Rest weiterlaufen.
