@@ -73,6 +73,22 @@ def compare(capture) -> str:
     return "; ".join(results)
 
 
+def fast_like_qt(window: QWidget) -> str:
+    """Zeigt der schnelle Weg dasselbe wie ein ganz normales Neuzeichnen? Verglichen wird, was wirklich im Fenster steht."""
+    def pixels():
+        image = window.backingStore().paintDevice().copy().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        return np.frombuffer(image.constBits(), np.uint8).astype(int)
+    layer = window.glass
+    if layer.live is None:
+        return "nicht live"
+    if not layer._show_fast():
+        return "schneller Weg nicht möglich"
+    fast = pixels()
+    window.repaint()
+    off = np.abs(fast - pixels())
+    return f"Abweichung im Mittel {off.mean():.3f}, höchstens {off.max()}, leer {(fast == 0).mean():.0%}"
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 8
@@ -117,6 +133,8 @@ def main() -> int:
         print(f"kaputt: {live.broken}; {len(shown)} Fenster, je {[round(n / passed, 1) for n in counted.values()]} Bilder/s; "
               f"Abstand {live.pause() * 1000:.0f} ms; CPU {100 * (time.process_time() - marks['cpu']) / passed:.0f} % eines Kerns, "
               f"davon Hauptfaden {100 * (time.thread_time() - marks['main']) / passed:.0f} %")
+        print("schnell gegen Qt:", "; ".join(fast_like_qt(each) for each in shown))
+        print("verdeckt:", [(state.buried, len(state.covers)) for state in live._states.values()])
         for name, values in sorted(times.items()):
             print(f"  {name}: {len(values)}x, Mittel {np.mean(values):.2f} ms, 95 % unter {np.percentile(values, 95):.2f} ms, max {max(values):.2f} ms")
         app.quit()

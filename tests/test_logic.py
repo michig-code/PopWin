@@ -3097,6 +3097,40 @@ class TileThemes(unittest.TestCase):
             for a, b, c, d in spots[number + 1:]:
                 self.assertTrue(x + w <= a or a + c <= x or y + h <= b or b + d <= y)
 
+    def test_live_glass_shows_the_same_as_a_full_repaint(self):
+        """Der schnelle Weg tauscht nur das Glas aus; Knöpfe und Texte müssen genauso darüber liegen wie sonst."""
+        import numpy
+        from core.glass_gl import pack
+        from ui.glass_live import LiveGlass
+        ctx = ResetContext()
+        ctx.config.set("theme", "liquid")
+        dock = Dock(ctx, app.primaryScreen(), "bottom")
+        dock.set_theme_name("liquid")
+        dock.resize(600, 60)
+        dock.move(20, 100)
+        with unittest.mock.patch.object(LiveGlass, "post"):
+            dock.show()
+            app.processEvents()
+            layer = dock._glass
+            layer.settle()
+            job = layer._job()
+            spots, wide, high = pack(list(job.plates), job.ratio)
+            picture = numpy.random.default_rng(1).integers(0, 200, (high, wide, 4), numpy.uint8)
+            picture[..., 3] = 255
+            image = QImage(picture.data, wide, high, wide * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+
+            def shown():
+                now = dock.backingStore().paintDevice().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+                return numpy.frombuffer(now.constBits(), numpy.uint8).astype(int)
+            before = shown()
+            layer.take_live(job, image, spots)
+            self.assertFalse(layer._unseen, "der schnelle Weg wurde nicht genommen")
+            fast = shown()
+            self.assertGreater(numpy.abs(fast - before).mean(), 5)
+            dock.repaint()
+            self.assertLess(numpy.abs(fast - shown()).mean(), 0.5)
+            dock.close()
+
     def test_glass_gets_denser_over_bright_ground(self):
         import numpy
         from core.glass import readable

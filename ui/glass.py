@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSizeF, Qt, QTimer
+from PySide6.QtGui import QImage, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QApplication, QMenu, QWidget
 
 from core import win_api
@@ -145,6 +145,8 @@ class GlassLayer(QObject):
         self.live: _Live | None = None
         self._posted = False
         self._unseen = False  # ein Live-Bild wartet aufs Malen
+        self._front: QImage | None = None  # Texte und Symbole über dem Glas, solange sich dort nichts ändert
+        self._only_front = False
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
         self._settle.timeout.connect(self.settle)
         self._frames = QTimer(self, interval=FRAME_MS)
@@ -310,8 +312,51 @@ class GlassLayer(QObject):
             return
         image.setDevicePixelRatio(job.ratio)
         self.live = _Live(job, image, {key: QRect(*spot) for key, spot in zip(job.keys, spots)})
-        self._unseen = True
-        self.surface.update()
+        if not self._show_fast():
+            self._unseen = True
+            self.surface.update()
+
+    def _show_fast(self) -> bool:
+        """Tauscht nur das Glas aus und legt das fertige Bild der Knöpfe und Texte wieder darüber. Über Qt würde bei
+        jedem Bild jeder Knopf und jeder Text im Fenster neu gezeichnet, und das kostet ein Vielfaches."""
+        begun = time.perf_counter()
+        store, handle, spot = self.window.backingStore(), self.window.windowHandle(), self.live.spots[None]
+        area, ratio = self.area(), self.live.job.ratio
+        if (store is None or handle is None or not handle.isExposed() or store.size() != self.window.size()
+                or abs(spot.width() - area.width() * ratio) >= 1.5 or abs(spot.height() - area.height() * ratio) >= 1.5):
+            return False
+        place = QRect(self.surface.mapTo(self.window, QPoint(0, 0)), self.surface.size())
+        if self._front is None:
+            self._front = self._draw_front()
+        region = QRegion(place)
+        store.beginPaint(region)
+        painter = QPainter(store.paintDevice())
+        try:
+            painter.setClipRegion(region)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            painter.fillRect(place, Qt.GlobalColor.transparent)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            painter.translate(place.topLeft())
+            self._paint_glass(painter, self.surface.rect())
+            painter.drawImage(0, 0, self._front)
+        finally:
+            painter.end()
+            store.endPaint()
+        store.flush(region)
+        LiveGlass.get().painted(self, (time.perf_counter() - begun) * 1000)
+        return True
+
+    def _draw_front(self) -> QImage:
+        ratio = self.surface.devicePixelRatioF()
+        front = QImage((QSizeF(self.surface.size()) * ratio).toSize(), QImage.Format.Format_ARGB32_Premultiplied)
+        front.setDevicePixelRatio(ratio)
+        front.fill(Qt.GlobalColor.transparent)
+        self._only_front = True
+        try:
+            self.surface.render(front, QPoint(0, 0), QRegion(), QWidget.RenderFlag.DrawChildren)
+        finally:
+            self._only_front = False
+        return front
 
     def _end_live(self) -> None:
         if self.live is not None:
@@ -410,13 +455,20 @@ class GlassLayer(QObject):
             return
         begun = time.perf_counter()
         painter = QPainter(self.surface)
+        self._paint_glass(painter, event.rect())
+        painter.end()
+        if self._unseen:
+            self._unseen = False
+            QTimer.singleShot(0, self, lambda: self._seen(begun))  # danach haben auch die Knöpfe und Texte darüber gemalt
+
+    def _paint_glass(self, painter: QPainter, part: QRect) -> None:
         self._paint_base(painter)
         room = SHADOW_ROOM
         for button in self._buttons:
             if not shiboken6.isValid(button) or not button.isVisibleTo(self.surface):
                 continue
             rect = QRectF(self._place(button))
-            if not event.rect().intersects(rect.adjusted(-room, -room, room, room).toAlignedRect()):
+            if not part.intersects(rect.adjusted(-room, -room, room, room).toAlignedRect()):
                 continue
             picture, spot, same = self._button_picture(button, rect)
             if picture is None:
@@ -437,10 +489,6 @@ class GlassLayer(QObject):
             else:
                 painter.drawPixmap(full.topLeft(), picture)
             painter.restore()
-        painter.end()
-        if self._unseen:
-            self._unseen = False
-            QTimer.singleShot(0, self, lambda: self._seen(begun))  # danach haben auch die Knöpfe und Texte darüber gemalt
 
     def _paint_base(self, painter: QPainter) -> None:
         area = self.area()
@@ -523,7 +571,12 @@ class GlassLayer(QObject):
 
     def eventFilter(self, watched, event) -> bool:
         kind = event.type()
+        if watched is self.window and kind == QEvent.Type.UpdateRequest:
+            self._front = None  # irgendetwas im Fenster malt sich neu
         if watched is self.surface and kind == QEvent.Type.Paint:
+            if self._only_front:
+                return False
+            self._front = None
             try:
                 self.paint(event)
             except Exception:  # ein Fehler hier darf kein Fenster unbrauchbar machen
@@ -535,7 +588,7 @@ class GlassLayer(QObject):
                 QTimer.singleShot(START_MS, self, self.refresh)  # beim Start steht oft noch die Taskbar von Windows da
         elif watched is self.window and kind == QEvent.Type.Hide:
             LiveGlass.get().drop(self)
-            self.live, self._unseen = None, False
+            self.live, self._front, self._unseen = None, None, False
             self._base_key = None
         elif kind in self.LAYOUT and (watched is self.window or watched is self.surface):
             self._settle.start()
