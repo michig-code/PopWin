@@ -32,6 +32,7 @@ from ui.one_player import ONE_STYLES, OnePill
 from ui import sidebar  # [Antigravity]
 from ui.base import BarWindow, G, IconButton, NovaButton, PopupPanel, blank_icon, glyph_icon, icon_for_target, icon_later, in_hot_zone, set_prop, themed_menu  # noqa: F401
 from ui.calendar_panel import OpensCalendar
+from ui.shelf import ShelfButton
 
 
 NOVA_ICON = 24
@@ -572,7 +573,7 @@ MAGNIFY_MS = 16
 MAGNIFY_SMOOTH = 0.055  # Zeitkonstante fürs weiche Nachziehen der Größe in Sekunden
 APPROACH_MS = 90  # so oft schaut die Taskbar, ob die Maus näher kommt, solange die Vergrößerung an ist
 APPROACH_ZONE = 1.6  # ab so vielen Leistenhöhen Abstand beginnen die Icons zu wachsen
-FIXED_KEYS = ("start", "search", "apps", "media", "nova", "trash", "desktop")
+FIXED_KEYS = ("start", "search", "apps", "media", "nova", "shelf", "trash", "desktop")
 FIXED_GLIDE_MS = 170
 
 
@@ -1401,12 +1402,14 @@ class Dock(BarWindow):
 
         self.media = MediaBox(ctx)
         self.trash = Trash(ctx, theme_name)
+        self.shelf = ShelfButton(ctx)
         self.desktop = IconButton(G.DISPLAY, "Desktop anzeigen", name="Trash")
         self.desktop.clicked.connect(win_api.toggle_desktop)
         self.nova = NovaButton(ctx, NOVA_ICON, name="Trash")
         self.nova.clicked.connect(ctx.nova.toggle)
         row.addWidget(self.media)
         row.addWidget(self.nova)
+        row.addWidget(self.shelf)
         row.addWidget(self.trash)
         row.addWidget(self.desktop)
         self.pad_end = QWidget()  # das Gegenstück zu pad, wenn links mehr steht als rechts
@@ -1505,6 +1508,8 @@ class Dock(BarWindow):
         toggle("Home-Knopf", "show_start")
         toggle("Suche", "show_search")
         toggle("Player", "show_media")
+        if config.get("shelf.enabled"):
+            toggle("Ablage", "show_shelf")
         toggle("Papierkorb", "show_recycle")
         toggle("Nova", "show_nova_button")
         toggle("Knopf „Desktop anzeigen“", "show_desktop")
@@ -1809,7 +1814,7 @@ class Dock(BarWindow):
     def _on_config(self, key: str) -> None:
         if key == "taskbar.folders":
             return  # _store_folders aktualisiert selbst, ohne Neubau (sonst laufen die Klapp-Animationen ins Leere)
-        if key == "profile" or key.startswith("taskbar") or key in ("nova.enabled", "performance.level"):
+        if key == "profile" or key.startswith("taskbar") or key in ("nova.enabled", "shelf.enabled", "performance.level"):
             # --- [Antigravity Start: Sidebar Support (links/rechts)] ---
             self._sync_orientation()
             # --- [Antigravity Ende: Sidebar Support] ---
@@ -1820,6 +1825,7 @@ class Dock(BarWindow):
             self.media.update_media(self.media._last)
             if self.claude is not None:  # optionalen Zusatz-Knopf sofort aktualisieren
                 self.claude.setVisible(self.claude_on_button())
+            self.shelf.setVisible(self.option("show_shelf") and bool(self.ctx.config.get("shelf.enabled")))
             self.trash.setVisible(self.option("show_recycle"))
             self.nova.setVisible(self.option("show_nova_button") and self.ctx.nova_enabled())
             self.desktop.setVisible(self.option("show_desktop"))
@@ -1922,8 +1928,8 @@ class Dock(BarWindow):
         return self.option("dock_tools")
 
     def _tool_widgets(self) -> dict[str, QWidget]:
-        return {"start": self.start, "search": self.search, "media": self.media, "nova": self.nova, "trash": self.trash,
-                "desktop": self.desktop}
+        return {"start": self.start, "search": self.search, "media": self.media, "nova": self.nova, "shelf": self.shelf,
+                "trash": self.trash, "desktop": self.desktop}
 
     def _arrange_tools(self) -> None:
         """Hängt die gewählten Knöpfe in die Leiste darüber; ohne Leiste stehen alle wieder an ihrem Platz."""
@@ -1943,7 +1949,7 @@ class Dock(BarWindow):
         left = [widgets[item] for item in ("start", "search") if item not in moved]
         for offset, widget in enumerate(left):
             row.insertWidget(row.indexOf(self.lead) + 1 + offset, widget)
-        for item in ("media", "nova", "trash", "desktop"):
+        for item in ("media", "nova", "shelf", "trash", "desktop"):
             if item not in moved:
                 # Immer vor dem rechten Ausgleich; nach der Uhr gerichtet landeten sie bei der Uhr links ganz links.
                 row.insertWidget(row.indexOf(self.pad_end), widgets[item])
@@ -2017,7 +2023,7 @@ class Dock(BarWindow):
         self.pad_end.setVisible(full and align == "center")
         if align == "center":
             spacing = self.root.layout().spacing()
-            right = sum(w.width() + spacing for w in (self.media, self.nova, self.trash, self.desktop) if w.isVisibleTo(self))
+            right = sum(w.width() + spacing for w in (self.media, self.nova, self.shelf, self.trash, self.desktop) if w.isVisibleTo(self))
             left = self.claude.width() + spacing if self.claude is not None and self.claude.isVisibleTo(self) else 0
             clock = self.clock.width() + spacing if self.clock.isVisibleTo(self) else 0
             right, left = (right + clock, left) if self._clock_at == "dock_right" else (right, left + clock)
@@ -2431,7 +2437,7 @@ class Dock(BarWindow):
     # --- Feste Knöpfe umstellen (Start, Suche, Player, Nova, Papierkorb, Desktop) ---------------------------
     def _fixed_widgets(self) -> dict[str, QWidget]:
         return {"start": self.start, "search": self.search, "media": self.media, "nova": self.nova,
-                "trash": self.trash, "desktop": self.desktop}
+                "shelf": self.shelf, "trash": self.trash, "desktop": self.desktop}
 
     def _arrange_fixed(self, order: list[str] | None = None, animate: bool = False) -> None:
         """Stellt die festen Knöpfe in die gewünschte Reihenfolge; vor "apps" heißt links neben den App-Icons."""
@@ -2952,7 +2958,7 @@ class Dock(BarWindow):
 
     def _side_sizes(self) -> tuple:
         """Sichtbarkeit und Breite der festen Teile neben den Icons: Erscheint etwa der Player, muss die Mitte neu sitzen."""
-        parts = [self.start, self.search, self.media, self.nova, self.trash, self.desktop, self.clock]
+        parts = [self.start, self.search, self.media, self.nova, self.shelf, self.trash, self.desktop, self.clock]
         if self.claude is not None:
             parts.append(self.claude)
         return tuple((part.isVisibleTo(self), part.width()) for part in parts)

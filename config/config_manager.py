@@ -105,7 +105,8 @@ DEFAULTS: dict[str, Any] = {
     # Fenster-Regeln: feste Plätze je Programm (rules), zuletzt gemerkte Plätze (last, bleibt privat) und
     # keep_out_of_bars: neue Fenster nie halb unter Topbar oder Taskbar
     "window_rules": {"enabled": True, "remember": True, "keep_out_of_bars": True, "rules": [], "last": {}},
-    "diagnostics": {"hints": True, "freeze_watch": True},
+    "diagnostics": {"hints": True, "freeze_watch": True, "guard": True,
+                    "paused": {}, "crashes": {}},
     "brightness": {"enabled": True},
     # Profile (core/profiles.py): list in Rangfolge, active = geltendes, baseline = Ausgangswerte, manual = Handwechsel
     "profiles": {"enabled": True, "list": [], "active": "", "baseline": {}, "manual": None, "presets_moved": False},
@@ -131,6 +132,9 @@ DEFAULTS: dict[str, Any] = {
     "weather": {"city": "", "place": "", "latitude": None, "longitude": None, "found_for": ""},
     "privacy": {"online_check": True, "clipboard_history": False,  # Verlauf: nur im RAM, ab Werk aus
                 "hide_in_capture": False},  # Nova, Meldungen und Live-Bilder fehlen in Streams (core/private_windows.py)
+    "shelf": {"enabled": False},  # Ablage in der Taskbar (core/shelf.py)
+    # Schnee von Dezember bis Februar, Feuerwerk an Silvester (core/season.py); amount: wenig, normal, viel
+    "season": {"enabled": False, "snow": True, "fireworks": True, "amount": "normal"},
     "keep_icons_off_widgets": False,
     "popwin_file_dialog": False,
     "rust_core": False,  # Beta: Hooks und Fenster-Abfragen in Rust (core/native.py), wirkt nach Neustart
@@ -374,6 +378,7 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "edge_level": 3,
     "reserve_space": True,
     "show_media": True,
+    "show_shelf": True,  # Ablage, sobald sie eingeschaltet ist (shelf.enabled)
     "show_recycle": True,
     "show_nova_button": True,
     "show_start": True,
@@ -396,7 +401,7 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "dock_floating": False,  # schwebende runde Pille mit Abstand zum Rand
     # Reihenfolge der festen Knöpfe der Taskbar; "apps" steht für die App-Icons. Was davor steht, sitzt links neben
     # den Apps, der Rest rechts. Lässt sich direkt auf der Taskbar per Drag-and-drop umstellen.
-    "dock_order": ["start", "search", "apps", "media", "nova", "trash", "desktop"],
+    "dock_order": ["start", "search", "apps", "media", "nova", "shelf", "trash", "desktop"],
     "dock_gap": 10,  # Abstand der schwebenden Pille zum Bildschirmrand in Pixeln
     "dock_align": "center",
 }
@@ -906,7 +911,8 @@ PRIVATE_KEYS = ("first_run", "monitors", "app_usage", "shell", "updates", "widge
 PRIVATE_PATHS = ("taskbar.screen_pins", "taskbar.order", "taskbar.windows_pins_imported", "nova.connections",
                  "window_rules.last", "shortcuts.snippets", "profiles.baseline", "profiles.manual", "profiles.active",
                  "profiles.presets_moved",
-                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy", "dev_sync")
+                 "wallpaper.file", "notifications.hidden", "desktop_groups.layout", "privacy", "dev_sync",
+                 "diagnostics.paused", "diagnostics.crashes")
 
 
 def shareable(data: dict) -> dict:

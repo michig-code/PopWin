@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 RECENT_SECONDS = 15 * 60
 DEV_GLYPH = ""  # Symbol aus der Windows-Symbolschrift
+NOVA_GLYPH = "\uECCB"  # wie G.NOVA in ui/base.py
 _PARTIAL = (".crdownload", ".part", ".tmp", ".partial", ".download")
 _URL = re.compile(r"^https?://\S+$", re.I)
 SAMPLE_RATE = 16000
@@ -60,6 +61,7 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
         (("papierkorb", "müll", "trash"), "Papierkorb öffnen", lambda: win_api.shell_open("shell:RecycleBinFolder")),
         (("zwischenablage", "clipboard", "verlauf"), "Zwischenablage-Verlauf öffnen", lambda: ctx.open_clips()),
         (("problem", "fehler", "bug", "melden"), "Problem melden", lambda: ctx.open_report()),
+        (("ablage", "shelf"), "Ablage öffnen", lambda: ctx.toggle_shelf(None)),
         (("sperren", "lock"), "PC sperren", win_api.lock_workstation),
         (("screenshot", "bildschirmfoto"), "Screenshot aufnehmen", lambda: win_api.send_keys(0x5B, 0x10, 0x53)),
     ]
@@ -71,7 +73,10 @@ def typed_actions(ctx, query: str) -> list[Suggestion]:
     if ctx.has_feature("wifi"):
         entries.append((("wlan", "wifi"), "WLAN ausschalten" if wifi else "WLAN einschalten",
                         lambda: ctx.status.set_wifi(not wifi)))
-    found = [Suggestion(label, action) for words, label, action in entries
+    book = getattr(ctx, "recipes", None)
+    found = [Suggestion(recipe.name, lambda key=recipe.id: ctx.run_recipe(key), NOVA_GLYPH)
+             for recipe in (book.search(query) if book is not None and ctx.nova_enabled() else [])]
+    found += [Suggestion(label, action) for words, label, action in entries
              if any(word.startswith(text) or text.startswith(word) for word in words)]
     if dev_menu_wanted(text):
         title = dev_label("menu_title")

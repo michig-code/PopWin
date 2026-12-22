@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from ui.animation import animation_duration
 from ui.base import ThemedWindow
 
-TOOL_ITEMS = {"start": "Home-Knopf", "search": "Suche", "media": "Player", "nova": "Nova", "trash": "Papierkorb",
+TOOL_ITEMS = {"start": "Home-Knopf", "search": "Suche", "media": "Player", "nova": "Nova", "shelf": "Ablage", "trash": "Papierkorb",
               "desktop": "Desktop anzeigen"}
 TOOL_MODES = {"off": "Aus", "hover": "Nur beim Drüberfahren", "always": "Immer"}
 STACK_ORDERS = {"clock_below": "Uhr unten, Symbole oben", "tools_below": "Symbole unten, Uhr oben"}

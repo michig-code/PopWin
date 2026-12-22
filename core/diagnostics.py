@@ -19,6 +19,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from core.paths import DATA_DIR
+
 log = logging.getLogger(__name__)
 SESSION_MARK = "=== PopWin-Sitzung beginnt ==="
 MAX_RECORDS = 200
@@ -239,14 +241,27 @@ SELF_BUSY = 0.6  # so viel der Hängerzeit hat der Hauptthread selbst gerechnet:
 OTHER_BUSY = 0.5  # so viel rechnete ein anderer Thread, während der Hauptthread wartete
 
 
+OWN_PARTS = ("core/", "ui/", "config/", "extensions/", "main.py")
+
+
+def own_file(path: str, root: str) -> str:
+    """Pfad relativ zu PopWin, leer bei fremdem Code. In der EXE nennt Python nur den relativen Pfad, und Dateien aus
+    importierten Paketen liegen im Overlay-Ordner."""
+    path = path.replace("\\", "/")
+    for base in (root, str(DATA_DIR / "overlay")):
+        base = base.replace("\\", "/").rstrip("/") + "/"
+        if path.startswith(base):
+            return path[len(base):]
+    return path if path.startswith(OWN_PARTS) else ""
+
+
 def freeze_spot(frame, root: str, depth: int = FREEZE_DEPTH) -> str:
     """Die PopWin-Stellen im Python-Stapel, innerste zuerst: „ui/taskbar.py:2010 _refresh ‹ main.py:640 _tick“."""
-    root = str(root).replace("\\", "/").rstrip("/") + "/"
     parts = []
     while frame is not None and len(parts) < depth:
-        path = frame.f_code.co_filename.replace("\\", "/")
-        if path.startswith(root) and not path.endswith("core/diagnostics.py"):
-            parts.append(f"{path[len(root):]}:{frame.f_lineno} {frame.f_code.co_name}")
+        path = own_file(frame.f_code.co_filename, str(root))
+        if path and path != "core/diagnostics.py":
+            parts.append(f"{path}:{frame.f_lineno} {frame.f_code.co_name}")
         frame = frame.f_back
     return " ‹ ".join(parts) or "Qt/Windows (ohne Python-Code)"
 
@@ -310,6 +325,7 @@ class FreezeWatch(QObject):
         import threading
         from PySide6.QtCore import QTimer
         self.root = str(root)
+        self.on_freeze = None  # (Stelle, ms, Urteil), aus dem Thread der Wache; siehe core/feature_guard.py
         self.spots: dict[str, list[float]] = {}  # Stelle -> [Anzahl, längste ms, Summe ms]
         self._beat = time.monotonic()
         self._main = threading.get_ident()
@@ -406,6 +422,8 @@ class FreezeWatch(QObject):
         entry[0] += 1
         entry[1] = max(entry[1], ms)
         entry[2] += ms
+        if self.on_freeze is not None:
+            self.on_freeze(spot, ms, verdict)
         if verdict:
             causes = self.causes.setdefault(spot, {})
             causes[verdict] = causes.get(verdict, 0) + 1

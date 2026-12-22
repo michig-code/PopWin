@@ -162,6 +162,11 @@ class PopWinApp(QObject):
         self.task_preview = TaskPreview(self)
         self.tasks = TaskController(self)
         self.nova = Nova(self)
+        from core import nova_brain
+        from core.nova.recipes import RecipeBook
+        self.recipes = RecipeBook(nova_brain.NOVA_DATA / "rezepte.json", self)
+        self._recipe_keys = self.recipes.shortcuts()
+        self.recipes.changed.connect(self._recipes_changed)
         self.games = GameLibrary(self)  # Spiele-Bibliothek (core/game_library.py), vor Suche und Home-Menü
         self.games_window = None
         self.launcher = SearchLauncher(self)
@@ -170,6 +175,10 @@ class PopWinApp(QObject):
         from core.finish_watch import FinishWatcher
         self.finish = FinishWatcher(self.task_progress, time.monotonic, self)  # „Sag Bescheid, wenn’s fertig ist“
         self.finish.finished.connect(self._task_finished)
+        from core.shelf import Shelf
+        self.shelf = Shelf(DATA_DIR / "ablage", self)  # Ablage in der Taskbar, muss vor den Leisten da sein
+        self.shelf_panel = None
+        self.look_window = None
         self.clip_panel = None
         self.report_window = None
         self.notification_panel = NotificationPanel(self)
@@ -217,6 +226,15 @@ class PopWinApp(QObject):
         if self.config.get("diagnostics.freeze_watch", True):
             from core.diagnostics import FreezeWatch
             self.freeze_watch = FreezeWatch(paths.ROOT, self)
+        # Selbstschutz: Macht eine einzelne Funktion ständig Ärger, pausiert nur sie
+        from core.feature_guard import FeatureGuard
+        self.guard = FeatureGuard(self.config, str(paths.ROOT), VERSION, DATA_DIR, parent=self)
+        self.guard.paused.connect(self._feature_paused)
+        logging.getLogger().addHandler(self.guard.handler)
+        if self.freeze_watch is not None:
+            self.freeze_watch.on_freeze = self.guard.on_freeze
+        from core.season import SeasonPlayer
+        self.season = SeasonPlayer(self)  # Schnee und Feuerwerk, eigener Prozess
         self._scheduled_mode = ""  # was die Uhr zuletzt verlangt hat; nur ein Wechsel davon schaltet um
         self._mode_timer = QTimer(self, interval=60_000)
         self._mode_timer.timeout.connect(self._follow_clock)
@@ -251,6 +269,7 @@ class PopWinApp(QObject):
             self.package_receiver.received.connect(self.import_package)
         except Exception as exc:
             log.info("Paket-Übergabe nicht verfügbar: %s", exc)
+        self.guard.start()  # zuerst: Was zuletzt abgestürzt ist, soll gar nicht erst anlaufen
         config_manager.backup_settings(self.config.path)  # ein Stand pro Start, die letzten fünf bleiben
         self._sync_mode_clock()
         self.status.start()
@@ -289,6 +308,8 @@ class PopWinApp(QObject):
         from core.private_windows import PrivateWindows
         self.private_windows = PrivateWindows(self)  # beim Streamen unsichtbar
         self.private_windows.sync()
+        self.season.start()
+        self.shelf.clean_up()
         ForegroundWatch.get().changed.connect(self._on_foreground)
         self._restart_hooks()
         # Läuft beim Start schon ein Spiel, kommt dafür kein Fokuswechsel mehr
@@ -464,6 +485,8 @@ class PopWinApp(QObject):
             self.hooks.stop()
         settings = self.config.get("shortcuts") or {}
         found = shortcuts.entries(settings)
+        if self.nova_enabled():
+            found += [(shortcuts.normalize(keys), "recipe", key) for keys, key in self.recipes.shortcuts()]
         self.shortcut_problems = shortcuts.conflicts(found, self.reserved_hotkeys())
         self._shortcut_entries = shortcuts.without_conflicts(found, self.shortcut_problems)
         self.hooks = ShellHooks(self.config.get("launcher.hotkey"), self.config.get("context_menu.enabled"),
@@ -509,6 +532,8 @@ class PopWinApp(QObject):
                 launch(self, target)
             elif kind == "text":
                 self._type_when_released(target, 0)
+            elif kind == "recipe":
+                self.run_recipe(target)
             else:
                 self._shortcut_action(target)
         except Exception:
@@ -571,7 +596,7 @@ class PopWinApp(QObject):
                 "widgets": lambda: self.widgets.set_visible(not self.config.get("widgets_visible")),
                 "quiet": lambda: quick_settings.set_do_not_disturb(not quick_settings.do_not_disturb()),
                 "profile_next": lambda: getattr(self, "profiles", None) and self.profiles.next_profile(),
-                "fps_overlay": self.fps_overlay.toggle, "clips": self.open_clips,
+                "fps_overlay": self.fps_overlay.toggle, "clips": self.open_clips, "shelf": lambda: self.toggle_shelf(None),
                 "play_pause": self.media.play_pause, "media_next": self.media.next, "media_previous": self.media.previous,
                 "volume_up": lambda: win_api.send_internal_keys(0xAF), "volume_down": lambda: win_api.send_internal_keys(0xAE),
                 "desktop_next": lambda: win_api.switch_virtual_desktop(1),
@@ -696,6 +721,51 @@ class PopWinApp(QObject):
         if self.report_window is None:
             self.report_window = ReportWindow(self)
         self.report_window.present()
+
+    def toggle_shelf(self, anchor) -> None:
+        """Ablage am Knopf öffnen; ohne Knopf (Suche, Kürzel) am ersten sichtbaren."""
+        from ui.shelf import ShelfPanel
+        if anchor is None:
+            anchor = next((bar.shelf for bar in self.bars if isinstance(bar, Dock) and bar.shelf.isVisible()), None)
+        if anchor is None:
+            self.open_settings_at("Taskbar")  # noch ausgeschaltet oder überall ausgeblendet
+            return
+        if self.shelf_panel is None:
+            self.shelf_panel = ShelfPanel(self)
+        self.shelf_panel.toggle_at(anchor)
+
+    def share_look(self, path: Path | None = None) -> None:
+        """Eigenen Look als Datei weitergeben, oder mit `path` einen fremden ansehen (ui/look_window.py)."""
+        from ui.look_window import LookWindow
+        if self.look_window is None:
+            self.look_window = LookWindow(self)
+        self.look_window.open_file(path) if path is not None else self.look_window.share()
+
+    # --- Nova-Rezepte (core/nova/recipes.py) ---------------------------------------------
+    def run_recipe(self, recipe_id: str) -> None:
+        recipe = self.recipes.get(recipe_id)
+        if recipe is not None and self.nova_enabled():
+            self.recipes.count_use(recipe)
+            self.nova.ask(recipe.prompt())
+
+    def _recipes_changed(self) -> None:
+        keys = self.recipes.shortcuts()
+        if keys != self._recipe_keys:
+            self._recipe_keys = keys
+            self._hook_timer.start()
+
+    # --- Selbstschutz (core/feature_guard.py) ----------------------------------------------
+    def _feature_paused(self, feature, kind: str, count: int) -> None:
+        from core.feature_guard import CRASH, FREEZE
+        from ui.hint import Hint
+        why = {FREEZE: "PopWin hing dort {}-mal. Alles andere läuft weiter.",
+               CRASH: "PopWin ist dort {}-mal abgestürzt. Alles andere läuft weiter."}.get(
+                   kind, "Dort gab es {} Fehler kurz hintereinander. Alles andere läuft weiter.")
+        Hint(self, i18n.translate("{} pausiert").replace("{}", i18n.translate(feature.label)),
+             i18n.translate(why).replace("{}", str(count)),
+             [(i18n.translate("Wieder an"), lambda: self.guard.resume(feature.path), True),
+              (i18n.translate("Aus lassen"), lambda: self.guard.forget(feature.path), False),
+              (i18n.translate("Problem melden"), self.open_report, False)], show_ms=0).present()
 
     # --- „Sag Bescheid, wenn’s fertig ist“ (core/finish_watch.py) ------------------------
     def watch_finish(self, key: str, target: str, name: str, progress: tuple[str, float], shutdown: bool) -> None:
@@ -964,6 +1034,7 @@ class PopWinApp(QObject):
         if self.freeze_watch is not None:
             self.freeze_watch.stop()
         self.wallpaper.stop()
+        self.season.stop()
         self.desktop_groups.stop()
         if self._closed:
             return
@@ -996,6 +1067,8 @@ class PopWinApp(QObject):
         self.task_progress.stop()
         self.apps.wait(1000)
         self.config.flush()
+        logging.getLogger().removeHandler(self.guard.handler)
+        self.guard.stop()  # ganz am Ende: Bis hierher zählt ein Absturz noch
 
 
 def _setup_logging() -> None:

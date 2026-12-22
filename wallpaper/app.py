@@ -123,6 +123,10 @@ def on_battery() -> bool:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--winter"]:  # Schnee und Feuerwerk, siehe core/season.py
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PopWin.Winter")
+        from wallpaper import winter
+        return winter.main(sys.argv[2:])
     file, screens, parent = sys.argv[1], sys.argv[2], int(sys.argv[3])
     flags = sys.argv[4] if len(sys.argv) > 4 else ""
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PopWin.Wallpaper")

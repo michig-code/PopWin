@@ -70,6 +70,8 @@ class ClipPanel(PopupPanel):
         self.body.addWidget(self.enable)
         self.area = QScrollArea(widgetResizable=True)
         self.area.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.area.viewport().setAutoFillBackground(False)  # sonst liegt eine helle Fläche hinter den Zeilen
         self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.body.addWidget(self.area, 1)
 
@@ -109,7 +111,8 @@ class ClipPanel(PopupPanel):
         for clip in clips:
             column.addWidget(ClipRow(self, clip))
         column.addStretch(1)
-        self.area.setWidget(host)  # der alte Inhalt geht damit weg
+        self.area.setWidget(host)
+        host.setAutoFillBackground(False)  # setWidget schaltet es ein
         self.area.setVisible(bool(clips))
         self.search.setVisible(on)
         self.wipe.setVisible(on)

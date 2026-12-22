@@ -12,7 +12,7 @@ from ui.nova.chat import LineButton, glass_edge, paint_glass, to_color
 
 WIDTH = 44
 BUTTON = 36
-SECTIONS = (("chat", "💬", "Chat"), ("history", "🕘", "Verlauf"), ("memory", "🧠", "Gedächtnis"),
+SECTIONS = (("chat", "💬", "Chat"), ("history", "🕘", "Verlauf"), ("memory", "🧠", "Gedächtnis"), ("recipes", "📖", "Rezepte"),
             ("tools", "🔧", "Werkzeuge und Rechte"), ("personas", "🎭", "Personas und Look"))
 ARTIFACTS = "artifacts"
 SLIDE_MS = 380

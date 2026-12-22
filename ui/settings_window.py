@@ -1338,12 +1338,13 @@ class SettingsWindow(NativeWindow):
         state = self.ctx.config.monitor(key)
         fields = {"start": ("show_start", "Home-Knopf", G.START), "search": ("show_search", "Suche", G.SEARCH),
                   "media": ("show_media", "Player", G.MUSIC), "nova": ("show_nova_button", "Nova", G.NOVA),
+                  "shelf": ("show_shelf", "Ablage", "\uE7B8"),
                   "trash": ("show_recycle", "Papierkorb", "\uE74D"), "desktop": ("show_desktop", "Desktop anzeigen", G.DISPLAY)}
         items = []
         for name in dock_order_of(state.get("dock_order")):
             if name == "apps":
                 items.append(Item("apps", "Deine Apps", "", True, fixed=True, wide=3))
-            elif name != "nova" or self.ctx.nova_enabled():
+            elif (name != "nova" or self.ctx.nova_enabled()) and (name != "shelf" or self.ctx.config.get("shelf.enabled")):
                 field, label, glyph = fields[name]
                 items.append(Item(name, label, glyph, bool(state.get(field, True))))
         designer = BarDesigner(items, self.ctx.theme.mode == "dark")
@@ -1954,6 +1955,16 @@ class SettingsWindow(NativeWindow):
         form.addRow(row)
         page.note("Geladene Videos fügst du über „Datei hinzufügen“ ein. Achte bei fremden Videos auf die Nutzungsrechte. "
                   "Läuft Wallpaper Engine, pausiert PopWin seinen Hintergrund, bei Vollbild-Spielen ebenso.")
+        form = page.group("Winter und Silvester", full=True)
+        form.addRow(self._check("season.enabled", "Winter und Silvester zeigen"))
+        form.addRow(self._check("season.snow", "Schnee auf dem Desktop (Dezember bis Februar)"))
+        form.addRow("Wie viel Schnee", self._combo("season.amount", {"wenig": "Wenig", "normal": "Normal", "viel": "Viel"}))
+        form.addRow(self._check("season.fireworks", "Feuerwerk an Silvester um Mitternacht"))
+        preview = QPushButton("Kurz ansehen", objectName="Secondary")
+        preview.clicked.connect(lambda: self.ctx.season.preview())
+        form.addRow(preview)
+        form.addRow(page.text("Der Schnee liegt hinter deinen Fenstern, das Feuerwerk drei Minuten lang davor. Klicks gehen immer "
+                              "durch. Im Vollbild ist beides aus, im Akkubetrieb und hinter maximierten Fenstern ruht der Schnee."))
         self._fill_wallpapers()
         return page
 
@@ -2036,6 +2047,12 @@ class SettingsWindow(NativeWindow):
         form.addRow(self.problem_list)
         page.note("Oben stehen die Meldungen dieser Sitzung, darunter die der letzten. Ein Doppelklick kopiert eine Meldung.")
         self.problem_list.itemDoubleClicked.connect(lambda item: QGuiApplication.clipboard().setText(item.toolTip()))
+        guard = page.group("Selbstschutz", full=True)
+        guard.addRow(self._check("diagnostics.guard", "Funktionen pausieren, die immer wieder Ärger machen"))
+        self.guard_rows = QVBoxLayout()
+        guard.addRow(self.guard_rows)
+        guard.addRow(page.text("Pausiert wird nach fünf Fehlern oder drei langen Hängern in fünf Minuten oder nach zwei Abstürzen in "
+                               "derselben Funktion. Nach einem Update versucht PopWin es von selbst wieder."))
         form = page.group("Hänger der Oberfläche", full=True)
         form.addRow(self._check("diagnostics.freeze_watch", "Hänger erkennen (wirkt nach einem Neustart)"))
         self.freeze_list = QListWidget()
@@ -2082,7 +2099,28 @@ class SettingsWindow(NativeWindow):
                    for screen in QGuiApplication.screens()]
         return diagnostics.system_info(VERSION, screens, is_dev())
 
+    def _fill_guard(self) -> None:
+        while self.guard_rows.count():
+            old = self.guard_rows.takeAt(0).widget()
+            if old is not None:
+                old.hide()
+                old.deleteLater()
+        guard = getattr(self.ctx, "guard", None)
+        paused = guard.paused_features() if guard is not None else []
+        if not paused:
+            self.guard_rows.addWidget(QLabel("Gerade ist nichts pausiert.", objectName="Muted"))
+        for feature in paused:
+            host = QWidget()
+            row = QHBoxLayout(host)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(QLabel(feature.label), 1)
+            again = QPushButton("Wieder an", objectName="Secondary")
+            again.clicked.connect(lambda _=False, path=feature.path: (guard.resume(path), QTimer.singleShot(0, self._fill_guard)))
+            row.addWidget(again)
+            self.guard_rows.addWidget(host)
+
     def _fill_diagnostics(self) -> None:
+        self._fill_guard()
         self.problem_list.clear()
         hub = getattr(self.ctx, "diagnostics", None)
         now = list(hub.records) if hub is not None else []
@@ -2338,6 +2376,12 @@ class SettingsWindow(NativeWindow):
         tabs.addTab(player, "Player (One UI)", G.VOLUME, "Aufgeklappte Karte, Öffnen, Knöpfe")
         tabs.addTab(live, "Live-Bild", G.APP, "Bild-im-Bild einer App: Ecken, Einrasten, wenn die App vorne ist")
         tabs.addTab(windows, "Windows-Taskleiste", G.WINDOWS, "Die echte Taskleiste von Windows anpassen")
+        form = buttons.group("Ablage")
+        shelf = self._check("shelf.enabled", "Ablage in der Taskbar")
+        shelf.toggled.connect(lambda _on: QTimer.singleShot(0, self._refresh_monitor_pages))
+        form.addRow(shelf)
+        form.addRow(buttons.text("Zieh Dateien, Bilder oder Text auf den Knopf und später alles zusammen woanders hin. Hinaus geht "
+                                 "immer eine Kopie, deine Originale bleiben liegen."))
         self._fill_taskbar_monitors()
         form = apps.group("Für alle Bildschirme")
         sync = self._check("taskbar.sync_icons", "Icons auf allen Taskbars synchronisieren")
@@ -2417,6 +2461,8 @@ class SettingsWindow(NativeWindow):
         live.note("Beim Ziehen zeigen Felder, wo das Bild sauber sitzt; dort bleibt es verankert, auch nach neuer "
                   "Auflösung. Zum Lösen etwas weiter ziehen, Umschalt beim Ziehen legt es frei ab. Über den linken oder "
                   "rechten Bildschirmrand geschoben klappt es ein, Maus drauf holt es heraus.")
+        live.note("Mit dem Rahmen-Knopf in der Leiste wählst du einen Ausschnitt, zum Beispiel nur den Chat. Ein zweiter Klick "
+                  "zeigt wieder das ganze Fenster.")
         form = live.group("Im Spiel")
         form.addRow("Alle Spiele", self._combo("live_view.game_input", GAME_INPUT_NAMES))
         self.game_list = QListWidget()
@@ -3168,6 +3214,15 @@ class SettingsWindow(NativeWindow):
         profiles_button.clicked.connect(lambda: self.open_named("Profile"))
         form.addRow(profiles_button)
 
+        form = page.group("Look an Freunde schicken")
+        share_look = QPushButton("Meinen Look teilen …", objectName="Primary")
+        share_look.clicked.connect(lambda: self.ctx.share_look())
+        open_look = QPushButton("Look von einem Freund öffnen …", objectName="Secondary")
+        open_look.clicked.connect(self._open_look)
+        form.addRow(share_look)
+        form.addRow(open_look)
+        form.addRow(page.text("Design, Leisten und Widgets als eine Datei mit Vorschaubild. Beim Öffnen siehst du erst das Bild "
+                              "und wählst, was du übernimmst."))
         form = page.group("Mit anderen teilen")
         export = QPushButton("Einstellungen exportieren …", objectName="Secondary")
         export.clicked.connect(self._export_settings)
@@ -3228,6 +3283,11 @@ class SettingsWindow(NativeWindow):
                                                 "PopWin-Einstellungen (*.json)")
         if target:
             config_manager.export_settings(self.ctx.config, Path(target), "Einstellungen")
+
+    def _open_look(self) -> None:
+        source, _ = QFileDialog.getOpenFileName(self, "Look öffnen", str(Path.home() / "Downloads"), "PopWin-Look (*.popwin-look)")
+        if source:
+            self.ctx.share_look(Path(source))
 
     def _import_settings(self) -> None:
         source, _ = QFileDialog.getOpenFileName(self, "Einstellungen importieren", str(Path.home()),

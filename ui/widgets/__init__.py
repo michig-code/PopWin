@@ -120,6 +120,15 @@ class WidgetManager:
             window.show_desklet()
         return window
 
+    def reload(self) -> None:
+        """Die Liste in den Einstellungen wurde als Ganzes ersetzt (Look übernommen): alle neu aufbauen."""
+        for window in self.windows.values():
+            window.close()
+            window.deleteLater()
+        self.windows.clear()
+        for spec in self.ctx.config.get("widgets"):
+            self._open(spec)
+
     def set_visible(self, visible: bool) -> None:
         """Blendet alle Widgets aus oder ein, ohne sie zu entfernen."""
         self.ctx.config.set("widgets_visible", visible)

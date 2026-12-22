@@ -23,6 +23,12 @@ BIG_FEATURES: tuple[Feature, ...] = (
             "Alle Spiele von Steam, Epic und GOG in einem Fenster, Start über Home-Menü und Suche."),
     Feature("4.8-music-history", "music_history.enabled", "Musik-Verlauf",
             "Merkt sich, welche Songs du gehört hast, mit Statistik in der Player-Karte und als Widget."),
+    Feature("4.8-shelf", "shelf.enabled", "Ablage in der Taskbar",
+            "Zieh Dateien, Bilder oder Text auf einen Knopf, sammle sie dort und leg sie zusammen woanders ab."),
+    Feature("4.8-clips", "privacy.clipboard_history", "Zwischenablage mit Bildern",
+            "Merkt sich kopierte Texte und Bilder, bis du PopWin beendest. Geheimes aus Passwort-Managern lässt es aus."),
+    Feature("4.8-season", "season.enabled", "Winter und Silvester",
+            "Leiser Schnee auf dem Desktop bis Februar und um Mitternacht ein Feuerwerk. Im Spiel ist beides aus."),
 )
 
 

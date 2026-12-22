@@ -13,6 +13,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "quiet": ("Nicht stören umschalten", "PopWin"),
     "profile_next": ("Nächstes Profil", "PopWin"),
     "fps_overlay": ("FPS-Overlay an/aus", "PopWin"),
+    "shelf": ("Ablage öffnen", "PopWin"),
     "clips": ("Zwischenablage-Verlauf öffnen", "PopWin"),
     "tile_left": ("Fenster: linke Hälfte", "Fenster"),
     "tile_right": ("Fenster: rechte Hälfte", "Fenster"),

@@ -12,8 +12,9 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from core import win_api
+from core import i18n, win_api
 from core.monitor_manager import native_rect, screen_key
+from core.nova.recipes import RecipeBook, steps_of
 from core.nova.session import is_key_error
 from ui.animation import is_reduced
 from ui.base import PopupPanel
@@ -25,6 +26,7 @@ from ui.nova.orb import OrbHeader
 from ui.nova.page_history import HistoryPage
 from ui.nova.page_memory import MemoryPage
 from ui.nova.page_personas import PersonasPage
+from ui.nova.page_recipes import RecipesPage
 from ui.nova.page_tools import ToolsPage
 from ui.nova.pointer_orb import PointerOrb
 from ui.nova.sidebar import ARTIFACTS, Sidebar, SidebarSlot
@@ -40,9 +42,9 @@ PLACE_SETTINGS = ("nova.side", "nova.screen", "nova.width", "nova.reserve_space"
 PARTIAL_EVERY = 0.9  # beim alten Diktat so oft zeigen, was schon verstanden wurde
 LONG_PRESS_MS = 550  # 🎤 so lange halten: Live-Gespräch statt Diktat
 CORNER = 16
-PAGE_KEYS = ("chat", "history", "memory", "tools", "personas", ARTIFACTS)
+PAGE_KEYS = ("chat", "history", "memory", "recipes", "tools", "personas", ARTIFACTS)
 OLD_PAGES = {0: "chat", 1: ARTIFACTS, 2: "history"}  # frühere Nummern der Reiter (README-Bilder, Einstellungen)
-PAGES = {"history": HistoryPage, "memory": MemoryPage, "tools": ToolsPage, "personas": PersonasPage}
+PAGES = {"history": HistoryPage, "memory": MemoryPage, "recipes": RecipesPage, "tools": ToolsPage, "personas": PersonasPage}
 STAGES = {"verbindet": "verbindet", "hört zu": "hoert", "denkt nach": "denkt", "spricht": "spricht"}
 RUNNING_STEPS = ("laeuft", "wartet")
 BLUR_ALPHA = {"dark": 0.74, "light": 0.72}  # mit Blur von Windows darf das Panel durchscheinen
@@ -315,7 +317,7 @@ class NovaPanel(PopupPanel):
             page = PAGES[key](self.ctx)
             if hasattr(page, "set_colors"):
                 page.set_colors(self._colors)
-            if key == "history" and hasattr(page, "opened"):
+            if key in ("history", "recipes") and hasattr(page, "opened"):
                 page.opened.connect(lambda: self.show_page("chat"))
             frame = self._add_page(key, page)
         return frame
@@ -570,6 +572,7 @@ class NovaPanel(PopupPanel):
 
     # --- Signale von Nova --------------------------------------------------------------------------
     def _on_user(self, text: str) -> None:
+        self._asked, self._stepped = text, False
         self.chat.add_user(text)
 
     def _on_text(self, chunk: str) -> None:
@@ -583,6 +586,7 @@ class NovaPanel(PopupPanel):
             self.chat.show_thinking()
 
     def _on_step(self, data: dict) -> None:
+        self._stepped = True
         step_id = str(data.get("id", ""))
         card = self.steps.get(step_id)
         if card is not None and shiboken6.isValid(card):
@@ -689,8 +693,27 @@ class NovaPanel(PopupPanel):
         if stopped:
             self._cancel_pointer()
             self.chat.add_note("Gestoppt.")
+        elif not result.get("error"):
+            self._offer_recipe()
         self._end_live()
         self._refresh_state()
+
+    def _offer_recipe(self) -> None:
+        """Nach einer gelösten Aufgabe mit Werkzeugen: ein Knopf, der sie als Rezept merkt. Bei bloßen Fragen nicht."""
+        book = getattr(self.ctx, "recipes", None)
+        task = getattr(self, "_asked", "")
+        if not isinstance(book, RecipeBook) or not task or not self._stepped or any(recipe.prompt() == task for recipe in book.recipes):
+            return
+        steps = steps_of(self.nova.tasks.snapshot())
+        offer = QPushButton(i18n.translate("📖 Als Rezept merken"), objectName="NovaGhost")
+        offer.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        def keep() -> None:
+            saved = book.add(task, steps) is not None
+            offer.setText(i18n.translate("Gemerkt, du findest es unter 📖 Rezepte." if saved else "Es ist kein Platz mehr für Rezepte."))
+            offer.setEnabled(False)
+        offer.clicked.connect(keep)
+        self.chat.add_widget(offer)
 
     def _on_failed(self, message: str) -> None:
         self.chat.end_reply()
