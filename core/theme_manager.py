@@ -11,7 +11,6 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
-from PySide6.QtGui import QPixmap
 
 from core import theme_maker
 from core.dev import dev_qss
@@ -40,7 +39,7 @@ PRESETS = {
     "glass_smoke": "Rauchglas",
     # Dunkles Violett mit Verlauf von Lila nach Pink; erzeugt von core/theme_maker.py (NEON_SPEC)
     "neon_night": "Neon-Nacht",
-    # Der Look von Hydra AI: flüssige Tropfen hinter gewölbtem Glas; Bilder aus tools/make_liquid.py
+    # Das Glas aus Hydra AI: bricht am Rand, was wirklich dahinter liegt; gemalt von ui/glass.py
     "liquid": "Liquid",
 }
 TILE_MODES = {"theme": "Wie im Theme", "on": "An", "off": "Aus"}
@@ -74,16 +73,10 @@ NOVA_CLASSICS = {  # Novas Farben aus der Zeit als eigenes Programm
 }
 META_DEFAULTS = {
     "blur": "none", "tint": "#00000000", "tint_light": "", "bar": "34", "dock": "52",
-    "margin": "0", "rounded": "0", "compact": "0", "quick_on": "#FFFFFF", "tiles": "0", "corner": "0",
+    "margin": "0", "rounded": "0", "compact": "0", "quick_on": "#FFFFFF", "tiles": "0", "corner": "0", "glass": "0",
     "ind": "#FFFFFF", "ind_active": "#FFFFFF", "ind_light": "#202020", "ind_active_light": "#000000",
 }
 _META_RE = re.compile(r"/\*\s*popwin:(.*?)\*/", re.S)
-_IMAGE_RE = re.compile(r"url\(themes/([\w/.-]+)\)")
-
-
-def _image_paths(qss: str) -> str:
-    """„url(themes/…)“ wird zum ganzen Pfad: Qt sucht Bilder sonst im Arbeitsordner, und der ist nicht immer der von PopWin."""
-    return _IMAGE_RE.sub(lambda match: f'url("{theme_file(match[1]).as_posix()}")', qss)
 
 
 def _soft(color: str, alpha: float) -> str:
@@ -191,7 +184,7 @@ class ThemeManager(QObject):
             else:
                 try:
                     qss = theme_file("_base.qss").read_text(encoding="utf-8")
-                    qss += _image_paths(theme_file(f"{name}.qss").read_text(encoding="utf-8"))
+                    qss += theme_file(f"{name}.qss").read_text(encoding="utf-8")
                 except OSError as exc:
                     log.error("Theme %s nicht lesbar: %s", name, exc)
                     qss = ""
@@ -225,14 +218,6 @@ class ThemeManager(QObject):
 
     def meta(self, name: str = "") -> dict:
         return self._load(name or self.current)[1]
-
-    def dock_surface(self, name: str = "") -> QPixmap:
-        """Das gemalte Glas der Taskbar (Meta „surface“), leer bei Themes ohne eigenes Bild."""
-        file = self.meta(name).get("surface")
-        if not file:
-            return QPixmap()
-        suffix = "_light" if self.mode == "light" else ""
-        return QPixmap(str(theme_file(f"{file}{suffix}.png")))  # Qt hält geladene Bilder selbst im Zwischenspeicher
 
     def nova_classic(self, name: str) -> str:
         colors = NOVA_CLASSICS[name]

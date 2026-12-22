@@ -83,8 +83,7 @@ def nova_sheet(c: dict) -> str:
     accent = c["accent"]
     field = "rgba(255, 255, 255, 0.75)" if c.get("light") else c["field"]
     return f"""
-#Panel {{ background: transparent; border: none; border-image: none; }}
-#Panel[popMode="light"] {{ border-image: none; }}
+#Panel {{ background: transparent; border: none; }}
 #Panel QLabel {{ color: {c['fg']}; }}
 #NovaComposer {{ background: transparent; border: none; padding: 0; margin: 0; color: {c['fg']}; font-size: 14px;
                 selection-background-color: {accent}; selection-color: {c['on']}; }}
@@ -402,10 +401,12 @@ class NovaPanel(PopupPanel):
             self.show_page("chat")
         self.panel.update()
 
-    def _make_backdrop(self) -> QPixmap:
+    def _make_backdrop(self) -> QPixmap | None:
         colors = self._colors
         if self.look():
             return classic_backdrop(self.size(), self.devicePixelRatio(), colors)
+        if self.ctx.theme.meta().get("glass") == "1":
+            return None  # darunter liegt schon das Glas aus ui/glass.py
         blurred = self.ctx.theme.meta().get("blur", "none") in ("acrylic", "blur")
         alpha = BLUR_ALPHA["light" if colors.get("light") else "dark"] if blurred else SOLID_ALPHA
         return popwin_backdrop(self.size(), self.devicePixelRatio(), colors, alpha)

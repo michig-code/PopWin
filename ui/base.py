@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from core import win_api
 from core.fullscreen import FullscreenWatch
 from core.monitor_manager import native_rect, screen_key
+from ui import glass
 from ui.animation import WindowAnimator, animate_menu
 
 log = logging.getLogger(__name__)
@@ -333,6 +334,7 @@ class ThemedWindow(QWidget):
                     child.setProperty("popMode", theme.mode)
             self.setStyleSheet(sheet)  # stylt auch bei gleichem Text neu, das braucht der Wechsel von Hell/Dunkel
         self._apply_window_effects(theme.meta(self.theme_name))
+        glass.sync(self)
 
     def theme_sheet(self) -> str:
         """Das fertige Stylesheet des Fensters. Wer eigene Regeln braucht, hängt sie hier an, statt danach noch einmal
@@ -351,7 +353,10 @@ class ThemedWindow(QWidget):
     def _apply_window_effects(self, meta: dict) -> None:
         """Eigene Fensterrahmen (window_frame.NativeWindow) überschreiben das."""
         hwnd = int(self.winId())
-        if self.native_backdrop():
+        if meta["glass"] == "1" and self.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground):
+            win_api.set_blur(hwnd, "none")  # das Glas malt ui/glass.py, mit eigener Form
+            win_api.set_rounded(hwnd, False)
+        elif self.native_backdrop():
             win_api.set_blur(hwnd, meta["blur"], self.ctx.theme.tint(self.theme_name))
             win_api.set_rounded(hwnd, meta["rounded"] == "1")
         else:  # die Fläche malt Qt selbst mit den runden Ecken aus dem Stil
@@ -927,8 +932,10 @@ def dress_menu(ctx, menu: QMenu, theme_name: str = "") -> None:
     name = ctx.config.get("context_menu.theme") or theme_name
     meta = ctx.theme.meta(name)
     hwnd = int(menu.winId())
-    win_api.set_blur(hwnd, meta["blur"], ctx.theme.tint(name))
-    win_api.set_rounded(hwnd, meta["rounded"] == "1")
+    clear = meta["glass"] == "1"
+    win_api.set_blur(hwnd, "none" if clear else meta["blur"], ctx.theme.tint(name))
+    win_api.set_rounded(hwnd, meta["rounded"] == "1" and not clear)
+    glass.sync_menu(ctx, menu, clear)
 
 
 def themed_menu(ctx, parent: QWidget, theme_name: str = "") -> QMenu:

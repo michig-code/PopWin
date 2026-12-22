@@ -1,6 +1,7 @@
 """Alle direkten Windows-Aufrufe: Blur, AppBar, Darkmode, Papierkorb, Taskleiste, Fenster, Energie."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import functools
 import logging
@@ -1494,6 +1495,33 @@ user32.GetWindowDisplayAffinity.argtypes = (wintypes.HWND, ctypes.POINTER(wintyp
 
 def can_hide_from_capture() -> bool:
     return sys.getwindowsversion().build >= CAPTURE_HIDE_BUILD
+
+
+@contextlib.contextmanager
+def left_out_of_capture(hwnd: int):
+    """Für einen Moment fehlt das eigene Fenster in Aufnahmen, damit man sieht, was dahinter liegt. Auf dem Bildschirm
+    bleibt es stehen. Liefert False, wenn Windows das nicht kann; dann wäre das Fenster selbst mit im Bild."""
+    before = wintypes.DWORD()
+    user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(before))
+    if before.value == WDA_EXCLUDEFROMCAPTURE:
+        yield True
+        return
+    done = can_hide_from_capture() and set_hidden_from_capture(hwnd, True)
+    try:
+        if done:
+            for _ in range(2):  # erst das übernächste Bild von Windows ist sicher ohne das Fenster
+                dwmapi.DwmFlush()
+        yield done
+    finally:
+        if done:
+            user32.SetWindowDisplayAffinity(hwnd, before.value)
+
+
+def is_uncovered(hwnd: int, x: int, y: int, width: int, height: int) -> bool:
+    """Liegt über dem Fenster nichts anderes? Geprüft an fünf Stellen, in echten Pixeln."""
+    points = ((0.5, 0.5), (0.1, 0.2), (0.9, 0.2), (0.1, 0.8), (0.9, 0.8))
+    return all(user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(int(x + width * px), int(y + height * py))), 2) == hwnd
+               for px, py in points)
 
 
 def set_hidden_from_capture(hwnd: int, hidden: bool) -> bool:

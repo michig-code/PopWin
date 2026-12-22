@@ -28,7 +28,7 @@ MARGIN = 14
 DRAG_START = 8
 BOTTOM_MS = 700
 EMPTY_LAYOUT = {"order": [], "groups": {}}
-PANEL_STYLE = "#Desklet { background: rgba(20, 20, 24, 245); border-image: none; border-radius: 16px; } QLabel { color: white; }"  # lesbar auf jedem Hintergrund
+PANEL_STYLE = "#Desklet { background: rgba(20, 20, 24, 245); border-radius: 16px; } QLabel { color: white; }"  # lesbar auf jedem Hintergrund
 
 
 @dataclass(frozen=True)

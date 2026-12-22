@@ -5,7 +5,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -3042,33 +3041,52 @@ class TileThemes(unittest.TestCase):
                 for part in line.split("{", 1)[0].split(","):
                     self.assertIn("popMode", part, f"{path.name}: {line[:80]}")
 
-    def test_liquid_finds_its_glass_from_any_folder(self):
-        """Qt sucht Bilder im Arbeitsordner; im fertigen Stil muss deshalb der ganze Pfad stehen, und die Datei da sein."""
-        ctx = ResetContext()
-        files = re.findall(r'url\("([^"]+)"\)', ctx.theme.stylesheet("liquid"))
-        self.assertEqual(ctx.theme.stylesheet("liquid").count("url("), len(files))
-        self.assertGreaterEqual(len(set(files)), 8)  # Leiste, Taskbar, Fläche und Fenster, je dunkel und hell
-        for file in files:
-            self.assertTrue(Path(file).is_absolute(), file)
-            self.assertFalse(QImage(file).isNull(), file)
-        for mode in ("dark", "light"):
-            ctx.theme.set_mode(mode)
-            self.assertFalse(ctx.theme.dock_surface("liquid").isNull(), mode)
-        self.assertTrue(ctx.theme.dock_surface("pop_basic").isNull())
+    def test_liquid_has_no_pictures(self):
+        """Das Glas entsteht aus dem Hintergrund; gemalte Tropfen gehören nicht dazu."""
+        sheet = ResetContext().theme.stylesheet("liquid")
+        self.assertNotIn("border-image", sheet)
+        self.assertNotIn("themes/liquid/", sheet)
 
-    def test_liquid_paints_its_glass_on_the_taskbar(self):
-        """Normal kommt das Glas aus dem Stil, beim schwebenden Dock malt es die Pille selbst: beide Male mit den Tropfen."""
+    def test_glass_bends_at_the_rim_and_blurs_inside(self):
+        import numpy
+        from core import glass
+        scene = numpy.zeros((200, 300, 3), numpy.uint8)
+        scene[:, ::20] = scene[:, 1::20] = 255
+        data = glass.plate(scene, glass.soften(scene, 1), 40, 40, 220, 120, 28, 24, (10, 20, 22), 0.52, 1, False)
+        self.assertEqual(data.shape, (120, 220, 4))
+        self.assertEqual(data[0, 0, 3], 0)  # runde Ecke
+        self.assertEqual(data[60, 110, 3], 255)
+        middle, rim = data[60, 60:160, 0].astype(int), data[60, 2:22].astype(int)
+        self.assertLess(middle.max() - middle.min(), 12)
+        self.assertGreater(rim.max() - rim.min(), 40)
+        self.assertGreater(numpy.abs(rim[:, 0] - rim[:, 2]).max(), 10)  # Farbsaum
+
+    def test_glass_spring_overshoots_and_rests(self):
+        from core.glass import Spring
+        spring = Spring(1, 5, 0.18)
+        spring.target = 0.86
+        seen = []
+        for _ in range(400):
+            if not spring.step(16):
+                break
+            seen.append(spring.value)
+        self.assertLess(min(seen), 0.86)
+        self.assertEqual(spring.value, 0.86)
+
+    def test_liquid_glass_comes_and_goes_with_the_theme(self):
         for floating in (False, True):
             ctx = ResetContext()
             ctx.config.set("theme", "liquid")
             with unittest.mock.patch.object(Dock, "floating", lambda _self, on=floating: on):
                 dock = Dock(ctx, app.primaryScreen(), "bottom")
                 dock.set_theme_name("liquid")
+                self.assertIsNotNone(getattr(dock, "_glass", None))
                 dock.resize(900, 60)
                 image = dock.grab().toImage()
-                coral = image.pixelColor(image.width() // 12, 45)
-                self.assertGreater(coral.red(), coral.blue() + 25, floating)
                 self.assertEqual(image.pixelColor(0, 0).alpha(), 0, floating)
+                self.assertGreater(image.pixelColor(image.width() // 2, 45).alpha(), 200, floating)
+                dock.set_theme_name("pop_basic")
+                self.assertIsNone(dock._glass)
                 dock.close()
 
     def test_icons_on_bright_active_tiles_are_dark(self):

@@ -29,7 +29,7 @@ class MediaWidget(DeskletWindow):
     OPTIONS = (Option("lyrics", "Songtext zeigen", "bool", True),)
 
     # Läuft etwas ohne Songtext, ist der Player selbst die Karte: kein Widget-Rahmen drumherum.
-    BARE_STYLE = '#Desklet[bare="true"] { background: transparent; border: none; border-image: none; }'
+    BARE_STYLE = '#Desklet[bare="true"] { background: transparent; border: none; }'
 
     def build(self) -> None:
         self.frame.setStyleSheet(self.BARE_STYLE)
