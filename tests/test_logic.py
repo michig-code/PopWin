@@ -3073,6 +3073,38 @@ class TileThemes(unittest.TestCase):
         self.assertLess(min(seen), 0.86)
         self.assertEqual(spring.value, 0.86)
 
+    def test_live_glass_keeps_programs_behind_a_window(self):
+        """Bewegt sich nur das Hintergrundbild, bleibt ein Programm hinter dem Fenster im Glas stehen."""
+        import numpy
+        from ui.glass_live import Still, all_covered, lay_over
+        scene = numpy.zeros((40, 60, 4), numpy.uint8)
+        still = Still(numpy.full((40, 60, 3), (10, 20, 30), numpy.uint8), 100, 200)
+        lay_over(scene, (100, 200), still, [(110, 205, 400, 215)])
+        self.assertEqual(scene[7, 15, :3].tolist(), [30, 20, 10])  # BGR
+        self.assertEqual(int(scene[:5].max()), 0)
+        self.assertEqual(int(scene[:, :10].max()), 0)
+        self.assertTrue(all_covered((100, 200, 160, 240), [(0, 0, 500, 500)]))
+        self.assertFalse(all_covered((100, 200, 160, 240), [(0, 0, 150, 500), (150, 0, 500, 500)]))
+
+    def test_live_glass_packs_every_plate_into_its_own_place(self):
+        from core.glass_gl import Plate, pack
+        plates = [Plate(0, 0, 600, 60, 30, 24, (0, 0, 0), 0.5, False)]
+        plates += [Plate(0, 0, 90, 40, 20, 15, (0, 0, 0), 0.5, True) for _ in range(9)]
+        spots, wide, high = pack(plates, 1.5)
+        self.assertEqual(wide, 600)
+        for number, (x, y, w, h) in enumerate(spots):
+            self.assertTrue(x + w <= wide and y + h <= high)
+            for a, b, c, d in spots[number + 1:]:
+                self.assertTrue(x + w <= a or a + c <= x or y + h <= b or b + d <= y)
+
+    def test_glass_gets_denser_over_bright_ground(self):
+        import numpy
+        from core.glass import readable
+        ink, dim, bright = (10, 20, 22), numpy.full((4, 4, 3), 60.0), numpy.full((4, 4, 3), 250.0)
+        self.assertEqual(readable(dim, 0.5, ink, 92, 0.82), 0.5)
+        self.assertGreater(readable(bright, 0.5, ink, 92, 0.82), 0.6)
+        self.assertEqual(readable(bright[:0], 0.5, ink, 92, 0.82), 0.5)
+
     def test_liquid_glass_comes_and_goes_with_the_theme(self):
         for floating in (False, True):
             ctx = ResetContext()
