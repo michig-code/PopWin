@@ -3104,6 +3104,18 @@ class TileThemes(unittest.TestCase):
         glassy = Stacked(11, screen, False, True, True)  # durchscheinendes Programm: Das Spiel dahinter zählt weiter
         self.assertEqual(look_behind([dock, glassy, game], 1, bar), (False, [glassy, game]))
 
+    def test_live_glass_shows_a_game_that_is_a_pixel_too_narrow(self):
+        """Geometry Dash: 1 Pixel schmaler auf jeder Seite, und vier andere Fenster hatten die Aufnahmen schon belegt."""
+        from ui.glass_live import look_behind, most_wanted
+        Stacked = collections.namedtuple("Stacked", "hwnd rect own app layered", defaults=(False,))
+        bar, game = (0, 1338, 3440, 1440), Stacked(7, (1, 0, 3439, 1440), False, True)
+        behind = Stacked(8, (0, 0, 3440, 1440), False, True)
+        self.assertEqual(look_behind([Stacked(1, bar, True, False), game, behind], 1, bar), (False, [game]))
+        self.assertTrue(look_behind([game, Stacked(1, bar, True, False)], 1, bar)[0])
+        others = [Stacked(20 + number, (0, 0, 1920, 1000), False, True) for number in range(4)]
+        self.assertIn(7, most_wanted([*others, game], 4))
+        self.assertEqual(len(most_wanted([*others, game], 4)), 4)
+
     def test_live_glass_blends_see_through_programs(self):
         import numpy
         from ui.glass_live import blend

@@ -145,7 +145,7 @@ def main() -> int:
     print("Programm hinter dem Glas:", behind, flush=True)
     for owner, name in ((desktop_capture.WindowCapture, "advance"), (desktop_capture.WindowCapture, "read"),
                         (glass_gl.GlassRenderer, "render"), (glass_live.LiveGlass, "_serve"), (glass_live.LiveGlass, "_deliver"),
-                        (win_api, "stacked_windows"), (win_api, "foreground_is_fullscreen")):
+                        (win_api, "stacked_windows"), (win_api, "looks_fullscreen")):
         timed(owner, name)
     config = SimpleNamespace(get=lambda key: {"performance.level": "balanced"}.get(key))
     ctx, shown = SimpleNamespace(theme=SimpleNamespace(mode="dark"), config=config), []
