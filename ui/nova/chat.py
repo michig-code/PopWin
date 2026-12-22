@@ -529,6 +529,71 @@ class InputWrap(QWidget):
         painter.drawRoundedRect(rect, radius, radius)
 
 
+class CallPill(QPushButton):
+    """Im Live-Gespräch statt des Wellen-Knopfs: graue Pille mit drei blauen, atmenden Punkten und „Anruf beenden“."""
+
+    def __init__(self, colors: dict):
+        super().__init__("Anruf beenden")
+        self.colors = colors
+        self.animated = True
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip("Live-Gespräch beenden")
+        self.setFixedHeight(30)
+        self.ticker = Ticker(self, self.update)
+        self._fit()
+
+    def _fit(self) -> None:
+        self.setFixedWidth(self.fontMetrics().horizontalAdvance(self.text()) + 50)
+
+    def set_colors(self, colors: dict) -> None:
+        self.colors = colors
+        self.update()
+
+    def changeEvent(self, event) -> None:
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.LanguageChange):
+            self._fit()
+        super().changeEvent(event)
+
+    def showEvent(self, event) -> None:
+        if self.animated:
+            self.ticker.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self.ticker.stop()
+        super().hideEvent(event)
+
+    def enterEvent(self, event) -> None:
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        colors = self.colors
+        light = colors.get("light")
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hover = self.underMouse()
+        base = "#000000" if light else "#ffffff"
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(to_color(base, (0.12 if hover else 0.07) if light else (0.2 if hover else 0.13)))
+        painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+        clock = self.ticker.clock
+        blue = colors.get("b2") or colors["accent"]
+        for index in range(3):  # drei Punkte, die nacheinander aufleuchten
+            pulse = 0.5 + 0.5 * math.sin(clock * 4.2 - index * 0.9) if self.animated else 1.0
+            painter.setBrush(to_color(blue, 0.45 + 0.55 * pulse))
+            painter.drawEllipse(QPointF(14 + index * 6.5, rect.center().y()), 2.3, 2.3)
+        painter.setPen(to_color(colors["fg"]))
+        painter.drawText(rect.adjusted(36, 0, -12, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                         self.text())
+
+
 # --- Der Chat ---------------------------------------------------------------------------------------------------
 class ChatView(QScrollArea):
     """Alle Nachrichten und Karten untereinander. Neues blendet unten ein, der Chat folgt, solange man unten ist."""

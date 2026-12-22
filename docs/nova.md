@@ -33,7 +33,7 @@ plant eine Aufgabe, zeigt jeden Schritt, fragt nach Freigabe und zeigt jede Date
 - **Taste halten** (F9, änderbar): Das Gesagte wächst live im Eingabefeld und geht beim Loslassen ab.
 - **Weckwort** (Standard „Nova“, in den Einstellungen änderbar): erkennt ein kleines Offline-Modell ohne Tokens; erst danach hört die KI zu. Das Modell lädt PopWin
   beim Einschalten nach deiner Zustimmung.
-- **Live-Gespräch:** Klick auf den Wellen-Knopf im Eingabefeld (oder 🎤 halten), noch ein Klick beendet es. Flüssiges
+- **Live-Gespräch:** Klick auf den Wellen-Knopf im Eingabefeld (oder 🎤 halten). Solange es läuft, steht dort „Anruf beenden“, ein Klick darauf beendet es. Flüssiges
   Hin und Her, du kannst Nova unterbrechen. Es nimmt den Live-Dienst des gewählten Anbieters,
   wo es keinen gibt, Gemini Live. Schaltest du „Nach der Antwort weiter zuhören“ aus, endet das Gespräch nach Novas
   Antwort. Ein Klick auf 🎤 im Gespräch schaltet das Mikro aus, der nächste wieder an. Ein kurzer Ton sagt dir, wann

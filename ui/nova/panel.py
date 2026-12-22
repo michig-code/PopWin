@@ -20,7 +20,7 @@ from ui.base import PopupPanel
 from ui.notification_panel import EDGE_GAP
 from ui.nova import style
 from ui.nova.cards import ApprovalCard, DiffCard, LimitCard, PauseBanner, StepCard, TaskListCard
-from ui.nova.chat import ChatView, Composer, Glass, InputWrap, LineButton, glass_edge, to_color
+from ui.nova.chat import CallPill, ChatView, Composer, Glass, InputWrap, LineButton, glass_edge, to_color
 from ui.nova.orb import OrbHeader
 from ui.nova.page_history import HistoryPage
 from ui.nova.page_memory import MemoryPage
@@ -257,6 +257,10 @@ class NovaPanel(PopupPanel):
         self.live_button.clicked.connect(self._live_clicked)
         self.live_button.setVisible(hasattr(self.voice_hub, "talk"))
         row.addWidget(self.live_button, 0, Qt.AlignmentFlag.AlignBottom)
+        self.call_pill = CallPill(colors)  # im Gespräch statt des Wellen-Knopfs
+        self.call_pill.clicked.connect(self._live_clicked)
+        self.call_pill.hide()
+        row.addWidget(self.call_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         self.send_button = LineButton("send", "Senden", colors, 34, "primary")
         self.send_button.clicked.connect(self._send_or_stop)
         row.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
@@ -410,7 +414,8 @@ class NovaPanel(PopupPanel):
         self.sidebar.set_colors(colors)
         self.status.set_colors(colors)
         self.chat.set_colors(colors)
-        for widget in (self.chat_glass, self.input, self.mic, self.send_button, self.key_card, self.pause_banner):
+        for widget in (self.chat_glass, self.input, self.mic, self.send_button, self.live_button, self.call_pill,
+                       self.key_card, self.pause_banner):
             widget.set_colors(colors)
         for key, frame in self.pages.items():
             if key == "chat":
@@ -807,8 +812,14 @@ class NovaPanel(PopupPanel):
         self._show_live(getattr(self.nova, "live", None) is not None)
 
     def _show_live(self, on: bool) -> None:
-        self.live_button.set_active(on)
-        self.live_button.setToolTip("Live-Gespräch beenden" if on else "Live-Gespräch starten")
+        """Im Gespräch: „Anruf beenden“ statt Wellen-Knopf, keine Leiste unten, der Pfeil schickt Getipptes."""
+        self.live_button.setVisible(not on and hasattr(self.voice_hub, "talk"))
+        self.call_pill.animated = self._orb_animated()
+        self.call_pill.setVisible(on)
+        self.status.setVisible(bool(self.nova.busy) and not on)
+        if on:
+            self.send_button.set_kind("send", "Senden")
+            self._show_ready()
 
     def _mic_clicked(self) -> None:
         """Klick: diktieren. Das Verstandene wächst im Eingabefeld und geht beim Ende ab. Läuft ein Gespräch,
@@ -924,7 +935,8 @@ class NovaPanel(PopupPanel):
 
     # --- Eingaben ---------------------------------------------------------------------------------
     def _show_ready(self) -> None:
-        self.send_button.set_ready(self.nova.busy or bool(self.composer.toPlainText().strip()))
+        live = getattr(self.nova, "live", None) is not None
+        self.send_button.set_ready((self.nova.busy and not live) or bool(self.composer.toPlainText().strip()))
 
     def _send(self) -> None:
         text = self.composer.toPlainText().strip()
@@ -946,7 +958,9 @@ class NovaPanel(PopupPanel):
         self.nova.send(text)
 
     def _send_or_stop(self) -> None:
-        if self.nova.busy:
+        if getattr(self.nova, "live", None) is not None:
+            self._send()  # im Gespräch: Getipptes kommt nach dem Gespräch dran (Anruf beenden sitzt daneben)
+        elif self.nova.busy:
             self.nova.abort()
             self._cancel_pointer()
         else:
