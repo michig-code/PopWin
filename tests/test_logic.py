@@ -10814,7 +10814,7 @@ class SettingsLikeWindows(unittest.TestCase):
         names = [self.tabs.tabText(i) for i in range(self.tabs.count())]
         self.assertNotIn("Einrichtung", names)
         where = {}
-        for path, widget in (("Start & Updates", self.window.autostart), ("KI & Modelle", self.window.key_status),
+        for path, widget in (("Start & Updates", self.window.autostart), ("KI & Modelle", self.window.api_keys),
                              ("Windows-Taskleiste", self.window.hide_taskbar)):
             page = next(i for i in range(self.tabs.count()) if self.tabs.widget(i).isAncestorOf(widget))
             where[path] = self.tabs.tabText(page)

@@ -2291,7 +2291,6 @@
   "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Nova と話すには Gemini API キーが必要です。［設定］→［AI とモデル］で入力してください。",
   "KI für PopWin": "PopWin の AI",
   "KI für Nova": "Nova の AI",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンスチェック、エラー分析に、「Nova の AI」は Nova に使われます。ここで選んだプロバイダーのキーだけあれば十分です。音声、Gemini Live、音声入力、チェス盤の読み取りは常に Gemini で動きます。Perplexity の場合、Nova はツールを使わずテキストだけで答えます。キーはすべて Windows 資格情報マネージャーに保存され、settings.json には入りません。",
   "PopWin ({})": "PopWin（{}）",
   "Mit KI ({}) analysiert": "AI で分析しました（{}）",
   "✨ KI": "✨ AI",
@@ -2639,5 +2638,17 @@
   "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "インポートすると PopWin の各部分が合わなくなり、起動しなくなる可能性があります。多くの場合、一方のパッケージが他方より古いことが原因です。まだ何も変更されていません。",
   "Das würde fehlen:": "不足するもの:",
   "Trotzdem importieren": "それでもインポート",
-  "Datei ist beschädigt": "ファイルが壊れています"
+  "Datei ist beschädigt": "ファイルが壊れています",
+  "Neuen Key einfügen": "新しいキーを貼り付け",
+  "Weitere Keys anzeigen": "その他のキーを表示",
+  "Weitere Keys ausblenden": "その他のキーを隠す",
+  "Für PopWin": "PopWin 用",
+  "Für Nova": "Nova 用",
+  "Für PopWin und Nova": "PopWin と Nova 用",
+  "Für PopWin. Nova nutzt ihren eigenen Key unter „Weitere Keys“.": "PopWin 用。Nova は「その他のキー」にある専用キーを使います。",
+  "Eigener Key, den nur Nova nutzt": "Nova だけが使う専用キー",
+  "Für die Vorlese-Stimmen": "読み上げ音声用",
+  "Für Stimme, Gemini Live, Diktat und Schachbrett": "音声、Gemini Live、音声入力、チェス盤用",
+  "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Perplexity では、Nova はツールを使わずテキストのみで回答します。",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンス確認、エラー分析に使われます。キーは settings.json ではなく Windows 資格情報マネージャーに保存されます。"
 }

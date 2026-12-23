@@ -23,7 +23,6 @@ from core.gemini_client import PlanWorker
 from core.monitor_manager import native_rect, screen_key
 from core.nova import permissions as nova_permissions
 from core.nova.providers import euro as nova_euro
-from core.nova.session import NOVA_KEY
 from core.nova.voice import voices as nova_voices
 from core.paths import DATA_DIR, LOG_DIR, app_shortcut
 from core import diagnostics
@@ -31,6 +30,7 @@ from core import native
 from core.process_trim import CANDIDATES
 from core.replacements import REPLACEMENTS
 from core.theme_manager import NOVA_CLASSICS, THEME_DIR
+from ui.api_keys import QSS as API_KEYS_QSS, ApiKeys
 from ui.theme_page import ThemePage
 from ui.shortcut_page import ShortcutPage
 from ui.profile_page import ProfilePage
@@ -866,7 +866,7 @@ class SettingsWindow(NativeWindow):
 
     def theme_sheet(self) -> str:
         qss = super().theme_sheet()
-        return qss if "#SettingsHeader" in qss else qss + "\n" + _SETTINGS_FALLBACK_QSS
+        return (qss if "#SettingsHeader" in qss else qss + "\n" + _SETTINGS_FALLBACK_QSS) + "\n" + API_KEYS_QSS
 
     def findChildren(self, *arguments) -> list:
         """Auch die Widgets der Seiten, die noch niemand geöffnet hat."""
@@ -948,7 +948,7 @@ class SettingsWindow(NativeWindow):
                 page = self.tabs.widget(index)
                 for widget in page.findChildren(QLabel) + page.findChildren(QCheckBox) + page.findChildren(QGroupBox):
                     label = widget.title().replace("&&", "&") if isinstance(widget, QGroupBox) else widget.text()
-                    if label and len(label) < 60 and "<" not in label:
+                    if label and len(label) < 60 and "<" not in label and self.api_keys.findable(widget):
                         entries.append((label.lower(), label, index, widget))
             self._search_cache = entries
         return self._search_cache
@@ -980,6 +980,7 @@ class SettingsWindow(NativeWindow):
             self._open_dev_menu()
             return
         self.tabs.setCurrentIndex(index)
+        self.api_keys.reveal(widget)
         self.tabs.widget(index).ensureWidgetVisible(widget)
         self.search.clear()
 
@@ -2651,85 +2652,21 @@ class SettingsWindow(NativeWindow):
         return page
 
     def _api_keys_group(self, page: Page) -> None:
-        """Alle API-Keys kompakt nebeneinander in zwei Spalten; stand früher als einzelner Gemini-Block auf „Einrichtung“."""
+        """Anbieter wählen und darunter nur deren Keys eintragen, siehe ui/api_keys.py."""
         form = page.group("API-Keys", full=True)
         names = ai_providers.names()
-        choose = QHBoxLayout()
-        choose.setSpacing(10)
-        for path, label in (("ai.search_provider", "KI für PopWin"), ("ai.nova_provider", "KI für Nova")):
-            choose.addWidget(QLabel(label))
-            choose.addWidget(self._combo(path, names), 1)
-        form.addRow(choose)
+        self.api_keys = ApiKeys(self.ctx.config, [
+            ("KI für PopWin", self._combo("ai.search_provider", names)), ("KI für Nova", self._combo("ai.nova_provider", names))])
+        for path in ("ai.search_provider", "ai.nova_provider"):
+            self._bind(path, self.api_keys.refresh)
+        form.addRow(self.api_keys)
         form.addRow(page.text(
-            "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für "
-            "Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des "
-            "Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key "
-            "liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json."))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(10)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        self.key_fields: dict[str, QLineEdit] = {}
-        self.key_states: dict[str, QLabel] = {}
-        gemini_page = ai_providers.provider(ai_providers.GEMINI).key_page
-        entries = [(p.key_user, p.name, p.key_page) for p in ai_providers.PROVIDERS.values()]
-        entries.append((NOVA_KEY, "Gemini nur für Nova", gemini_page))
-        for index, (user, name, url) in enumerate(entries):
-            cell = QWidget()
-            column = QVBoxLayout(cell)
-            column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(4)
-            head = QHBoxLayout()
-            head.setSpacing(8)
-            title = QLabel(name)
-            font = title.font()
-            font.setBold(True)
-            title.setFont(font)
-            head.addWidget(title)
-            state = QLabel(objectName="Muted")
-            head.addWidget(state)
-            head.addStretch(1)
-            fetch = QPushButton("Key holen", objectName="Secondary")
-            fetch.clicked.connect(lambda _checked=False, url=url: win_api.shell_open(url))
-            head.addWidget(fetch)
-            column.addLayout(head)
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            field = QLineEdit()
-            field.setEchoMode(QLineEdit.EchoMode.Password)
-            field.setPlaceholderText("API-Key einfügen")
-            save = QPushButton("Speichern", objectName="Primary")
-            save.clicked.connect(lambda _checked=False, user=user: self._save_api_key(user))
-            field.returnPressed.connect(lambda user=user: self._save_api_key(user))
-            row.addWidget(field, 1)
-            row.addWidget(save)
-            column.addLayout(row)
-            grid.addWidget(cell, index // 2, index % 2)
-            self.key_fields[user], self.key_states[user] = field, state
-        holder = QWidget()
-        holder.setLayout(grid)
-        grid.setContentsMargins(0, 0, 0, 0)
-        form.addRow(holder)
-        self.key_input = self.key_fields[ai_providers.provider(ai_providers.GEMINI).key_user]
-        self.key_status = self.key_states[ai_providers.provider(ai_providers.GEMINI).key_user]
-        self.nova_key, self.nova_key_status = self.key_fields[NOVA_KEY], self.key_states[NOVA_KEY]
-        self._refresh_keys()
+            "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im "
+            "Windows-Anmeldeinformationsspeicher und nicht in settings.json."))
 
     def _refresh_keys(self) -> None:
-        for user, state in getattr(self, "key_states", {}).items():
-            state.setText("✓ gespeichert" if self.ctx.config.api_key(user) else "kein Key")
-
-    def _save_api_key(self, user: str) -> None:
-        field = self.key_fields[user]
-        key = field.text().strip()
-        ok = self.ctx.config.set_api_key(key, user)
-        field.clear()
-        self._refresh_keys()
-        if not ok:
-            self.key_states[user].setText("nicht gespeichert")
-        elif not key:
-            self.key_states[user].setText("gelöscht")
+        if hasattr(self, "api_keys"):
+            self.api_keys.refresh()
 
     def _nova_pages(self) -> None:
         """Nova als Unterseite mit eigenen Kacheln: Chat, Stimme, Persönlichkeit, Artefakte und Verbindungen.

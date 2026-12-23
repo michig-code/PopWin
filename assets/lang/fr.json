@@ -2291,7 +2291,6 @@
   "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Pour parler à Nova, il faut une clé API Gemini. Saisis-la sous Paramètres → IA et modèles.",
   "KI für PopWin": "IA pour PopWin",
   "KI für Nova": "IA pour Nova",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "« IA pour PopWin » sert à la recherche, à l'Explorateur, au Terminal, à la vérification des performances et à l'analyse des erreurs ; « IA pour Nova » sert à Nova. Il te faut seulement les clés des fournisseurs choisis ici. La voix, Gemini Live, la dictée et la lecture de l'échiquier passent toujours par Gemini ; avec Perplexity, Nova répond uniquement par du texte, sans outils. Chaque clé est stockée dans le Gestionnaire d'identification Windows, pas dans settings.json.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "Analysé avec l'IA ({})",
   "✨ KI": "✨ IA",
@@ -2639,5 +2638,17 @@
   "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Ensuite, des parties de PopWin ne s'accorderaient plus et il risquerait de ne plus démarrer. En général, un paquet est plus ancien qu'un autre. Rien n'a encore été modifié.",
   "Das würde fehlen:": "Il manquerait :",
   "Trotzdem importieren": "Importer quand même",
-  "Datei ist beschädigt": "Le fichier est endommagé"
+  "Datei ist beschädigt": "Le fichier est endommagé",
+  "Neuen Key einfügen": "Coller une nouvelle clé",
+  "Weitere Keys anzeigen": "Afficher plus de clés",
+  "Weitere Keys ausblenden": "Masquer les autres clés",
+  "Für PopWin": "Pour PopWin",
+  "Für Nova": "Pour Nova",
+  "Für PopWin und Nova": "Pour PopWin et Nova",
+  "Für PopWin. Nova nutzt ihren eigenen Key unter „Weitere Keys“.": "Pour PopWin. Nova utilise sa propre clé, sous « plus de clés ».",
+  "Eigener Key, den nur Nova nutzt": "Clé réservée à Nova",
+  "Für die Vorlese-Stimmen": "Pour les voix de lecture",
+  "Für Stimme, Gemini Live, Diktat und Schachbrett": "Pour la voix, Gemini Live, la dictée et l’échiquier",
+  "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Avec Perplexity, Nova répond uniquement par du texte, sans outils.",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "« IA pour PopWin » concerne la recherche, l’Explorateur, le Terminal, la vérification des performances et l’analyse des erreurs. Chaque clé est stockée dans le Gestionnaire d’identification Windows et non dans settings.json."
 }

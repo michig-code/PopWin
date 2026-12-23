@@ -2291,7 +2291,6 @@
   "Sprechen mit Nova braucht einen Gemini API-Key. Trag ihn unter Einstellungen → KI & Modelle ein.": "Nova ile konuşmak için bir Gemini API anahtarı gerekir. Ayarlar → YZ ve modeller altında gir.",
   "KI für PopWin": "PopWin için YZ",
   "KI für Nova": "Nova için YZ",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse, „KI für Nova“ für Nova. Du brauchst nur die Keys der Anbieter, die du hier wählst. Stimme, Gemini Live, Diktat und das Lesen des Schachbretts laufen immer über Gemini; mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin için YZ” arama, Gezgin, Terminal, performans kontrolü ve hata analizi için, “Nova için YZ” Nova için geçerlidir. Yalnızca burada seçtiğin sağlayıcıların anahtarları gerekir. Ses, Gemini Live, dikte ve satranç tahtasını okuma her zaman Gemini üzerinden çalışır; Perplexity ile Nova araç kullanmadan yalnızca metinle yanıt verir. Her anahtar settings.json'da değil, Windows Kimlik Bilgileri Yöneticisi'nde saklanır.",
   "PopWin ({})": "PopWin ({})",
   "Mit KI ({}) analysiert": "YZ ile analiz edildi ({})",
   "✨ KI": "✨ YZ",
@@ -2639,5 +2638,17 @@
   "Danach passen Teile von PopWin nicht mehr zusammen, es startet dann vielleicht nicht mehr. Meist ist ein Paket älter als ein anderes. Noch wurde nichts geändert.": "Sonrasında PopWin'in parçaları birbirine uymaz ve belki artık başlamaz. Genellikle bir paket diğerinden daha eskidir. Henüz hiçbir şey değiştirilmedi.",
   "Das würde fehlen:": "Şunlar eksik kalır:",
   "Trotzdem importieren": "Yine de içe aktar",
-  "Datei ist beschädigt": "Dosya bozuk"
+  "Datei ist beschädigt": "Dosya bozuk",
+  "Neuen Key einfügen": "Yeni anahtar yapıştır",
+  "Weitere Keys anzeigen": "Diğer anahtarları göster",
+  "Weitere Keys ausblenden": "Diğer anahtarları gizle",
+  "Für PopWin": "PopWin için",
+  "Für Nova": "Nova için",
+  "Für PopWin und Nova": "PopWin ve Nova için",
+  "Für PopWin. Nova nutzt ihren eigenen Key unter „Weitere Keys“.": "PopWin için. Nova, diğer anahtarlar altındaki kendi anahtarını kullanır.",
+  "Eigener Key, den nur Nova nutzt": "Yalnızca Nova’nın kullandığı ayrı anahtar",
+  "Für die Vorlese-Stimmen": "Sesli okuma sesleri için",
+  "Für Stimme, Gemini Live, Diktat und Schachbrett": "Ses, Gemini Live, dikte ve satranç tahtası için",
+  "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Perplexity ile Nova yalnızca metinle, araçlar olmadan yanıt verir.",
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin için YZ” arama, Gezgin, Terminal, performans denetimi ve hata analizi için geçerlidir. Her anahtar settings.json dosyasında değil, Windows Kimlik Bilgisi Yöneticisi’nde saklanır."
 }
