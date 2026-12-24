@@ -2650,5 +2650,11 @@
   "Für die Vorlese-Stimmen": "Per le voci di lettura",
   "Für Stimme, Gemini Live, Diktat und Schachbrett": "Per voce, Gemini Live, dettatura e scacchiera",
   "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Con Perplexity, Nova risponde solo con testo, senza strumenti.",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "«IA per PopWin» vale per ricerca, Explorer, Terminale, controllo delle prestazioni e analisi degli errori. Ogni chiave è salvata in Gestione credenziali di Windows e non in settings.json."
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "«IA per PopWin» vale per ricerca, Explorer, Terminale, controllo delle prestazioni e analisi degli errori. Ogni chiave è salvata in Gestione credenziali di Windows e non in settings.json.",
+  "älter als deine Datei": "più vecchio del tuo file",
+  "{} Dateien in diesem Paket sind älter als deine. Behalte dort besser deine Dateien.": "{} file di questo pacchetto sono più vecchi dei tuoi. Meglio tenere i tuoi.",
+  "Paket-Import zurückgenommen": "Importazione del pacchetto annullata",
+  "PopWin startete nach dem Import nicht. Deshalb läuft wieder der Stand davor, ohne: {}": "PopWin non si è avviato dopo l'importazione. È di nuovo attivo lo stato precedente, senza: {}",
+  "Die Dateien von davor liegen hier:": "I file di prima si trovano qui:",
+  "Details zeigen": "Mostra dettagli"
 }

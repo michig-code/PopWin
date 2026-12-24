@@ -73,6 +73,7 @@ class PackageDialog(CenteredPanel):
         self.choices: dict[tuple[str, str], QComboBox] = {}
         self.plans: list[list[package_import.Change]] = []
         self._views: list[DiffView] = []
+        self.older = package_import.older_states(PACKAGE_BACKUPS, self.root)
         self.after_import = None  # Aufruf mit den importierten Paketen, vor einem Neustart (Build-Abgleich)
         self.setAcceptDrops(True)
 
@@ -185,9 +186,10 @@ class PackageDialog(CenteredPanel):
         self.title.setText(i18n.translate("Paket importieren") if count == 1
                            else i18n.translate("{} Pakete importieren").replace("{}", str(count)))
         pending: dict[str, bytes | None] = {}
+        older = self.older
         visible_rows = 0
         for index, package in enumerate(self.packages):
-            changes = package_import.plan(package, self.root, pending)
+            changes = package_import.plan(package, self.root, pending, older)
             self.plans.append(changes)
             self.rows.addWidget(self._header(index, package, count))
             visible = [change for change in changes if change.kind != "same"]
@@ -198,6 +200,7 @@ class PackageDialog(CenteredPanel):
             visible_rows += max(1, len(visible)) + 3
             keep = {c.path for c in changes if self.decisions.get((str(package.source), c.path)) == KEEP}
             pending = package_import.after(changes, keep, pending)
+            older = package_import.older_after(older, package, keep)
         self.rows.addStretch(1)
         # Platz für Kopf, Häkchen und Knöpfe lassen: Die Liste scrollt, die Knöpfe bleiben immer sichtbar.
         room = self.work_area().height() - 2 * self.MARGIN - 300
@@ -236,6 +239,10 @@ class PackageDialog(CenteredPanel):
             lines.addWidget(QLabel(i18n.translate("Älter als das schon importierte „{}“. Der Import würde dessen "
                                                   "Änderungen überschreiben.").replace("{}", newer),
                                    objectName="Danger", wordWrap=True))
+        older = sum(change.older for change in self.plans[index])
+        if older:
+            lines.addWidget(QLabel(i18n.translate("{} Dateien in diesem Paket sind älter als deine. Behalte dort besser deine Dateien.")
+                                   .replace("{}", str(older)), objectName="Danger", wordWrap=True))
         if package.changelog:
             lines.addWidget(QLabel("\n".join(f"• {line}" for line in package.changelog), wordWrap=True))
         return box
@@ -245,7 +252,7 @@ class PackageDialog(CenteredPanel):
         name = QLabel(change.path)
         name.setToolTip(change.path)
         row.addWidget(name, 1)
-        row.addWidget(QLabel(i18n.translate(KIND_TEXT[change.kind]),
+        row.addWidget(QLabel(i18n.translate("älter als deine Datei" if change.older else KIND_TEXT[change.kind]),
                              objectName="Danger" if change.kind == "local" else "Muted"))
         if change.kind == "local":
             key = (str(package.source), change.path)
@@ -365,10 +372,10 @@ def _clear_layout(layout) -> None:
             _clear_layout(item.layout())
 
 
-class RestartHint(ThemedWindow):
-    """Unten rechts: Pakete sind importiert, wirken aber erst nach einem Neustart von PopWin."""
+class PackageHint(ThemedWindow):
+    """Unten rechts: Hinweis zu importierten Paketen mit einem Knopf."""
 
-    def __init__(self, ctx):
+    def __init__(self, ctx, title: str, button: str, action):
         flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                  | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint)
         super().__init__(ctx, flags)
@@ -382,7 +389,7 @@ class RestartHint(ThemedWindow):
         box = QVBoxLayout(panel)
         box.setContentsMargins(14, 10, 10, 12)
         head = QHBoxLayout()
-        head.addWidget(QLabel(i18n.translate("Neustart ausstehend"), objectName="PanelTitle"), 1)
+        head.addWidget(QLabel(i18n.translate(title), objectName="PanelTitle", wordWrap=True), 1)
         close = IconButton(G.CLOSE, i18n.translate("Später"))
         close.clicked.connect(self.animator.leave)
         head.addWidget(close)
@@ -390,13 +397,12 @@ class RestartHint(ThemedWindow):
         self.detail = QLabel(objectName="Muted", wordWrap=True)
         self.detail.setFixedWidth(320)
         box.addWidget(self.detail)
-        now = QPushButton(i18n.translate("Jetzt neu starten"), objectName="Primary")
-        now.clicked.connect(lambda: (self.animator.leave(), ctx.restart_ui()))
+        now = QPushButton(i18n.translate(button), objectName="Primary")
+        now.clicked.connect(lambda: (self.animator.leave(), action()))
         box.addWidget(now, 0, Qt.AlignmentFlag.AlignLeft)
 
-    def show_names(self, names: list[str]) -> None:
-        self.detail.setText(i18n.translate("Importiert, wirkt nach dem Neustart von PopWin: {}").replace(
-            "{}", ", ".join(names)))
+    def show_text(self, text: str) -> None:
+        self.detail.setText(text)
         self.apply_theme()
         self.adjustSize()
         area = QGuiApplication.primaryScreen().availableGeometry()
@@ -412,8 +418,19 @@ def show_restart_hint(ctx) -> None:
         return
     hint = getattr(ctx, "_restart_hint", None)
     if hint is None:
-        hint = ctx._restart_hint = RestartHint(ctx)
-    hint.show_names(names)
+        hint = ctx._restart_hint = PackageHint(ctx, "Neustart ausstehend", "Jetzt neu starten", lambda: ctx.restart_ui())
+    hint.show_text(i18n.translate("Importiert, wirkt nach dem Neustart von PopWin: {}").replace("{}", ", ".join(names)))
+
+
+def show_reset_hint(ctx, notice: dict) -> None:
+    """`notice` aus start_guard.take_notice: PopWin kam nach einem Import nicht hoch und hat ihn zurückgenommen."""
+    def details() -> None:
+        text = f"{notice['error']}\n\n{i18n.translate('Die Dateien von davor liegen hier:')}\n{notice['saved']}"
+        ctx._reset_details = DiffView(ctx, i18n.translate("Paket-Import zurückgenommen"), text.strip())
+        ctx._reset_details.present(760)
+    ctx._reset_hint = PackageHint(ctx, "Paket-Import zurückgenommen", "Details zeigen", details)
+    ctx._reset_hint.show_text(i18n.translate("PopWin startete nach dem Import nicht. Deshalb läuft wieder der Stand davor, ohne: {}")
+                              .replace("{}", ", ".join(notice["names"])))
 
 
 def open_package(ctx, parent=None, path: str | list[str] = "") -> None:

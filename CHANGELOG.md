@@ -30,7 +30,7 @@
 - **Beim Streamen unsichtbar:** Auf Wunsch fehlen Nova, Benachrichtigungen und Live-Bilder von PopWin in Discord, OBS und Aufnahmen, du selbst siehst sie weiter.
 - **Selbstschutz:** Macht eine Funktion immer wieder Ärger, pausiert PopWin nur diese, sagt dir Bescheid und lässt den Rest weiterlaufen.
 - **Problem melden:** Ein Knopf stellt ein bereinigtes Log zusammen, auf Wunsch mit KI-Zusammenfassung. Verschickt wird erst etwas, wenn du es selbst abschickst.
-- **Sicherer Paket-Import:** PopWin sortiert mehrere Pakete jetzt richtig, warnt vor älteren Paketen und prüft vor dem Schreiben, ob danach noch alle Teile zusammenpassen.
+- **Sicherer Paket-Import:** PopWin sortiert mehrere Pakete jetzt richtig, warnt vor älteren Paketen und prüft vor dem Schreiben, ob danach noch alle Teile zusammenpassen. Ältere Dateien markiert es einzeln, und startet PopWin nach einem Import nicht, nimmt es ihn von selbst zurück.
 - **Kein Absturz mehr beim Zeichnen:** Die Hängerwache konnte PopWin mitten im Zeichnen eines Fensters zum Absturz bringen. Sie schaut jetzt nur noch zu, ohne etwas festzuhalten.
 - **Spiele-Bibliothek:** Alle Spiele von Steam, Epic und GOG in einem eigenen Fenster mit Covern, Suche und „zuletzt gespielt“. Start über das Home-Menü oder die Suche, eigene Spiele lassen sich hinzufügen.
 - **FPS-Overlay:** Zeigt FPS, 1 % Low, Frametime, CPU, GPU und RAM in einer Ecke, solange ein Spiel läuft. Gemessen wird mit Intels PresentMon, das PopWin auf Wunsch lädt und einmal freigibt.

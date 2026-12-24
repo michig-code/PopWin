@@ -16,15 +16,14 @@ import difflib
 import hashlib
 import json
 import logging
-import os
 import shutil
-import tempfile
 import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from core import ed25519
+from core import ed25519, start_guard
+from core.paths import FROZEN
 
 log = logging.getLogger(__name__)
 FORMAT = "popwin-feature"
@@ -75,6 +74,7 @@ class Change:
     kind: str  # new, update, same, local (selbst geändert), delete
     local: bytes | None = None
     incoming: bytes | None = None
+    older: bool = False  # das Paket bringt einen Stand mit, den ein späterer Import schon ersetzt hat
 
     @property
     def needs_choice(self) -> bool:
@@ -192,9 +192,43 @@ def _current(root: Path, path: str, pending: dict[str, bytes | None] | None) -> 
     return target.read_bytes() if target.is_file() else None
 
 
-def plan(package: Package, root: Path, pending: dict[str, bytes | None] | None = None) -> list[Change]:
-    """Was der Import an jeder Datei täte. „local“ heißt: selbst geändert, der Mensch entscheidet. `pending`: Stände,
-    die Pakete davor in der Warteschlange schon schreiben (Pfad -> Inhalt, None = gelöscht)."""
+def older_states(backups: Path, root: Path) -> dict[str, set[str]]:
+    """Pfad -> Prüfsummen aller Stände, die frühere Importe ersetzt haben: aus ihren Sicherungen und aus den Ständen,
+    die ihre Pakete als überholt kannten."""
+    states: dict[str, set[str]] = {}
+    for record in records(backups):
+        if record.undone or Path(record.root) != Path(root):
+            continue
+        for path in record.written + record.deleted:
+            saved = record.folder / "files" / path
+            if saved.is_file():
+                states.setdefault(path, set()).add(sha256(saved.read_bytes()))
+        try:
+            _add_known(states, json.loads((record.folder / FILES_FILE).read_text(encoding="utf-8")), set(record.kept))
+        except (OSError, ValueError):
+            continue  # Import aus einem PopWin, das die Liste noch nicht aufhob
+    return states
+
+
+def _add_known(states: dict[str, set[str]], entries: list[dict], skip: set[str]) -> None:
+    for entry in entries:
+        if entry["path"] not in skip:
+            states.setdefault(entry["path"], set()).update(
+                {entry.get("base_sha256"), *(entry.get("known_sha256") or [])} - {None, entry.get("sha256")})
+
+
+def older_after(states: dict[str, set[str]], package: Package, keep: set[str]) -> dict[str, set[str]]:
+    """Wie `older_states`, wenn dieses Paket der Warteschlange auch noch importiert ist."""
+    result = {path: set(known) for path, known in states.items()}
+    _add_known(result, package.manifest.get("files", []), keep)
+    return result
+
+
+def plan(package: Package, root: Path, pending: dict[str, bytes | None] | None = None,
+         older: dict[str, set[str]] | None = None) -> list[Change]:
+    """Was der Import an jeder Datei täte. „local“ heißt: selbst geändert oder neuer als das Paket (`Change.older`), der
+    Mensch entscheidet. `pending`: Stände, die Pakete davor in der Warteschlange schon schreiben (Pfad -> Inhalt,
+    None = gelöscht). `older`: überholte Stände aus `older_states`."""
     changes = []
     entries = {entry["path"]: entry for entry in package.manifest["files"]}
     for path, data in package.files.items():
@@ -210,7 +244,11 @@ def plan(package: Package, root: Path, pending: dict[str, bytes | None] | None =
             kind = "update" if sha256(local) in known else "local"
         else:
             kind = "update"  # Format 1 kennt den Ausgangsstand nicht
-        changes.append(Change(path, kind, local, data))
+        # Kennt das Paket den jetzigen Stand, will es ihn bewusst ersetzen, auch wenn es ein früherer Inhalt ist.
+        old = kind in ("local", "update") and entry["sha256"] in (older or {}).get(path, ())
+        if old and package.manifest.get("version", 1) < 2:
+            kind = "local"
+        changes.append(Change(path, kind, local, data, old and kind == "local"))
     for path in package.deleted:
         local = _current(root, path, pending)
         if local is not None:
@@ -306,18 +344,6 @@ def diff_text(change: Change, context: int = 3) -> str:
 
 
 # --- Anwenden und Rückgängig ----------------------------------------------------------------
-def _write_atomic(target: Path, data: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".popwin-", suffix=".tmp")
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(data)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
 def _safe_name(name: str) -> str:
     # Erst kürzen, dann Ränder weg: Windows schneidet Leerzeichen und Punkte am Ende eines Ordnernamens still ab,
     # dann fehlt der Ordner beim Weiterschreiben (WinError 3).
@@ -326,8 +352,9 @@ def _safe_name(name: str) -> str:
 
 
 def apply(package: Package, changes: list[Change], keep: set[str], root: Path, backups: Path) -> Record:
-    """Schreibt alle Änderungen außer den behaltenen; sichert vorher jeden alten Stand. Schlägt etwas fehl, wird
-    zurückgerollt, was schon geschrieben war."""
+    """Schreibt alle Änderungen außer den behaltenen. Erst wenn alle alten Stände gesichert sind und das Protokoll liegt,
+    wird geschrieben: So lässt sich auch ein mittendrin abgebrochener Import zurücknehmen. Schlägt etwas fehl, wird
+    zurückgerollt."""
     folder = backups / f"{time.strftime('%Y%m%d-%H%M%S')}-{_safe_name(package.name)}"
     suffix = 2
     while folder.exists():
@@ -335,29 +362,26 @@ def apply(package: Package, changes: list[Change], keep: set[str], root: Path, b
         suffix += 1
     (folder / "files").mkdir(parents=True)
     record = Record(folder, package.name, time.time(), str(root))
+    todo = [change for change in changes if change.kind != "same" and change.path not in keep]
+    record.kept = [change.path for change in changes if change.kind != "same" and change.path in keep]
+    record.deleted = [change.path for change in todo if change.kind == "delete"]
+    record.written = [change.path for change in todo if change.kind != "delete"]
+    record.added = [change.path for change in todo if change.kind != "delete" and change.local is None]
+    for change in todo:
+        if change.local is not None:
+            start_guard.write_atomic(folder / "files" / change.path, change.local)
+    _save(record)
+    if not FROZEN:  # die EXE schützt core/overlay.py
+        start_guard.arm(backups, folder.name)
     try:
-        for change in changes:
-            if change.kind == "same":
-                continue
-            if change.path in keep:
-                record.kept.append(change.path)
-                continue
-            target = root / change.path
-            if change.local is not None:  # alten Stand sichern
-                _write_atomic(folder / "files" / change.path, change.local)
+        for change in todo:
             if change.kind == "delete":
-                target.unlink(missing_ok=True)
-                record.deleted.append(change.path)
+                (root / change.path).unlink(missing_ok=True)
             else:
-                if change.local is None:
-                    record.added.append(change.path)
-                _write_atomic(target, change.incoming or b"")
-                record.written.append(change.path)
+                start_guard.write_atomic(root / change.path, change.incoming or b"")
     except OSError:
-        _save(record)
         undo(record)
         raise
-    _save(record)
     if package.manifest.get("origin") != "build_sync":  # ein Abgleich geht hin und her, da ist nichts älter
         (folder / FILES_FILE).write_text(json.dumps(package.manifest.get("files", [])), encoding="utf-8")
     return record
@@ -391,15 +415,8 @@ def last_record(backups: Path) -> Record | None:
 
 def undo(record: Record) -> None:
     """Stellt den Stand vor dem Import wieder her: gesicherte Dateien zurück, neu angelegte weg."""
-    root = Path(record.root)
-    for path in record.written + record.deleted:
-        saved = record.folder / "files" / path
-        if saved.is_file():
-            _write_atomic(root / path, saved.read_bytes())
-        elif path in record.added:
-            (root / path).unlink(missing_ok=True)
+    start_guard.restore(record.folder)
     record.undone = True
-    _save(record)
 
 
 def remove_source(source: Path) -> bool:
@@ -419,7 +436,7 @@ def remove_source(source: Path) -> bool:
 
 def target_root() -> Path:
     """Wohin ein Import schreibt: in der EXE ins Overlay, sonst direkt in den Quellordner."""
-    from core.paths import FROZEN, ROOT
+    from core.paths import ROOT
     if FROZEN:
         from core.overlay import OVERLAY_DIR
         return OVERLAY_DIR
@@ -427,6 +444,9 @@ def target_root() -> Path:
 
 
 def clear_backups(backups: Path, keep: int = 10) -> None:
-    """Nur die letzten `keep` Importe aufheben."""
+    """Nur die letzten `keep` Importe aufheben, dazu alle, die noch auf Probe laufen."""
+    on_probe = start_guard.probe(backups).get("records", [])
     for record in records(backups)[keep:]:
+        if record.folder.name in on_probe:
+            continue
         shutil.rmtree(record.folder, ignore_errors=True)

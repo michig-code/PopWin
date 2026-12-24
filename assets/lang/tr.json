@@ -2650,5 +2650,11 @@
   "Für die Vorlese-Stimmen": "Sesli okuma sesleri için",
   "Für Stimme, Gemini Live, Diktat und Schachbrett": "Ses, Gemini Live, dikte ve satranç tahtası için",
   "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Perplexity ile Nova yalnızca metinle, araçlar olmadan yanıt verir.",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin için YZ” arama, Gezgin, Terminal, performans denetimi ve hata analizi için geçerlidir. Her anahtar settings.json dosyasında değil, Windows Kimlik Bilgisi Yöneticisi’nde saklanır."
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin için YZ” arama, Gezgin, Terminal, performans denetimi ve hata analizi için geçerlidir. Her anahtar settings.json dosyasında değil, Windows Kimlik Bilgisi Yöneticisi’nde saklanır.",
+  "älter als deine Datei": "senin dosyandan daha eski",
+  "{} Dateien in diesem Paket sind älter als deine. Behalte dort besser deine Dateien.": "Bu paketteki {} dosya seninkilerden daha eski. Orada kendi dosyalarını tutman daha iyi.",
+  "Paket-Import zurückgenommen": "Paket içe aktarma geri alındı",
+  "PopWin startete nach dem Import nicht. Deshalb läuft wieder der Stand davor, ohne: {}": "PopWin içe aktarmadan sonra başlamadı. Önceki durum yeniden çalışıyor, şunlar olmadan: {}",
+  "Die Dateien von davor liegen hier:": "Önceki dosyalar burada:",
+  "Details zeigen": "Ayrıntıları göster"
 }

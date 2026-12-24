@@ -2650,5 +2650,11 @@
   "Für die Vorlese-Stimmen": "読み上げ音声用",
   "Für Stimme, Gemini Live, Diktat und Schachbrett": "音声、Gemini Live、音声入力、チェス盤用",
   "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "Perplexity では、Nova はツールを使わずテキストのみで回答します。",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンス確認、エラー分析に使われます。キーは settings.json ではなく Windows 資格情報マネージャーに保存されます。"
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "「PopWin の AI」は検索、エクスプローラー、ターミナル、パフォーマンス確認、エラー分析に使われます。キーは settings.json ではなく Windows 資格情報マネージャーに保存されます。",
+  "älter als deine Datei": "あなたのファイルより古い",
+  "{} Dateien in diesem Paket sind älter als deine. Behalte dort besser deine Dateien.": "このパッケージの {} 個のファイルは現在のものより古いです。現在のファイルを残すことをおすすめします。",
+  "Paket-Import zurückgenommen": "パッケージのインポートを取り消しました",
+  "PopWin startete nach dem Import nicht. Deshalb läuft wieder der Stand davor, ohne: {}": "インポート後に PopWin が起動しなかったため、以前の状態に戻しました。取り消したパッケージ: {}",
+  "Die Dateien von davor liegen hier:": "以前のファイルの保存場所:",
+  "Details zeigen": "詳細を表示"
 }

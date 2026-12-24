@@ -2650,5 +2650,11 @@
   "Für die Vorlese-Stimmen": "用于朗读语音",
   "Für Stimme, Gemini Live, Diktat und Schachbrett": "用于语音、Gemini Live、听写和棋盘",
   "Mit Perplexity antwortet Nova nur mit Text, ohne Werkzeuge.": "使用 Perplexity 时，Nova 仅以文本回答，不使用工具。",
-  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin 使用的 AI”适用于搜索、资源管理器、终端、性能检查和错误分析。每个密钥都存储在 Windows 凭据管理器中，而不是 settings.json。"
+  "„KI für PopWin“ gilt für Suche, Explorer, Terminal, Leistung prüfen und die Fehleranalyse. Jeder Key liegt im Windows-Anmeldeinformationsspeicher und nicht in settings.json.": "“PopWin 使用的 AI”适用于搜索、资源管理器、终端、性能检查和错误分析。每个密钥都存储在 Windows 凭据管理器中，而不是 settings.json。",
+  "älter als deine Datei": "比你的文件旧",
+  "{} Dateien in diesem Paket sind älter als deine. Behalte dort besser deine Dateien.": "此包中有 {} 个文件比你的旧。建议保留你自己的文件。",
+  "Paket-Import zurückgenommen": "已撤销包导入",
+  "PopWin startete nach dem Import nicht. Deshalb läuft wieder der Stand davor, ohne: {}": "导入后 PopWin 无法启动，已恢复到之前的状态，不包含：{}",
+  "Die Dateien von davor liegen hier:": "之前的文件在这里：",
+  "Details zeigen": "显示详情"
 }

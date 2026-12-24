@@ -1,6 +1,11 @@
 """PopWin - Entry-Point, App-Initialisierung und Safe-Exit."""
 from __future__ import annotations
 
+from core import start_guard
+
+if __name__ == "__main__":
+    start_guard.begin()  # vor allem anderen: Startet PopWin nach einem Paket-Import nicht, wird der zurückgenommen
+
 from core.dev import open_dev_window  # [Antigravity]
 
 import atexit
@@ -335,6 +340,15 @@ class PopWinApp(QObject):
         self._intro = SetupWizard(self)
         self._intro.destroyed.connect(lambda: setattr(self, "_intro", None))
         self._intro.present()
+
+    def show_package_reset(self) -> None:
+        """Hinweis, falls PopWin nach einem Paket-Import nicht startete und ihn deshalb zurückgenommen hat."""
+        notice = start_guard.take_notice(paths.PACKAGE_BACKUPS)
+        if notice:
+            log.warning("Paket-Import zurückgenommen, PopWin startete damit nicht: %s\nDateien von davor: %s\n%s",
+                        ", ".join(notice["names"]), notice["saved"], notice["error"])
+            from ui.package_dialog import show_reset_hint
+            show_reset_hint(self, notice)
 
     def show_whats_new(self, force: bool = False) -> bool:
         """Nach einem Update einmal die Neuerungen in kurzen Stichpunkten; `force` zeigt die neueste Version erneut."""
@@ -1200,6 +1214,7 @@ def main() -> int:
     popwin = PopWinApp()
     app.aboutToQuit.connect(popwin.shutdown)
     app.commitDataRequest.connect(lambda _manager: popwin.session_ending())
+    app.commitDataRequest.connect(lambda _manager: start_guard.started())  # Herunterfahren ist kein Fehlstart
     atexit.register(popwin.shutdown)
     popwin.start()
     log.info("PopWin steht")
@@ -1208,13 +1223,16 @@ def main() -> int:
         log.error("Importierte Pakete wurden abgeschaltet (%s). Sie liegen noch im Ordner overlay-aus-… unter %s.",
                   "nach einem Fehlstart" if overlay.disabled_reason == "start" else "nach einem Update", DATA_DIR)
     QTimer.singleShot(20_000, overlay.started)  # 20 s ohne Absturz: Pakete gelten als gut
+    QTimer.singleShot(20_000, start_guard.started)
+    QTimer.singleShot(3000, popwin.show_package_reset)
     if package:
         QTimer.singleShot(1500, lambda: popwin.import_package(package))
     code = app.exec()
+    start_guard.started()  # normal beendet, auch wenn es keine 20 s waren
     PID_FILE.unlink(missing_ok=True)
     ctypes.windll.kernel32.CloseHandle(mutex)
     if popwin.restart_requested:  # erst jetzt: solange der Mutex lebt, gäbe das neue PopWin sofort auf
-        subprocess.Popen(app_command("main"), cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
+        start_guard.restart(app_command("main"))
     return code
 
 
